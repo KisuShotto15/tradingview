@@ -65,6 +65,7 @@ import { BuySellOverlay } from "@/components/trading/BuySellOverlay";
 import { FloatingContextToolbar } from "./FloatingContextToolbar";
 import { BarCountdown } from "./BarCountdown";
 import { LocalTimeScale } from "@/lib/chart/local-time-scale";
+import { drawingIdAtPoint } from "@/lib/chart/hit-drawing";
 import { ChartQuickActionsSheet } from "@/components/mobile/ChartQuickActionsSheet";
 import { AxisPlusButton } from "./AxisPlusButton";
 import { AlertPriceLines } from "@/components/alerts/AlertPriceLines";
@@ -824,6 +825,27 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       // (Shift+click is handled by capture-phase listener on outerRef)
       if (measureRef.current.phase === "done" && !param.sourceEvent?.shiftKey) {
         setMeasure(INITIAL_MEASURE);
+      }
+
+      /*
+       * A touch tap on a drawing selects it. The drawings' own hit areas are
+       * inert on touch while unselected (so a drag over one pans the chart),
+       * which leaves this tap as the only way to pick one — found by
+       * geometry, since the browser can no longer say what was tapped. A
+       * mouse still hits the shapes directly.
+       */
+      if (
+        (toolRef.current === "cursor" || toolRef.current === "eraser") &&
+        lastPointerTypeRef.current !== "mouse" &&
+        outerRef.current &&
+        containerRef.current
+      ) {
+        const cr = containerRef.current.getBoundingClientRect();
+        const id = drawingIdAtPoint(outerRef.current, cr.left + param.point.x, cr.top + param.point.y);
+        if (id) {
+          useDrawingsStore.getState().setSelected(id);
+          return;
+        }
       }
 
       // Cursor click on empty chart area → deselect any selected drawing

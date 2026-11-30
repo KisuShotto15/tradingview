@@ -104,21 +104,32 @@ export function DrawingsLayer({
       {drawingsPassive && (
         <style>{`.drawing-hit { pointer-events: none !important; }`}</style>
       )}
+      {/*
+        On a touch screen a drawing that is not selected is not a hit target
+        at all. A finger dragging across one used to be captured by it and only
+        selected it, so the chart could not be panned from anywhere a drawing
+        lay under the finger. The chart's own tap handler selects it instead
+        (`drawingIdAtPoint`); once selected, the shape is interactive and a
+        drag moves it.
+      */}
+      <style>{`@media (pointer: coarse) { g[data-selected="false"] .drawing-hit { pointer-events: none !important; } }`}</style>
       <g clipPath="url(#drawings-main-pane)">
-        {visible.map((d) =>
-          renderDrawing({
-            d,
-            chart,
-            candleSeries,
-            container,
-            width,
-            height,
-            intervalSec: timeframeToSeconds(useChartStore.getState().timeframe),
-            selected: selectedId === d.id,
-            onSelect: () => setSelected(d.id),
-            onEdit: () => setEditing(d.id),
-          }),
-        )}
+        {visible.map((d) => (
+          <g key={d.id} data-drawing-id={d.id} data-selected={selectedId === d.id ? "true" : "false"}>
+            {renderDrawing({
+              d,
+              chart,
+              candleSeries,
+              container,
+              width,
+              height,
+              intervalSec: timeframeToSeconds(useChartStore.getState().timeframe),
+              selected: selectedId === d.id,
+              onSelect: () => setSelected(d.id),
+              onEdit: () => setEditing(d.id),
+            })}
+          </g>
+        ))}
       </g>
     </svg>
   );
