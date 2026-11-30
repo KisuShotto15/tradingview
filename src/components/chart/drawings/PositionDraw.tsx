@@ -117,12 +117,28 @@ export function PositionDraw({
    * all take the same path. `beginPointerDrag` also brings the capture and the
    * slop threshold the hand-rolled version lacked.
    */
+  /**
+   * On a touch screen a press on a drawing that is not selected only selects
+   * it. The box is large, so a finger panning the chart lands on it all the
+   * time, and dragging on the same press moved the drawing instead of the
+   * chart. A mouse keeps TradingView's desktop behaviour of grab-and-drag in
+   * one press.
+   */
+  function selectOnlyOnTouch(e: React.PointerEvent): boolean {
+    if (selected || e.pointerType === "mouse") return false;
+    e.preventDefault();
+    e.stopPropagation();
+    onSelect();
+    return true;
+  }
+
   function makeYDrag(field: "entry" | "stop" | "target") {
     const resizesWidth = field === "entry";
     return (e: React.PointerEvent) => {
       if (!candleSeries || !container) return;
       if (resizesWidth && !chart) return;
       if (drawing.locked) return;
+      if (selectOnlyOnTouch(e)) return;
       e.preventDefault();
       e.stopPropagation();
       // Select on grab, not just on release — otherwise resizing straight
@@ -174,6 +190,7 @@ export function PositionDraw({
   function onRightHandleDrag(e: React.PointerEvent) {
     if (!chart || !container) return;
     if (drawing.locked) return;
+    if (selectOnlyOnTouch(e)) return;
     e.preventDefault();
     e.stopPropagation();
     onSelect();
@@ -277,9 +294,10 @@ export function PositionDraw({
   const boundLeft = left - handleR;
 
   function onZoneMouseDown(e: React.PointerEvent) {
+    if (selectOnlyOnTouch(e)) return;
     e.stopPropagation();
     onSelect();
-    // Drag immediately — no need to click twice
+    // With a mouse, drag immediately — no need to click twice.
     dragShape(e);
   }
 

@@ -342,6 +342,8 @@ A few mobile-only behaviours live inside otherwise-shared components, keyed off 
 
 **The "A" (auto scale) buttons re-read the series' flags on every pointer release, window-wide.** A price-axis drag turns auto scale off inside lightweight-charts with no event to say so; the re-read used to hang off `mouseup` on the chart, which a finger never raises after a drag, so on a phone the "A" stayed lit after the scale had been set by hand.
 
+**On touch, a press on an unselected drawing only selects it.** Every drawing but the long/short already worked that way; the long/short dragged on the first press, and its box is big enough that a finger panning the chart landed on it constantly and moved it. `PositionDraw`'s `selectOnlyOnTouch` gates the box and its handles; a mouse keeps grab-and-drag in one press. `noselect.cjs` in the scratchpad checks both a long/short and a trend line (compare the body's geometry, not the handles, which appear on selection).
+
 **A touch long-press is not a right-click.** The browser raises `contextmenu` from the same gesture lightweight-charts uses to summon the crosshair, so the chart's "Add alert here" menu opened on every attempt to read a price. `PriceChart` records the last `pointerType` and skips its menu for touch and pen, while still calling `preventDefault` to suppress the browser's own callout. Any new context menu over the chart needs the same guard.
 
 Known remaining gap: the mobile shell has no equivalent of the desktop status bar (`BottomPanel`); the feed indicator it carries is mirrored as a dot in the chart legend, but the 24h statistics are not surfaced anywhere on a phone.
