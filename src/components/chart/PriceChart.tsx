@@ -507,6 +507,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const subPanesHidden = useChartStore((s) => s.subPanesHidden);
   const showBarCountdown = useChartStore((s) => s.showBarCountdown);
   const vwapStyle = useChartStore((s) => s.vwapStyle);
+  // Anchored VWAP is an intraday study: it is drawn on minute timeframes only
+  // ("1M" is a month, hence the lowercase test). Toggling it on elsewhere
+  // keeps the setting but draws nothing, and it returns on a minute chart.
+  const vwapShown = indicators.vwap && timeframe.endsWith("m");
   const keyLevelsCfg = useChartStore((s) => s.keyLevels);
   const chartColors = useChartStore((s) => s.chartColors);
   chartColorsRef.current = chartColors;
@@ -2918,7 +2922,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     const chart = chartRef.current;
     if (!chart) return;
 
-    if (!indicators.vwap) {
+    if (!vwapShown) {
       if (vwapRef.current) {
         const { mean, bands } = vwapRef.current;
         for (const sx of [mean, ...bands.flat()]) {
@@ -2971,7 +2975,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     updateVWAP();
     // `updateVWAP` reads everything it needs off refs and the store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [indicators.vwap, hidden.vwap, vwapStyle]);
+  }, [vwapShown, hidden.vwap, vwapStyle]);
 
   useEffect(() => {
     updateRSI();
@@ -4759,7 +4763,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           },
         ]
       : []),
-    ...(indicators.vwap
+    ...(vwapShown
       ? [
           {
             key: "vwap",
