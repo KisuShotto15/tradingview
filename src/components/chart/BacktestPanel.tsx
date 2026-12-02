@@ -17,13 +17,14 @@ const sg = (n: number, d = 2) => (n >= 0 ? "+" : "−") + fmt(Math.abs(n), d);
  * (`source: "backtest"`), which owns all statistics. Nothing here touches an
  * exchange or `/api/trade/*`.
  */
-export function BacktestPanel({ symbol, timeframe }: { symbol: string; timeframe: string }) {
+export function BacktestPanel({ symbol, timeframe, strip = false }: { symbol: string; timeframe: string; strip?: boolean }) {
   const picking = useReplayStore((s) => s.picking);
+  const loading = useReplayStore((s) => s.loading);
   const cursor = useReplayStore((s) => s.cursorIndex);
-  const { position, pending, candles, settings } = useBacktestStore();
-  const [collapsed, setCollapsed] = useState(false);
+  const { position, working, pending, draft, candles, settings, lastError } = useBacktestStore();
+  const [more, setMore] = useState(false);
 
-  // Feed each newly revealed candle to the open position.
+  // Feed each newly revealed candle to the working order / open position.
   useEffect(() => {
     useBacktestStore.getState().onCursor(cursor);
   }, [cursor]);
@@ -31,103 +32,113 @@ export function BacktestPanel({ symbol, timeframe }: { symbol: string; timeframe
   // Leaving replay drops an unsettled position instead of inventing a result.
   useEffect(() => () => useBacktestStore.getState().reset(), []);
 
-  if (picking) return null;
+  if (picking || loading) return null;
   const last = candles[cursor];
+  const bt = useBacktestStore.getState();
 
-  return (
-    <div className="pointer-events-auto w-72 rounded border border-tv-border bg-tv-panel/95 text-[11px] text-tv-text shadow-lg backdrop-blur">
-      <button
-        className="flex w-full items-center justify-between px-2 py-1.5 font-semibold"
-        onClick={() => setCollapsed((v) => !v)}
-      >
-        <span>Backtest</span>
-        <span className="text-tv-text-dim">{collapsed ? "▸" : "▾"}</span>
-      </button>
-      {!collapsed && (
-        <div className="space-y-2 border-t border-tv-border p-2">
-          {pending ? (
-            <Review />
-          ) : position && last ? (
-            <OpenPosition cursor={cursor} price={last.close} />
-          ) : (
-            <Entry cursor={cursor} symbol={symbol} timeframe={timeframe} price={last?.close} />
-          )}
-          <Settings s={settings} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Entry({ cursor, symbol, timeframe, price }: { cursor: number; symbol: string; timeframe: string; price?: number }) {
-  const [sl, setSl] = useState("");
-  const [tp, setTp] = useState("");
-  const [reasoning, setReasoning] = useState("");
-  const [conf, setConf] = useState<string[]>([]);
-  const [err, setErr] = useState<string | null>(null);
-
-  const go = (side: "long" | "short") => {
-    const e = useBacktestStore.getState().open({
-      side,
-      sl: parseFloat(sl),
-      tp: tp ? parseFloat(tp) : null,
-      reasoning,
-      confluences: conf,
-      cursor,
-      symbol,
-      timeframe,
-    });
-    setErr(e);
-    if (!e) { setSl(""); setTp(""); setReasoning(""); setConf([]); }
-  };
-
-  return (
-    <>
-      <div className="text-tv-text-dim">Entry at the close of the last candle{price ? `: ${fmt(price)}` : ""}</div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label="Stop-loss" value={sl} onChange={setSl} />
-        <Field label="Take-profit (optional)" value={tp} onChange={setTp} />
-      </div>
-      <textarea
-        value={reasoning}
-        onChange={(e) => setReasoning(e.target.value)}
-        placeholder="Why are you entering? (required)"
-        rows={3}
-        className="w-full resize-none rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue"
-      />
-      <Pills items={BT_CONFLUENCES} picked={conf} onToggle={(k) => setConf((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
-      {err && <div className="text-tv-red">{err}</div>}
-      <div className="grid grid-cols-2 gap-1.5">
-        <button onClick={() => go("long")} className="rounded bg-tv-green/20 py-1 font-semibold text-tv-green hover:bg-tv-green/30">Long</button>
-        <button onClick={() => go("short")} className="rounded bg-tv-red/20 py-1 font-semibold text-tv-red hover:bg-tv-red/30">Short</button>
-      </div>
-    </>
-  );
-}
-
-function OpenPosition({ cursor, price }: { cursor: number; price: number }) {
-  const position = useBacktestStore((s) => s.position)!;
-  const settings = useBacktestStore((s) => s.settings);
-  const r = openR(position, price, costModel(settings));
-  return (
-    <>
-      <div className="flex justify-between">
+  let body: React.ReactNode;
+  if (pending) {
+    body = <Review />;
+  } else if (position && last) {
+    const r = openR(position, last.close, costModel(settings));
+    body = (
+      <div className="flex items-center gap-2">
         <b className={position.side === "long" ? "text-tv-green" : "text-tv-red"}>{position.side.toUpperCase()}</b>
-        <b className={r >= 0 ? "text-tv-green" : "text-tv-red"}>{sg(r)} R</b>
+        <b className={cn("tabular-nums", r >= 0 ? "text-tv-green" : "text-tv-red")}>{sg(r)} R</b>
+        <span className="flex-1" />
+        <button onClick={() => bt.closeNow(cursor)} className="rounded border border-tv-border px-2 py-1 font-semibold hover:bg-tv-panel-hover">
+          Close
+        </button>
       </div>
-      <div className="grid grid-cols-3 gap-1 text-tv-text-dim">
-        <span>Entry {fmt(position.entry)}</span>
-        <span>SL {fmt(position.sl)}</span>
-        <span>TP {position.tp ? fmt(position.tp) : "—"}</span>
+    );
+  } else if (working) {
+    body = (
+      <div className="flex items-center gap-2">
+        <b className={working.side === "long" ? "text-tv-green" : "text-tv-red"}>
+          {working.side.toUpperCase()} {working.type}
+        </b>
+        <span className="tabular-nums text-tv-text-dim">@ {fmt(working.price)}</span>
+        <span className="flex-1" />
+        <button onClick={() => bt.cancelWorking()} className="rounded border border-tv-border px-2 py-1 hover:bg-tv-panel-hover">
+          Cancel
+        </button>
       </div>
-      <div className="text-tv-text-dim">Risk {fmt(position.riskUsd)} USDT · size {fmt(position.size, 4)}</div>
-      <button
-        onClick={() => useBacktestStore.getState().closeNow(cursor)}
-        className="w-full rounded border border-tv-border py-1 font-semibold hover:bg-tv-panel-hover"
-      >
-        Close at market
-      </button>
-    </>
+    );
+  } else if (draft) {
+    body = (
+      <>
+        <div className="flex items-center gap-1.5">
+          <b className={draft.side === "long" ? "text-tv-green" : "text-tv-red"}>{draft.side.toUpperCase()}</b>
+          <span className="text-tv-text-dim">drag entry, SL and TP on the chart</span>
+        </div>
+        <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
+          <button
+            onClick={() => bt.placeDraft({ cursor, symbol, timeframe })}
+            className="rounded bg-tv-blue/25 py-1.5 font-semibold text-tv-blue hover:bg-tv-blue/35"
+          >
+            Place
+          </button>
+          <button onClick={() => bt.cancelDraft()} className="rounded border border-tv-border py-1.5 hover:bg-tv-panel-hover">
+            Cancel
+          </button>
+          <button onClick={() => setMore((v) => !v)} className="rounded border border-tv-border px-2 py-1.5 text-tv-text-dim hover:bg-tv-panel-hover">
+            Notes {more ? "▾" : "▸"}
+          </button>
+        </div>
+        {more && (
+          <>
+            <textarea
+              value={draft.reasoning}
+              onChange={(e) => bt.updateDraft({ reasoning: e.target.value })}
+              placeholder="Why are you entering? (can also be written when saving)"
+              rows={2}
+              className="w-full resize-none rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue"
+            />
+            <Pills
+              items={BT_CONFLUENCES}
+              picked={draft.confluences}
+              onToggle={(k) =>
+                bt.updateDraft({
+                  confluences: draft.confluences.includes(k) ? draft.confluences.filter((x) => x !== k) : [...draft.confluences, k],
+                })
+              }
+            />
+          </>
+        )}
+      </>
+    );
+  } else {
+    body = (
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          onClick={() => bt.startDraft("long", cursor)}
+          className="rounded bg-tv-green/20 py-1.5 font-semibold text-tv-green hover:bg-tv-green/30"
+        >
+          Long
+        </button>
+        <button
+          onClick={() => bt.startDraft("short", cursor)}
+          className="rounded bg-tv-red/20 py-1.5 font-semibold text-tv-red hover:bg-tv-red/30"
+        >
+          Short
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "pointer-events-auto space-y-1.5 overflow-y-auto p-1.5 text-[11px] text-tv-text",
+        strip
+          ? "max-h-[45vh] w-full border-t border-tv-border"
+          : "max-h-[60vh] w-64 rounded border border-tv-border bg-tv-panel/95 shadow-lg backdrop-blur",
+      )}
+    >
+      {body}
+      {lastError && !pending && <div className="text-tv-red">{lastError}</div>}
+      {!pending && !draft && <Settings s={settings} />}
+    </div>
   );
 }
 
@@ -136,14 +147,22 @@ function Review() {
   const { trade: t, meta } = pending;
   const [errors, setErrors] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
+  const [reasoning, setReasoning] = useState(meta.reasoning);
+  const [conf, setConf] = useState<string[]>(meta.confluences);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const save = async () => {
+    // The journal requires the entry reasoning; on a phone it is far easier
+    // to write once the trade is over than while setting it up.
+    if (reasoning.trim().length < 10) { setMsg("Write why you entered (at least 10 characters)."); return; }
     if (!journalToken()) { setMsg("Paste your journal token in the Journal tab first."); return; }
     setBusy(true); setMsg(null);
     try {
-      await journalPost("/trades", toJournalTrade(t, { ...meta, errors, reviewNotes: notes.trim() }));
+      await journalPost(
+        "/trades",
+        toJournalTrade(t, { ...meta, reasoning: reasoning.trim(), confluences: conf, errors, reviewNotes: notes.trim() }),
+      );
       useBacktestStore.getState().clearPending();
     } catch (e) {
       setMsg(e instanceof JournalError && e.status === 401 ? "Journal session expired: paste a new token." : "Could not save. Try again; resending is safe.");
@@ -159,7 +178,16 @@ function Review() {
       <div className="text-tv-text-dim">
         Net {sg(t.pnl)} USDT · fees {fmt(t.fees)} · gross {sg(t.gross)} · {t.barsHeld} bars
       </div>
-      <div className="text-tv-text-dim">Mark the mistakes you made (leave empty if none):</div>
+      <textarea
+        value={reasoning}
+        onChange={(e) => setReasoning(e.target.value)}
+        placeholder="Why did you enter? (required)"
+        rows={2}
+        className="w-full resize-none rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue"
+      />
+      <div className="text-tv-text-dim">Confluences:</div>
+      <Pills items={BT_CONFLUENCES} picked={conf} onToggle={(k) => setConf((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
+      <div className="text-tv-text-dim">Mistakes (leave empty if none):</div>
       <Pills items={BT_ERRORS} picked={errors} onToggle={(k) => setErrors((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
       <textarea
         value={notes}
@@ -208,18 +236,6 @@ function Settings({ s }: { s: BacktestSettings }) {
         </div>
       )}
     </div>
-  );
-}
-
-function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="block">
-      <span className="text-tv-text-dim">{label}</span>
-      <input
-        inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)}
-        className="mt-0.5 w-full rounded border border-tv-border bg-transparent px-1.5 py-1 tabular-nums outline-none focus:border-tv-blue"
-      />
-    </label>
   );
 }
 

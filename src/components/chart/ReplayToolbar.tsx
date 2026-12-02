@@ -31,7 +31,7 @@ const SPEEDS = [1, 3, 5, 10] as const;
  * to Alert. All state lives in the replay store; PriceChart reacts to it to
  * drive the candle feed.
  */
-export function ReplayToolbar() {
+export function ReplayToolbar({ strip = false }: { strip?: boolean }) {
   const active = useReplayStore((s) => s.active);
   const picking = useReplayStore((s) => s.picking);
   const playing = useReplayStore((s) => s.playing);
@@ -43,7 +43,7 @@ export function ReplayToolbar() {
   const sessionError = useReplayStore((s) => s.sessionError);
   // Jumping days with a simulated trade open would leave it stranded on a day
   // the chart no longer shows; close it first.
-  const tradeOpen = useBacktestStore((s) => s.position !== null);
+  const tradeOpen = useBacktestStore((s) => s.position !== null || s.working !== null);
 
   const {
     exit,
@@ -66,7 +66,7 @@ export function ReplayToolbar() {
   const lockedTitle = "Close the open backtest trade first";
 
   const dayPicker = (
-    <div className="flex items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-0.5">
       {sessionDate && (
         <IconBtn
           label={tradeOpen ? lockedTitle : "Previous day"}
@@ -110,11 +110,18 @@ export function ReplayToolbar() {
   const atEnd = total > 0 && cursorIndex >= total - 1;
 
   return (
-    <div className="pointer-events-auto flex max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 rounded border border-tv-border bg-tv-panel/95 px-1 py-1 text-tv-text-muted shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        "pointer-events-auto flex items-center gap-0.5 px-1 py-1 text-tv-text-muted",
+        strip
+          ? "no-scrollbar w-full flex-nowrap justify-between overflow-x-auto"
+          : "max-w-[calc(100vw-16px)] flex-wrap rounded border border-tv-border bg-tv-panel/95 shadow-lg backdrop-blur",
+      )}
+    >
       {picking ? (
         <>
           <span className="px-2 py-0.5 text-[11px] font-medium text-tv-blue">
-            Click a bar on the chart, or
+            Tap a bar on the chart, or
           </span>
           <button
             onClick={() => openDay(lastCompletedTradingDay())}
@@ -133,9 +140,12 @@ export function ReplayToolbar() {
               <div className="mx-1 h-4 w-px bg-tv-border" />
             </>
           )}
-          <IconBtn label="Jump to start" onClick={restart} disabled={atStart}>
-            <ChevronsLeft className="h-4 w-4" />
-          </IconBtn>
+          {/* The phone strip has one row: the jumps go so exit stays on screen. */}
+          {!strip && (
+            <IconBtn label="Jump to start" onClick={restart} disabled={atStart}>
+              <ChevronsLeft className="h-4 w-4" />
+            </IconBtn>
+          )}
           <IconBtn label="Step back" onClick={stepBackward} disabled={atStart}>
             <StepBack className="h-4 w-4" />
           </IconBtn>
@@ -145,14 +155,24 @@ export function ReplayToolbar() {
           <IconBtn label="Step forward" onClick={stepForward} disabled={atEnd}>
             <StepForward className="h-4 w-4" />
           </IconBtn>
-          <IconBtn label="Jump to end" onClick={() => setCursor(total - 1)} disabled={atEnd}>
-            <ChevronsRight className="h-4 w-4" />
-          </IconBtn>
+          {!strip && (
+            <IconBtn label="Jump to end" onClick={() => setCursor(total - 1)} disabled={atEnd}>
+              <ChevronsRight className="h-4 w-4" />
+            </IconBtn>
+          )}
 
           <div className="mx-1 h-4 w-px bg-tv-border" />
 
-          {/* Speed */}
-          <div className="flex items-center gap-0.5 px-0.5">
+          {/* Speed: one button that cycles on a phone, where the row of four
+              wrapped the toolbar onto a fourth line over the chart. */}
+          <button
+            onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed as (typeof SPEEDS)[number]) + 1) % SPEEDS.length])}
+            className="rounded px-1.5 text-[11px] font-semibold tabular-nums text-tv-blue sm:hidden"
+            aria-label="Replay speed"
+          >
+            {speed}x
+          </button>
+          <div className="hidden items-center gap-0.5 px-0.5 sm:flex">
             <SkipForward className="h-3 w-3 text-tv-text-dim" />
             {SPEEDS.map((s) => (
               <button
@@ -170,7 +190,7 @@ export function ReplayToolbar() {
             ))}
           </div>
 
-          <span className="px-1.5 text-[10px] tabular-nums text-tv-text-dim">
+          <span className={cn("px-1.5 text-[10px] tabular-nums text-tv-text-dim", !loading && !sessionError && "hidden sm:inline")}>
             {loading
               ? "Loading…"
               : sessionError
@@ -210,7 +230,7 @@ function IconBtn({
       title={label}
       aria-label={label}
       className={cn(
-        "flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-tv-panel-hover hover:text-tv-text",
+        "flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8 hover:bg-tv-panel-hover hover:text-tv-text",
         highlight && "text-tv-blue",
         disabled && "pointer-events-none opacity-30",
       )}

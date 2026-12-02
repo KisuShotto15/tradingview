@@ -84,6 +84,7 @@ import { useReplayStore } from "@/lib/replay/replay-store";
 import { indexForRevealedUntil, sessionStartIndex, sessionWindow } from "@/lib/replay/session";
 import { ReplayToolbar } from "./ReplayToolbar";
 import { BacktestPanel } from "./BacktestPanel";
+import { BacktestOverlay } from "./BacktestOverlay";
 import { useBacktestStore } from "@/lib/backtest/backtest-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 import { magnetFor, magnetRadius, magnetSnap } from "@/lib/chart/magnet";
@@ -4815,23 +4816,6 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayActive]);
 
-  // Backtest position levels (entry / SL / TP) as native price lines. They exist
-  // only while replay is on and a simulated position is open; `position` changes
-  // identity on every revealed candle, so key the effect on the levels instead.
-  const btPosition = useBacktestStore((s) => s.position);
-  const btEntry = btPosition?.entry ?? null;
-  const btSl = btPosition?.sl ?? null;
-  const btTp = btPosition?.tp ?? null;
-  useEffect(() => {
-    const series = candleSeriesRef.current;
-    if (!series || !replayActive || btEntry == null || btSl == null) return;
-    const mk = (price: number, color: string, title: string) =>
-      series.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
-    const lines = [mk(btEntry, "#9598a1", "BT entry"), mk(btSl, "#f23645", "BT SL")];
-    if (btTp != null) lines.push(mk(btTp, "#089981", "BT TP"));
-    return () => lines.forEach((l) => series.removePriceLine(l));
-  }, [replayActive, btEntry, btSl, btTp]);
-
   // Render the truncated slice as the playhead moves. We subscribe to the replay
   // store imperatively and coalesce work to a single animation frame: holding the
   // step key (or a fast play speed) advances the cursor faster than the chart can
@@ -5387,6 +5371,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         chartAreaWidth={chartRef.current ? chartRef.current.timeScale().width() : containerSize.width}
         renderTick={renderTick}
       />
+      {replayActive && active && (
+        <BacktestOverlay
+          chart={chartRef.current}
+          series={candleSeriesRef.current}
+          container={containerRef.current}
+          plotWidth={chartRef.current ? chartRef.current.timeScale().width() : containerSize.width}
+          paneHeight={paneOffsets[0]?.height ?? containerSize.height}
+          renderTick={renderTick}
+          symbol={symbol}
+          timeframe={timeframe}
+        />
+      )}
       <OrderLinesLayer
         chart={chartRef.current}
         candleSeries={candleSeriesRef.current}
@@ -5999,10 +5995,14 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
       {/* Bar-replay transport controls (only rendered once active — the entry
           trigger lives in the Header, next to Alert) */}
-      <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2">
-        <ReplayToolbar />
-      </div>
-      {replayActive && active && (
+      {/* On a phone both live in a strip under the chart (ChartScreen), where
+          they cover neither the sub-panes nor the time axis. */}
+      {!isMobile && (
+        <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2">
+          <ReplayToolbar />
+        </div>
+      )}
+      {replayActive && active && !isMobile && (
         <div className="pointer-events-none absolute left-3 top-12 z-30">
           <BacktestPanel symbol={symbol} timeframe={timeframe} />
         </div>

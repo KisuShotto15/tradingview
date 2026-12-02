@@ -7,6 +7,8 @@ import { useMobileStore } from "@/lib/store/mobile-store";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { useReplayStore } from "@/lib/replay/replay-store";
+import { ReplayToolbar } from "@/components/chart/ReplayToolbar";
+import { BacktestPanel } from "@/components/chart/BacktestPanel";
 import { PriceChart } from "@/components/chart/PriceChart";
 import { timeframeLabel, timeframeToSeconds } from "@/lib/chart/coords";
 import { wheelIndex } from "@/lib/ui/wheel-step";
@@ -96,6 +98,15 @@ export function ChartScreen() {
       <div className="relative min-h-0 flex-1">
         <PriceChart symbol={symbol} timeframe={timeframe} />
       </div>
+
+      {/* Replay and backtest controls sit under the chart rather than over it:
+          floating, they covered the indicator panes and the time axis. */}
+      {replayActive && (
+        <div className="shrink-0 border-t border-tv-border bg-tv-panel">
+          <ReplayToolbar strip />
+          <BacktestPanel symbol={symbol} timeframe={timeframe} strip />
+        </div>
+      )}
 
       {/* Toolbar — scrolls horizontally rather than wrapping or clipping on a
           narrow phone, since it packs in every desktop header action. */}
@@ -193,10 +204,11 @@ export function ChartScreen() {
         {!replayActive && (
           <button
             onClick={enterReplayPicking}
-            className="shrink-0 rounded p-1.5 text-tv-text-muted active:bg-tv-panel-hover"
+            className="flex shrink-0 items-center gap-1 rounded p-1.5 text-tv-text-muted active:bg-tv-panel-hover"
             aria-label="Bar replay"
           >
             <Rewind className="h-4 w-4" />
+            <span className="text-xs">Replay</span>
           </button>
         )}
         <div className="shrink-0">

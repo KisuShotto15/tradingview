@@ -12,6 +12,14 @@ import type { Candle } from "@/lib/binance/types";
  * - SL is a stop-market: taker fee plus slippage, and a gap past the stop fills at
  *   the candle open. TP is a limit order: maker fee, filled at its price, no slippage.
  * - Fees are a fraction of notional on each side. `net = gross - fees`.
+ * - A pending order (entry dragged away from the last close) is a LIMIT when it
+ *   sits on the better side of the price (below for a long) and a STOP when it
+ *   sits on the worse side. It is checked from the candle after it was placed:
+ *   a limit fills at its price (maker, no slippage), a stop fills at its price
+ *   or at the open on a gap (taker plus slippage). In the candle that fills it
+ *   only the stop-loss is checked — if that candle also reaches the SL the
+ *   trade is assumed stopped, and a TP in the same candle is not counted,
+ *   because the order of the two inside the candle is unknown.
  */
 
 export type Side = "long" | "short";
@@ -85,21 +93,71 @@ export function validateOrder(o: OrderInput): string | null {
   return null;
 }
 
-export function openPosition(o: OrderInput, c: CostModel): Position {
-  const entry = o.price * (1 + dir(o.side) * c.slippage);
-  const size = o.riskUsd / Math.abs(entry - o.sl);
+function makePosition(o: OrderInput, fill: number, feeRate: number): Position {
+  const size = o.riskUsd / Math.abs(fill - o.sl);
   return {
     side: o.side,
     plannedEntry: o.price,
-    entry,
+    entry: fill,
     entryTime: o.time,
     size,
     sl: o.sl,
     tp: o.tp,
     riskUsd: o.riskUsd,
-    entryFee: size * entry * c.takerFee,
+    entryFee: size * fill * feeRate,
     barsHeld: 0,
   };
+}
+
+/** Market entry at `o.price` (the last close), worsened by slippage. */
+export function openPosition(o: OrderInput, c: CostModel): Position {
+  return makePosition(o, o.price * (1 + dir(o.side) * c.slippage), c.takerFee);
+}
+
+export type EntryType = "market" | "limit" | "stop";
+
+/** What an entry at `entry` is when the last close is `last`. */
+export function entryTypeFor(side: Side, entry: number, last: number): EntryType {
+  if (Math.abs(entry - last) <= Math.abs(last) * 1e-7) return "market";
+  const below = entry < last;
+  if (side === "long") return below ? "limit" : "stop";
+  return below ? "stop" : "limit";
+}
+
+/** An entry order waiting for the price: `price` is the order's price. */
+export interface WorkingOrder extends OrderInput {
+  type: "limit" | "stop";
+}
+
+export type WorkingStep =
+  | { kind: "none" }
+  | { kind: "filled"; position: Position }
+  | { kind: "closed"; trade: ClosedTrade };
+
+/** Examine one candle after a working order was placed. */
+export function stepWorking(o: WorkingOrder, bar: Candle, c: CostModel): WorkingStep {
+  const long = o.side === "long";
+  let fill: number;
+  let fee: number;
+  if (o.type === "limit") {
+    const touched = long ? bar.low <= o.price : bar.high >= o.price;
+    if (!touched) return { kind: "none" };
+    fill = o.price;
+    fee = c.makerFee;
+  } else {
+    const touched = long ? bar.high >= o.price : bar.low <= o.price;
+    if (!touched) return { kind: "none" };
+    const base = long ? Math.max(bar.open, o.price) : Math.min(bar.open, o.price);
+    fill = base * (1 + dir(o.side) * c.slippage);
+    fee = c.takerFee;
+  }
+  const position = makePosition({ ...o, time: bar.time }, fill, fee);
+  const hitSl = long ? bar.low <= o.sl : bar.high >= o.sl;
+  if (hitSl) {
+    const exit = o.sl * (1 - dir(o.side) * c.slippage);
+    return { kind: "closed", trade: close(position, exit, bar.time, c.takerFee, "sl") };
+  }
+  return { kind: "filled", position };
 }
 
 function close(p: Position, exit: number, time: number, exitFeeRate: number, reason: ExitReason): ClosedTrade {
