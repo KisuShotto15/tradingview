@@ -1,13 +1,18 @@
+import { WebsocketClient, DefaultLogger } from "binance";
 import type { Candle, Timeframe } from "./types";
 import { isPerp, cleanSym } from "./rest";
-import {
-  FeedStatusEmitter,
-  STALE_MS,
-  WATCHDOG_MS,
-} from "@/lib/feed-status";
+import { FeedStatusEmitter } from "@/lib/feed-status";
 
-const SPOT_WS = "wss://stream.binance.com:9443/stream";
-const FUTURES_WS = "wss://fstream.binance.com/stream";
+/**
+ * Connection groups in the `binance` package. "main" is Spot. "usdm" is
+ * USD-M futures: the package sends each futures stream to the route Binance
+ * serves it on (kline, miniTicker and aggTrade on /market, bookTicker on
+ * /public), so we only pass stream names.
+ */
+type ConnGroup = "main" | "usdm";
+
+/** Keep the package quiet in the browser console; errors still surface. */
+const quietLogger = { ...DefaultLogger, trace: () => {}, info: () => {} };
 
 interface KlineMsg {
   stream: string;
@@ -95,122 +100,43 @@ export interface KlineSubscription {
 }
 
 /**
- * One Binance WS connection (either spot or futures). Multiplexed with
- * auto-reconnect.
+ * One Binance WS connection (either spot or futures). Multiplexed, with
+ * reconnects, heartbeats and resubscribes handled by the `binance` package.
  */
 class BinanceWSConn {
-  private ws: WebSocket | null = null;
-  private reconnectAttempts = 0;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private nextId = 1;
+  private client: WebsocketClient | null = null;
   private klineSubs = new Map<string, KlineSubscription>();
   private tickerSubs = new Map<string, (m: MiniTickerMsg["data"]) => void>();
   private bookTickerSubs = new Map<string, (m: { bid: number; ask: number }) => void>();
   private tradeSubs = new Map<string, (t: Trade) => void>();
-  private connected = false;
-  private closing = false;
-  /** When the last frame arrived. Drives the staleness watchdog below. */
-  private lastMsgAt = 0;
-  private watchdog: ReturnType<typeof setInterval> | null = null;
   readonly status = new FeedStatusEmitter();
 
-  constructor(private url: string, private symbolDecorator: (s: string) => string) {}
+  constructor(private group: ConnGroup, private symbolDecorator: (s: string) => string) {}
 
-  private subCount(): number {
-    return (
-      this.klineSubs.size +
-      this.tickerSubs.size +
-      this.bookTickerSubs.size +
-      this.tradeSubs.size
-    );
-  }
-
-  /**
-   * Force a reconnect when the socket has gone silent.
-   *
-   * `onclose` is not guaranteed: a half-open socket (laptop sleep, a network
-   * switch, a VPN dropping) keeps `readyState` at OPEN forever and the chart
-   * freezes with nothing logged anywhere. Closing it here routes the failure
-   * back into the normal `onclose` -> `scheduleReconnect` path.
-   */
-  private startWatchdog() {
-    if (this.watchdog) return;
-    this.watchdog = setInterval(() => {
-      if (this.closing || !this.connected || this.subCount() === 0) return;
-      if (Date.now() - this.lastMsgAt < STALE_MS.binance) return;
-      this.status.set("connecting");
-      try {
-        this.ws?.close();
-      } catch {
-        // Already gone; onclose has fired or will fire shortly.
-      }
-    }, WATCHDOG_MS);
-  }
-
-  private stopWatchdog() {
-    if (this.watchdog) {
-      clearInterval(this.watchdog);
-      this.watchdog = null;
-    }
-  }
-
-  connect() {
-    if (this.ws || this.closing) return;
+  /** Lazy: the socket opens with the first subscription. */
+  private getClient(): WebsocketClient {
+    if (this.client) return this.client;
     this.status.set("connecting");
-    this.ws = new WebSocket(this.url);
-
-    this.ws.onopen = () => {
-      this.connected = true;
-      this.reconnectAttempts = 0;
-      this.lastMsgAt = Date.now();
-      this.status.set("live");
-      this.startWatchdog();
-      const streams: string[] = [];
-      this.klineSubs.forEach((s) => {
-        streams.push(`${cleanSym(s.symbol).toLowerCase()}@kline_${s.interval}`);
-      });
-      this.tickerSubs.forEach((_v, k) => streams.push(k));
-      this.bookTickerSubs.forEach((_v, k) => streams.push(k));
-      this.tradeSubs.forEach((_v, k) => streams.push(k));
-      if (streams.length > 0) {
-        this.send({ method: "SUBSCRIBE", params: streams, id: this.nextId++ });
-      }
-    };
-
-    this.ws.onmessage = (ev) => {
-      // Any frame counts as proof of life, the ack of a SUBSCRIBE included.
-      this.lastMsgAt = Date.now();
-      try {
-        const msg = JSON.parse(ev.data) as WSMsg | { result: unknown; id: number };
-        if ("stream" in msg) this.dispatch(msg);
-      } catch {
-        // ignore
-      }
-    };
-
-    this.ws.onclose = () => {
-      this.connected = false;
-      this.ws = null;
-      this.stopWatchdog();
-      this.status.set(this.closing ? "down" : "connecting");
-      if (!this.closing) this.scheduleReconnect();
-    };
-
-    this.ws.onerror = () => this.ws?.close();
+    const client = new WebsocketClient({ beautify: false }, quietLogger);
+    client.on("open", () => this.status.set("live"));
+    client.on("reconnecting", () => this.status.set("connecting"));
+    client.on("reconnected", () => this.status.set("live"));
+    client.on("message", (msg) => {
+      // The package unwraps combined-stream frames and tags each event with
+      // the stream it came from, which is the key our handler maps use.
+      const stream = (msg as { streamName?: string }).streamName;
+      if (stream) this.dispatch({ stream, data: msg } as WSMsg);
+    });
+    this.client = client;
+    return client;
   }
 
-  private scheduleReconnect() {
-    if (this.reconnectTimer) return;
-    const delay = Math.min(30000, 1000 * 2 ** this.reconnectAttempts);
-    this.reconnectAttempts++;
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      this.connect();
-    }, delay);
+  private subscribe(streams: string[]) {
+    this.getClient().subscribe(streams, this.group);
   }
 
-  private send(payload: object) {
-    if (this.ws && this.connected) this.ws.send(JSON.stringify(payload));
+  private unsubscribe(streams: string[]) {
+    this.client?.unsubscribe(streams, this.group);
   }
 
   private dispatch(msg: WSMsg) {
@@ -252,16 +178,10 @@ class BinanceWSConn {
   subscribeKline(sub: KlineSubscription): () => void {
     const stream = `${cleanSym(sub.symbol).toLowerCase()}@kline_${sub.interval}`;
     this.klineSubs.set(stream, sub);
-    if (this.connected) {
-      this.send({ method: "SUBSCRIBE", params: [stream], id: this.nextId++ });
-    } else if (!this.ws) {
-      this.connect();
-    }
+    this.subscribe([stream]);
     return () => {
       this.klineSubs.delete(stream);
-      if (this.connected) {
-        this.send({ method: "UNSUBSCRIBE", params: [stream], id: this.nextId++ });
-      }
+      this.unsubscribe([stream]);
     };
   }
 
@@ -285,16 +205,10 @@ class BinanceWSConn {
         });
       });
     });
-    if (this.connected) {
-      this.send({ method: "SUBSCRIBE", params: streams, id: this.nextId++ });
-    } else if (!this.ws) {
-      this.connect();
-    }
+    this.subscribe(streams);
     return () => {
       streams.forEach((s) => this.tickerSubs.delete(s));
-      if (this.connected) {
-        this.send({ method: "UNSUBSCRIBE", params: streams, id: this.nextId++ });
-      }
+      this.unsubscribe(streams);
     };
   }
 
@@ -302,16 +216,10 @@ class BinanceWSConn {
   subscribeTrades(symbol: string, onTrade: (t: Trade) => void): () => void {
     const stream = `${cleanSym(symbol).toLowerCase()}@aggTrade`;
     this.tradeSubs.set(stream, onTrade);
-    if (this.connected) {
-      this.send({ method: "SUBSCRIBE", params: [stream], id: this.nextId++ });
-    } else if (!this.ws) {
-      this.connect();
-    }
+    this.subscribe([stream]);
     return () => {
       this.tradeSubs.delete(stream);
-      if (this.connected) {
-        this.send({ method: "UNSUBSCRIBE", params: [stream], id: this.nextId++ });
-      }
+      this.unsubscribe([stream]);
     };
   }
 
@@ -321,24 +229,17 @@ class BinanceWSConn {
   ): () => void {
     const stream = `${cleanSym(symbol).toLowerCase()}@bookTicker`;
     this.bookTickerSubs.set(stream, onTick);
-    if (this.connected) {
-      this.send({ method: "SUBSCRIBE", params: [stream], id: this.nextId++ });
-    } else if (!this.ws) {
-      this.connect();
-    }
+    this.subscribe([stream]);
     return () => {
       this.bookTickerSubs.delete(stream);
-      if (this.connected) {
-        this.send({ method: "UNSUBSCRIBE", params: [stream], id: this.nextId++ });
-      }
+      this.unsubscribe([stream]);
     };
   }
 
   close() {
-    this.closing = true;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.ws?.close();
-    this.ws = null;
+    this.client?.closeAll();
+    this.client = null;
+    this.status.set("down");
   }
 }
 
@@ -347,8 +248,8 @@ class BinanceWSConn {
  * subscriptions by inspecting the symbol for the ".P" suffix.
  */
 export class BinanceWS {
-  private spot = new BinanceWSConn(SPOT_WS, (s) => s);
-  private futures = new BinanceWSConn(FUTURES_WS, (s) => s);
+  private spot = new BinanceWSConn("main", (s) => s);
+  private futures = new BinanceWSConn("usdm", (s) => s);
 
   connect() {
     // Lazy: connect on first subscription
