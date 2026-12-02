@@ -197,8 +197,8 @@ const SideLetter = ({ y, children }: { y: number; children: string }) => (
     y={y}
     textAnchor="middle"
     dominantBaseline="central"
-    fontSize={7.5}
-    fontWeight={700}
+    fontSize={6.2}
+    fontWeight={600}
     fontFamily="system-ui, sans-serif"
     fill="currentColor"
     stroke="none"
@@ -210,32 +210,32 @@ const SideLetter = ({ y, children }: { y: number; children: string }) => (
 // Small filled anchor dot used only by the position icons (kept as they were
 // before the hollow-ring change, which the user preferred here).
 const SmallDot = ({ cx, cy }: { cx: number; cy: number }) => (
-  <circle cx={cx} cy={cy} r={1.7} fill="currentColor" stroke="none" />
+  <circle cx={cx} cy={cy} r={1.4} fill="currentColor" stroke="none" />
 );
 
 export const LongPositionToolIcon = (p: IconProps) => (
   <Svg {...p}>
     {/* Reward (target) zone on top, faintly filled */}
-    <rect x="6" y="4" width="14" height="8" fill="currentColor" stroke="none" opacity={0.16} />
-    <rect x="6" y="4" width="14" height="13" rx="0.5" />
+    <rect x="6" y="3" width="14" height="9" fill="currentColor" stroke="none" opacity={0.16} />
+    <rect x="6" y="3" width="14" height="16" rx="0.5" strokeWidth={1.1} />
     {/* Entry line */}
-    <line x1="6" y1="12" x2="20" y2="12" strokeWidth={1.9} />
-    <SideLetter y={8.3}>L</SideLetter>
-    <SmallDot cx={6} cy={4} />
+    <line x1="6" y1="12" x2="20" y2="12" strokeWidth={1.4} />
+    <SideLetter y={7.6}>L</SideLetter>
+    <SmallDot cx={6} cy={3} />
     <SmallDot cx={6} cy={12} />
-    <SmallDot cx={6} cy={17} />
+    <SmallDot cx={6} cy={19} />
   </Svg>
 );
 
 export const ShortPositionToolIcon = (p: IconProps) => (
   <Svg {...p}>
     {/* Reward (target) zone on the bottom for a short */}
-    <rect x="6" y="9" width="14" height="8" fill="currentColor" stroke="none" opacity={0.16} />
-    <rect x="6" y="4" width="14" height="13" rx="0.5" />
-    <line x1="6" y1="9" x2="20" y2="9" strokeWidth={1.9} />
-    <SideLetter y={13.3}>S</SideLetter>
-    <SmallDot cx={6} cy={4} />
-    <SmallDot cx={6} cy={9} />
-    <SmallDot cx={6} cy={17} />
+    <rect x="6" y="10" width="14" height="9" fill="currentColor" stroke="none" opacity={0.16} />
+    <rect x="6" y="3" width="14" height="16" rx="0.5" strokeWidth={1.1} />
+    <line x1="6" y1="10" x2="20" y2="10" strokeWidth={1.4} />
+    <SideLetter y={14.6}>S</SideLetter>
+    <SmallDot cx={6} cy={3} />
+    <SmallDot cx={6} cy={10} />
+    <SmallDot cx={6} cy={19} />
   </Svg>
 );
