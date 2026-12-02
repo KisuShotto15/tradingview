@@ -20,7 +20,9 @@ import {
   type Time,
   type UTCTimestamp,
   type MouseEventParams,
+  type IPriceLine,
 } from "lightweight-charts";
+import { visibleHighLow } from "@/lib/chart/high-low";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
 import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
@@ -510,6 +512,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const pillsCollapsed = useChartStore((s) => s.pillsCollapsed);
   const subPanesHidden = useChartStore((s) => s.subPanesHidden);
   const showBarCountdown = useChartStore((s) => s.showBarCountdown);
+  const showHighLowLines = useChartStore((s) => s.showHighLowLines);
   const vwapStyle = useChartStore((s) => s.vwapStyle);
   // Anchored VWAP is an intraday study: it is drawn on minute timeframes only
   // ("1M" is a month, hence the lowercase test). Toggling it on elsewhere
@@ -654,6 +657,86 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     // The candle ref means "the focused chart's candles", so it moves too.
     globalCandlesRef.current = candlesRef.current;
   }, [active, renderTick]);
+
+  // TradingView's "High and low price lines": dotted levels at the highest
+  // high and lowest low of the bars on screen. Re-read on every pan/zoom (a
+  // frame later, so a drag costs one scan per frame) and on a short interval,
+  // which covers ticks, a new bar and a symbol load without hooking each of
+  // them. The series can be replaced under us (chart type, symbol), so the
+  // lines are recreated whenever it changes.
+  useEffect(() => {
+    if (!showHighLowLines) return;
+    let series: ISeriesApi<SeriesType> | null = null;
+    let hi: IPriceLine | null = null;
+    let lo: IPriceLine | null = null;
+    let subscribed: IChartApi | null = null;
+    let raf = 0;
+
+    const drop = () => {
+      try {
+        if (series && hi) series.removePriceLine(hi);
+        if (series && lo) series.removePriceLine(lo);
+      } catch {
+        // The series was already removed with its chart.
+      }
+      hi = lo = null;
+    };
+    const line = (price: number, title: string) => ({
+      price,
+      title,
+      color: "#787b86",
+      lineWidth: 1 as const,
+      lineStyle: 1, // LineStyle.Dotted
+      axisLabelVisible: true,
+      axisLabelColor: "#2a3550",
+      axisLabelTextColor: "#d1d4dc",
+    });
+
+    const refresh = () => {
+      const chart = chartRef.current;
+      const s = candleSeriesRef.current;
+      if (chart !== subscribed) {
+        try {
+          subscribed?.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+        } catch {}
+        subscribed = chart;
+        chart?.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+      }
+      if (!chart || !s) return;
+      if (s !== series) {
+        drop();
+        series = s;
+      }
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const hl = range ? visibleHighLow(candlesRef.current, range.from, range.to) : null;
+      if (!hl) {
+        drop();
+        return;
+      }
+      if (!hi) hi = s.createPriceLine(line(hl.high, "High"));
+      else if (hi.options().price !== hl.high) hi.applyOptions({ price: hl.high });
+      if (!lo) lo = s.createPriceLine(line(hl.low, "Low"));
+      else if (lo.options().price !== hl.low) lo.applyOptions({ price: hl.low });
+    };
+    function onRange() {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        refresh();
+      });
+    }
+
+    refresh();
+    const id = setInterval(refresh, 500);
+    return () => {
+      clearInterval(id);
+      if (raf) cancelAnimationFrame(raf);
+      try {
+        subscribed?.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+      } catch {}
+      drop();
+    };
+  }, [showHighLowLines]);
 
   // Helper — compute pane top offsets from chart layout
   function recomputePaneOffsets() {

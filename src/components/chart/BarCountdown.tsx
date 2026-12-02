@@ -113,28 +113,24 @@ export function BarCountdown({
   const BLOCK_H = blockH(lines);
 
   /*
-   * Whether the crosshair's own price label is over the plate.
+   * The crosshair's price label, redrawn on top of the plate while the two
+   * overlap.
    *
-   * Both sit on the price axis, and lightweight-charts draws its label right
-   * across this plate when the crosshair passes the last price. Something has
-   * to give, and it is the plate: the price under the cursor is what you are
-   * looking at while you move the cursor, so it takes priority and the plate
-   * steps out from under it until the crosshair moves on.
+   * lightweight-charts draws its crosshair label on its canvas, and this plate
+   * is HTML stacked above that canvas — so where they meet the plate wins and
+   * the price under the cursor is hidden. Two earlier answers were both wrong.
+   * The plate used to *dodge* a block height away from the crosshair, which
+   * made the last price leave its price and jump around the scale. Then it
+   * *unmounted* while covered, which made the last price vanish whenever the
+   * cursor went near it — reported as "the label disappears when I hover it".
    *
-   * The plate used to *move* instead — a whole block height, signed away from
-   * the crosshair. That kept both readable but broke the thing a price axis is
-   * for: the label left the price it belongs to, so the last price appeared to
-   * jump around the scale whenever the cursor went near it, and the axis
-   * stopped being a fixed ruler you can read a position against. Fixed in
-   * place and yielding is what the venues do.
-   *
-   * It is state rather than a style written in the crosshair handler because
-   * it changes twice per pass — in and out of the overlap — not once per pixel
-   * of movement. And because the plate no longer moves, the test is taken
-   * against one fixed position: there is no feedback loop left to oscillate,
-   * which the dodging version had to be written carefully to avoid.
+   * TradingView keeps both: the last price stays put and the crosshair's label
+   * is painted over it. So the plate never moves or hides, and while the
+   * crosshair is over it this draws the crosshair's label itself, above the
+   * plate, with the chart's own price formatter and crosshair colours. Only
+   * while overlapping, so an ordinary crosshair move costs no render.
    */
-  const [covered, setCovered] = useState(false);
+  const [cross, setCross] = useState<{ y: number; text: string } | null>(null);
   /**
    * The inputs the handler needs to work out where the plate sits. Kept in a
    * ref and refreshed in an effect: the handler is registered once, and the
@@ -158,11 +154,24 @@ export function BarCountdown({
     const handler = (param: { point?: { x: number; y: number } }) => {
       const { lastPrice: p, mainPaneHeight: h, lines: n } = placeRef.current;
       const centre = p === null ? null : plateCentre(candleSeries, p, h, n);
+      const pt = param.point;
       const hit =
-        !!param.point &&
+        !!pt &&
+        pt.y >= 0 &&
+        pt.y <= h &&
         centre !== null &&
-        Math.abs(param.point.y - centre) < blockH(n) / 2 + CROSSHAIR_LABEL_HALF;
-      setCovered((prev) => (prev === hit ? prev : hit));
+        Math.abs(pt.y - centre) < blockH(n) / 2 + CROSSHAIR_LABEL_HALF;
+      if (!hit || !pt) {
+        setCross((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const price = candleSeries.coordinateToPrice(pt.y);
+      if (price === null) {
+        setCross(null);
+        return;
+      }
+      const text = candleSeries.priceFormatter().format(price as number);
+      setCross((prev) => (prev && prev.y === pt.y && prev.text === text ? prev : { y: pt.y, text }));
     };
     chart.subscribeCrosshairMove(handler);
     return () => chart.unsubscribeCrosshairMove(handler);
@@ -183,12 +192,6 @@ export function BarCountdown({
   const y = candleSeries.priceToCoordinate(lastPrice);
   if (y === null) return null;
 
-  // The crosshair's label is over us: yield the space rather than fight for
-  // it. Nothing else draws the last price here (PriceChart turns the native
-  // last-value label off while this is mounted), so what the user sees is the
-  // price under the cursor alone, which is the one they are reading.
-  if (covered) return null;
-
   // Centred on the price, clamped so it never hangs off either edge of the
   // pane — at the extremes the plate slides rather than being cut.
   const top = plateTop(y as number, mainPaneHeight, lines);
@@ -201,7 +204,13 @@ export function BarCountdown({
   const bg = up ? chartColors.borderUp : chartColors.borderDown;
   const fg = readableTextOn(bg);
 
+  const crossTop =
+    cross === null
+      ? 0
+      : Math.min(Math.max(cross.y - CROSSHAIR_LABEL_HALF, 0), mainPaneHeight - 2 * CROSSHAIR_LABEL_HALF);
+
   return (
+    <>
     <div
       className="pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-sm text-[10px] font-semibold tabular-nums leading-none"
       style={{
@@ -230,5 +239,21 @@ export function BarCountdown({
         </span>
       )}
     </div>
+    {cross && (
+      <div
+        className="pointer-events-none absolute z-20 flex items-center justify-center rounded-sm text-[11px] tabular-nums leading-none"
+        style={{
+          left: plotW + 1,
+          top: crossTop,
+          width: axisW - 2,
+          height: 2 * CROSSHAIR_LABEL_HALF,
+          backgroundColor: "var(--color-tv-panel)",
+          color: "var(--color-tv-text)",
+        }}
+      >
+        {cross.text}
+      </div>
+    )}
+    </>
   );
 }

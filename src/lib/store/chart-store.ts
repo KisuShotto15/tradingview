@@ -423,6 +423,8 @@ export interface ChartState {
   magnetIndicators: boolean;
   /** Show the countdown to the current bar's close on the price axis. */
   showBarCountdown: boolean;
+  /** Dotted lines at the highest high and lowest low of the visible bars. */
+  showHighLowLines: boolean;
   /**
    * Maps an indicator to the indicator whose pane it shares ("own" = its own
    * pane). E.g. { adx: "squeeze" } overlays ADX on the Squeeze pane.
@@ -547,6 +549,7 @@ export interface ChartState {
   setMagnetStrength: (s: MagnetStrength) => void;
   toggleMagnetIndicators: () => void;
   setShowBarCountdown: (v: boolean) => void;
+  setShowHighLowLines: (v: boolean) => void;
   setIndicatorOverlay: (key: IndicatorKey, target: IndicatorKey | "own") => void;
   setPaneZOrder: (host: IndicatorKey, order: IndicatorKey[]) => void;
   setMainPaneOrder: (order: string[]) => void;
@@ -677,6 +680,7 @@ export const useChartStore = create<ChartState>()(
       magnetStrength: "strong" as MagnetStrength,
       magnetIndicators: true,
       showBarCountdown: true,
+      showHighLowLines: true,
       indicatorOverlays: {},
       paneZOrder: {},
       mainPaneOrder: [],
@@ -1009,6 +1013,7 @@ export const useChartStore = create<ChartState>()(
       toggleMagnetIndicators: () =>
         set((s) => ({ magnetIndicators: !s.magnetIndicators })),
       setShowBarCountdown: (showBarCountdown) => set({ showBarCountdown }),
+      setShowHighLowLines: (showHighLowLines) => set({ showHighLowLines }),
 
       setIndicatorOverlay: (key, target) => {
         if (!isApplyingHistory) {
@@ -1450,6 +1455,7 @@ export const useChartStore = create<ChartState>()(
         magnetStrength: s.magnetStrength,
         magnetIndicators: s.magnetIndicators,
         showBarCountdown: s.showBarCountdown,
+        showHighLowLines: s.showHighLowLines,
         indicatorOverlays: s.indicatorOverlays,
         paneZOrder: s.paneZOrder,
         mainPaneOrder: s.mainPaneOrder,

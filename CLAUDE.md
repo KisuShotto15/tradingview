@@ -283,7 +283,9 @@ The chip counting down to the current bar's close sits on the price axis, under 
 
 The plate carries the price, the change and — only when the countdown is switched on — the time to the close, and it stands in for lightweight-charts' own last-value label (`PriceChart` turns that off while it is mounted) rather than sitting under it.
 
-**It is fixed on its price and yields when covered.** The crosshair's own price label is drawn across it whenever the cursor passes the last price, and the plate used to *dodge* — a whole block height, signed away from the crosshair. That kept both readable and broke what a price axis is for: the last price left the price it belongs to, so it appeared to jump around the scale whenever the cursor came near. It now stays put and unmounts while the crosshair's label is over it (`covered`, from a `subscribeCrosshairMove` handler), so the price under the cursor has priority — that is the one being read. Because the plate no longer moves, the overlap test is taken against one fixed position and there is no feedback loop to oscillate, which the dodging version had to be written carefully to avoid.
+**It is fixed on its price and never hides; the crosshair's label is redrawn on top of it.** The crosshair's own price label is drawn on lightweight-charts' canvas, *under* this HTML plate, so wherever the two meet the price under the cursor was hidden. Two earlier answers were both wrong: the plate used to *dodge* a block height away (the last price left its price and jumped around the scale), and then it *unmounted* while covered (the last price vanished whenever the cursor came near — reported as a bug). It now stays put, and while the crosshair overlaps it `BarCountdown` paints the crosshair's label itself, above the plate, with the series' `priceFormatter()` and the crosshair's colours — TradingView's layering. It only re-renders while overlapping, so an ordinary crosshair move costs nothing.
+
+**High and low price lines** (`showHighLowLines`, on by default, toggled in Chart settings → Price scale) are two dotted price lines on the candle series at the highest high and lowest low of the bars in view, as TradingView's are. `visibleHighLow` ([src/lib/chart/high-low.ts](src/lib/chart/high-low.ts), tested) does the scan; `PriceChart` re-reads it a frame after every pan/zoom and on a 500ms interval (ticks, new bars, a symbol load), and recreates the lines whenever the candle series is replaced.
 
 The close time itself is [src/lib/chart/countdown.ts](src/lib/chart/countdown.ts). `barCloseTime` special-cases `"1M"` with real UTC calendar arithmetic: `timeframeToSeconds("1M")` is a 30-day approximation that's fine for pixel math but would drift the clock by up to a day and a half.
 
@@ -296,6 +298,8 @@ composites the two, scaling the CSS-pixel overlays up to the canvas's
 device-pixel size and inlining `var(--token)` colours (serialized SVG leaves the
 document, so those would otherwise resolve to black). PriceChart registers the
 capture through the same registry pattern as the viewport applier.
+
+**Every `var(--token)` inlined into an overlay is escaped for an XML attribute** (`substituteCssVars`, tested). `--font-mono` is `"JetBrains Mono", …`; pasted raw into `font-family="…"` its quotes closed the attribute, the drawings `<svg>` became invalid XML and failed to load, and the composer's per-overlay `catch` skipped it silently — so every drawing disappeared from the snapshot as soon as one of them showed text.
 
 Snapshots upload to the **public** `snapshots` Storage bucket
 (`supabase/migrations/04_snapshots.sql`) under a `<uid>/` prefix: writes are

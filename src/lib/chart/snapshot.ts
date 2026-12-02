@@ -34,14 +34,36 @@ export function canCaptureChart(): boolean {
  * Serialized SVG is rasterized outside the document, so it no longer inherits
  * the custom properties our overlays paint with — every such colour would fall
  * back to black. Substituting up front keeps the snapshot true to the screen.
+ *
+ * The substitution lands **inside an XML attribute**, so the value has to be
+ * escaped for one. `--font-mono` is `"JetBrains Mono", "JetBrains Mono
+ * Fallback"`: pasted raw into `font-family="…"` its quotes closed the attribute,
+ * the whole overlay became invalid XML, failed to load, and was skipped — so
+ * every drawing vanished from the snapshot as soon as one of them carried text
+ * (a label, a price chip, a long/short's percentages).
  */
-function inlineCssVars(svgMarkup: string): string {
-  const rootStyles = getComputedStyle(document.documentElement);
+export function substituteCssVars(
+  svgMarkup: string,
+  lookup: (name: string) => string,
+): string {
   return svgMarkup.replace(
     /var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/g,
     (_full, name: string, fallback?: string) =>
-      rootStyles.getPropertyValue(name).trim() || fallback?.trim() || "transparent",
+      escapeAttr(lookup(name).trim() || fallback?.trim() || "transparent"),
   );
+}
+
+/** Make a CSS value safe inside a double-quoted XML attribute. */
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/gi, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/"/g, "'");
+}
+
+function inlineCssVars(svgMarkup: string): string {
+  const rootStyles = getComputedStyle(document.documentElement);
+  return substituteCssVars(svgMarkup, (name) => rootStyles.getPropertyValue(name));
 }
 
 /** Rasterize one overlay `<svg>` at `width` x `height` CSS pixels. */

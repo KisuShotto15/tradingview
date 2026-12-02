@@ -22,6 +22,8 @@ export function ChartSettingsDialog() {
   const chartColors = useChartStore((s) => s.chartColors);
   const setChartColors = useChartStore((s) => s.setChartColors);
   const showBarCountdown = useChartStore((s) => s.showBarCountdown);
+  const showHighLowLines = useChartStore((s) => s.showHighLowLines);
+  const setShowHighLowLines = useChartStore((s) => s.setShowHighLowLines);
   const setShowBarCountdown = useChartStore((s) => s.setShowBarCountdown);
 
   const [draft, setDraft] = useState<ChartColors>(chartColors);
@@ -96,6 +98,11 @@ export function ChartSettingsDialog() {
               label="Countdown to bar close"
               checked={showBarCountdown}
               onChange={setShowBarCountdown}
+            />
+            <ToggleRow
+              label="High and low price lines"
+              checked={showHighLowLines}
+              onChange={setShowHighLowLines}
             />
           </Section>
 
