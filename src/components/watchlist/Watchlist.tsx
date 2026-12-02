@@ -17,7 +17,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { fetchTickers24h, cleanSym } from "@/lib/binance/rest";
+import { fetchTickers24h, cleanSym, isPerp } from "@/lib/binance/rest";
 import { fetchBybitTickers24h } from "@/lib/bybit/public";
 import { sortWatchlistItems, cycleSort } from "@/lib/watchlist/sort";
 import { getBinanceWS } from "@/lib/binance/ws";
@@ -39,6 +39,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatPrice, formatPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useBatchedTicks } from "@/hooks/useBatchedTicks";
+import { useDayOpenPct } from "@/hooks/useDayOpenPct";
 import { CoinIcon, getBaseAsset } from "./CoinIcon";
 import { FlagPennant } from "./FlagPennant";
 import { FLAG_COLORS } from "@/lib/watchlist/flags";
@@ -105,6 +106,10 @@ export function Watchlist() {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [flash, setFlash] = useState<Record<string, "up" | "down" | null>>({});
   const applyTick = useBatchedTicks(setRows, setFlash);
+  const pctFor = useDayOpenPct(
+    symbols.filter((s) => isStreamed(s)),
+    setRows,
+  );
   /**
    * When a live tick last arrived, per venue, for the REST fallback below.
    *
@@ -112,20 +117,23 @@ export function Watchlist() {
    * and a single clock let a ticking Binance row suppress the fallback for
    * frozen Bybit rows — precisely the case the fallback exists for.
    */
-  const lastTickAtRef = useRef<{ binance: number; bybit: number }>({ binance: 0, bybit: 0 });
+  const lastTickAtRef = useRef<{ spot: number; perp: number; bybit: number }>({ spot: 0, perp: 0, bybit: 0 });
   const onBinanceTick = useCallback(
     (t: Parameters<typeof applyTick>[0]) => {
-      lastTickAtRef.current.binance = Date.now();
-      applyTick(t);
+      // Spot and perps are separate sockets: one ticking must not hide the
+      // other's silence from the REST fallback.
+      if (isPerp(t.symbol)) lastTickAtRef.current.perp = Date.now();
+      else lastTickAtRef.current.spot = Date.now();
+      applyTick({ ...t, pct: pctFor(t.symbol, t.close, t.pct) });
     },
-    [applyTick],
+    [applyTick, pctFor],
   );
   const onBybitTick = useCallback(
     (t: Parameters<typeof applyTick>[0]) => {
       lastTickAtRef.current.bybit = Date.now();
-      applyTick(t);
+      applyTick({ ...t, pct: pctFor(t.symbol, t.close, t.pct) });
     },
-    [applyTick],
+    [applyTick, pctFor],
   );
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -188,13 +196,19 @@ export function Watchlist() {
     // here too, so Binance was asked for AAPL and the row sat on "--".
     const binanceSyms = symbols.filter((s) => resolveSource(s).kind === "binance");
     const restSyms = symbols.filter((s) => !isStreamed(s));
+    const spotSyms = binanceSyms.filter((s) => !isPerp(s));
+    const perpSyms = binanceSyms.filter((s) => isPerp(s));
 
     function seed(tickers: { symbol: string; lastPrice: number; priceChangePercent: number }[]) {
       if (cancelled) return;
       setRows((prev) => {
         const next = { ...prev };
         tickers.forEach((t) => {
-          next[t.symbol] = { symbol: t.symbol, price: t.lastPrice, pct: t.priceChangePercent };
+          next[t.symbol] = {
+            symbol: t.symbol,
+            price: t.lastPrice,
+            pct: isStreamed(t.symbol) ? pctFor(t.symbol, t.lastPrice, t.priceChangePercent) : t.priceChangePercent,
+          };
         });
         return next;
       });
@@ -225,8 +239,10 @@ export function Watchlist() {
     const pollId = setInterval(() => {
       if (cancelled || document.hidden) return;
       const now = Date.now();
-      if (binanceSyms.length > 0 && now - lastTickAtRef.current.binance >= TICK_SILENCE_MS)
-        fetchTickers24h(binanceSyms).then(seed).catch(() => {});
+      if (spotSyms.length > 0 && now - lastTickAtRef.current.spot >= TICK_SILENCE_MS)
+        fetchTickers24h(spotSyms).then(seed).catch(() => {});
+      if (perpSyms.length > 0 && now - lastTickAtRef.current.perp >= TICK_SILENCE_MS)
+        fetchTickers24h(perpSyms).then(seed).catch(() => {});
       if (bybitSyms.length > 0 && now - lastTickAtRef.current.bybit >= TICK_SILENCE_MS)
         fetchBybitTickers24h(bybitSyms).then(seed).catch(() => {});
     }, FALLBACK_POLL_MS);
@@ -238,7 +254,7 @@ export function Watchlist() {
       unsubs.forEach((u) => u());
     };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbols.join(","), onBinanceTick, onBybitTick]);
+  }, [symbols.join(","), onBinanceTick, onBybitTick, pctFor]);
 
   useEffect(() => {
     if (!contextMenu) return;
