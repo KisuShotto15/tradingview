@@ -78,6 +78,8 @@ import { volumeColor } from "@/lib/chart/volume-color";
 import { getTvColors } from "@/lib/chart/theme";
 import { useReplayStore } from "@/lib/replay/replay-store";
 import { ReplayToolbar } from "./ReplayToolbar";
+import { BacktestPanel } from "./BacktestPanel";
+import { useBacktestStore } from "@/lib/backtest/backtest-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 import { magnetFor, magnetRadius, magnetSnap } from "@/lib/chart/magnet";
 import {
@@ -4574,6 +4576,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       const full = candlesRef.current.slice();
       replayFullRef.current = full;
       useReplayStore.getState().setTotal(full.length);
+      useBacktestStore.getState().setCandles(full);
     } else if (replayFullRef.current.length) {
       replayFullRef.current = [];
       let cancelled = false;
@@ -4592,6 +4595,23 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayActive]);
+
+  // Backtest position levels (entry / SL / TP) as native price lines. They exist
+  // only while replay is on and a simulated position is open; `position` changes
+  // identity on every revealed candle, so key the effect on the levels instead.
+  const btPosition = useBacktestStore((s) => s.position);
+  const btEntry = btPosition?.entry ?? null;
+  const btSl = btPosition?.sl ?? null;
+  const btTp = btPosition?.tp ?? null;
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (!series || !replayActive || btEntry == null || btSl == null) return;
+    const mk = (price: number, color: string, title: string) =>
+      series.createPriceLine({ price, color, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title });
+    const lines = [mk(btEntry, "#9598a1", "BT entry"), mk(btSl, "#f23645", "BT SL")];
+    if (btTp != null) lines.push(mk(btTp, "#089981", "BT TP"));
+    return () => lines.forEach((l) => series.removePriceLine(l));
+  }, [replayActive, btEntry, btSl, btTp]);
 
   // Render the truncated slice as the playhead moves. We subscribe to the replay
   // store imperatively and coalesce work to a single animation frame: holding the
@@ -5677,6 +5697,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2">
         <ReplayToolbar />
       </div>
+      {replayActive && active && (
+        <div className="pointer-events-none absolute left-3 top-12 z-30">
+          <BacktestPanel symbol={symbol} timeframe={timeframe} />
+        </div>
+      )}
 
       {/* Chart right-click context menu */}
       {chartContextMenu && (

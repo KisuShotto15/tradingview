@@ -81,6 +81,27 @@ async function journalFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** POST a JSON body. Same auth and error mapping as the GET helper. */
+export async function journalPost<T>(path: string, body: unknown): Promise<T> {
+  const token = journalToken();
+  if (!token) throw new JournalError("No journal token", 401);
+  let res: Response;
+  try {
+    res = await fetch(`${journalBase()}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new JournalError(e instanceof Error ? e.message : "Network error", 0);
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new JournalError("Journal session expired", res.status);
+  }
+  if (!res.ok) throw new JournalError(`Journal responded ${res.status}`, res.status);
+  return (await res.json()) as T;
+}
+
 /* ── Status payload ──────────────────────────────────────────────────────────
  * Only the fields this app reads are typed. The gateway returns a good deal
  * more (news list, analytics, per-account detail); leaving those out keeps the
