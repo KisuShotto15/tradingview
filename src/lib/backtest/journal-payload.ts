@@ -46,6 +46,16 @@ export interface BacktestMeta {
   context?: EntryContext | null;
 }
 
+/**
+ * How far the exit ended behind the stop, in USDT (positive = worse). Same
+ * definition the journal uses for real trades: only an exit worse than the stop
+ * counts, so a take-profit or a manual close inside the stop reports 0.
+ */
+export function exitSlippage(t: ClosedTrade): number {
+  const adverse = t.side === "long" ? t.sl - t.exit : t.exit - t.sl;
+  return t.reason === "sl" ? Math.max(0, adverse) * t.size : 0;
+}
+
 /** Body for the journal's POST /trades. `pnl` is net and `fees` positive, as there. */
 export function toJournalTrade(t: ClosedTrade, m: BacktestMeta) {
   return {
@@ -64,6 +74,7 @@ export function toJournalTrade(t: ClosedTrade, m: BacktestMeta) {
     stop_price: t.sl,
     risk_usd: t.riskUsd,
     planned_entry: t.plannedEntry,
+    exit_slippage: exitSlippage(t),
     exchange: "bitget",
     exec_type: "backtest",
     source: "backtest",
