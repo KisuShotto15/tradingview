@@ -107,3 +107,39 @@ describe("blockReasons", () => {
     expect(blockReasons(st({ gates: { a: true } }))).toEqual([]);
   });
 });
+
+describe("the VWAP gateway's { ok, blocks } shape", () => {
+  const status = {
+    lock: null,
+    gates: {
+      ok: false,
+      blocks: [
+        { code: "daily_loss", msg: "Pérdida diaria alcanzada" },
+        { code: "read", msg: "No se pudo leer" },
+      ],
+      base_equity: 1000,
+      risk_pct: 0.5,
+    },
+  } as unknown as JournalStatus;
+
+  it("turns each block into a failing gate and ignores the numbers", () => {
+    const gates = normalizeGates(status);
+    expect(gates.map((g) => [g.label, g.ok, g.reason])).toEqual([
+      ["Daily Loss", false, "Pérdida diaria alcanzada"],
+      ["Read", false, "No se pudo leer"],
+    ]);
+  });
+
+  it("reports the blocks as reasons", () => {
+    expect(blockReasons(status)).toEqual([
+      "Daily Loss: Pérdida diaria alcanzada",
+      "Read: No se pudo leer",
+    ]);
+  });
+
+  it("is not blocked when the list is empty", () => {
+    const ok = { lock: null, gates: { ok: true, blocks: [], base_equity: 1000 } } as unknown as JournalStatus;
+    expect(normalizeGates(ok)).toEqual([]);
+    expect(blockReasons(ok)).toEqual([]);
+  });
+});

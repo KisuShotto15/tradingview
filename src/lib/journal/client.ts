@@ -131,7 +131,8 @@ export interface JournalStatus {
   now?: number;
   /** Non-null while trading is self-locked or rule-locked. */
   lock: { until: number; reason?: string } | null;
-  equity?: number;
+  /** A number on older gateways; `{ now, total, day_start, week_start }` on the current one. */
+  equity?: number | { now?: number; total?: number; day_start?: number; week_start?: number };
   today?: {
     trades?: number;
     pnl?: number;
@@ -139,7 +140,7 @@ export interface JournalStatus {
     consec_losses?: number;
   };
   /** Per-rule verdicts the gateway already computed. */
-  gates?: Record<string, JournalGate | boolean>;
+  gates?: Record<string, JournalGate | boolean | unknown>;
   rules?: Record<string, unknown>;
   window?: { open?: boolean; reason?: string; from?: string; to?: string };
   positions?: JournalPosition[];

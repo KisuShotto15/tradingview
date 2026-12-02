@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Component, useState, type ReactNode } from "react";
 import { Check, RefreshCw, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,40 @@ import { blockReasons, normalizeGates } from "@/lib/journal/gates";
  * the journal's own terminal — see CLAUDE.md, "Trade journal integration".
  */
 export function JournalPanel() {
+  return (
+    <PanelBoundary>
+      <JournalPanelBody />
+    </PanelBoundary>
+  );
+}
+
+/**
+ * The status payload comes from another repo's Worker and has changed shape
+ * under this panel before (`equity` became an object and the whole app went to
+ * the error page). Whatever it sends next, a render failure stays in here.
+ */
+class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="flex flex-col gap-2 p-4 text-xs text-tv-text-muted">
+        <p>The journal sent data this panel could not read.</p>
+        <button
+          onClick={() => this.setState({ failed: false })}
+          className="self-start text-tv-text underline"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+}
+
+function JournalPanelBody() {
   const [token, setToken] = useState(() => journalToken());
   const [draft, setDraft] = useState("");
   const { status, error, unauthorized, loading, refresh } = useJournalStatus(
@@ -72,7 +106,11 @@ export function JournalPanel() {
   const gates = normalizeGates(status);
   const reasons = blockReasons(status);
   const blocked = reasons.length > 0;
-  const positions = status?.positions ?? [];
+  const positions = Array.isArray(status?.positions) ? status.positions : [];
+  const equity =
+    typeof status?.equity === "object" && status.equity !== null
+      ? (status.equity.total ?? status.equity.now)
+      : status?.equity;
 
   return (
     <ScrollArea className="h-full min-w-0">
@@ -119,12 +157,12 @@ export function JournalPanel() {
         {/* Today */}
         {status?.today && (
           <div className="grid grid-cols-2 gap-2">
-            <Stat label="Equity" value={num(status.equity)} />
+            <Stat label="Equity" value={num(equity)} />
             <Stat
               label="P&L today"
               value={num(status.today.pnl)}
               tone={
-                status.today.pnl === undefined
+                typeof status.today.pnl !== "number"
                   ? undefined
                   : status.today.pnl >= 0
                     ? "up"
@@ -181,9 +219,11 @@ export function JournalPanel() {
                     {p.side === "long" ? "L" : "S"}
                   </span>{" "}
                   <span className="text-tv-text">{p.symbol}</span>{" "}
-                  <span className="text-tv-text-dim">@ {formatPrice(p.entry)}</span>
+                  {typeof p.entry === "number" && (
+                    <span className="text-tv-text-dim">@ {formatPrice(p.entry)}</span>
+                  )}
                 </span>
-                {p.pnl !== undefined && (
+                {typeof p.pnl === "number" && (
                   <span
                     className={cn(
                       "shrink-0 tabular-nums",
@@ -203,8 +243,8 @@ export function JournalPanel() {
         <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-tv-text-dim">
           <span className="truncate">
             {status?.guardian_error
-              ? `Guardian error: ${status.guardian_error}`
-              : status?.guardian_at
+              ? `Guardian error: ${String(status.guardian_error)}`
+              : typeof status?.guardian_at === "number"
                 ? `Guardian ran ${ago(status.guardian_at)}`
                 : "Guardian has not reported"}
           </span>
@@ -228,12 +268,14 @@ export function JournalPanel() {
   );
 }
 
-function num(v: number | undefined): string {
-  return v === undefined ? "—" : v.toFixed(2);
+// Typed loosely on purpose: the gateway's payload is another repo's, and a
+// field that changes shape must render as "—", not take the page down.
+function num(v: unknown): string {
+  return typeof v === "number" && Number.isFinite(v) ? v.toFixed(2) : "—";
 }
 
-function int(v: number | undefined): string {
-  return v === undefined ? "—" : String(v);
+function int(v: unknown): string {
+  return typeof v === "number" && Number.isFinite(v) ? String(v) : "—";
 }
 
 /** Epoch seconds → "3 min ago". */

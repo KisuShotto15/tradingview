@@ -9,7 +9,10 @@ export interface NormalizedGate {
 }
 
 /** Keys the gateway sends that aren't verdicts and shouldn't render as rows. */
-const NOT_A_GATE = new Set(["ok", "all", "allowed"]);
+const NOT_A_GATE = new Set(["ok", "all", "allowed", "blocks"]);
+
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim() : undefined;
 
 function titleCase(key: string): string {
   return key
@@ -32,6 +35,18 @@ export function normalizeGates(status: JournalStatus | null): NormalizedGate[] {
   if (!raw || typeof raw !== "object") return [];
 
   const out: NormalizedGate[] = [];
+  // The VWAP gateway's actual shape: `{ ok, blocks: [{ code, msg }], base_equity,
+  // risk_pct, ... }` — the failing rules are listed, the passing ones are not,
+  // and the numeric fields are context, not verdicts.
+  const blocks = (raw as { blocks?: unknown }).blocks;
+  if (Array.isArray(blocks)) {
+    blocks.forEach((b, i) => {
+      if (!b || typeof b !== "object") return;
+      const { code, msg } = b as { code?: unknown; msg?: unknown };
+      const key = str(code) ?? `block-${i}`;
+      out.push({ key: `${key}-${i}`, label: titleCase(key), ok: false, reason: str(msg) });
+    });
+  }
   for (const [key, value] of Object.entries(raw)) {
     if (NOT_A_GATE.has(key)) continue;
     if (typeof value === "boolean") {
@@ -43,9 +58,9 @@ export function normalizeGates(status: JournalStatus | null): NormalizedGate[] {
       if (typeof g.ok !== "boolean") continue;
       out.push({
         key,
-        label: g.label?.trim() || titleCase(key),
+        label: str(g.label) ?? titleCase(key),
         ok: g.ok,
-        reason: g.reason?.trim() || undefined,
+        reason: str(g.reason),
       });
     }
   }
@@ -68,7 +83,7 @@ export function blockReasons(status: JournalStatus | null): string[] {
   if (!status) return [];
   const out: string[] = [];
   if (status.lock) {
-    out.push(status.lock.reason?.trim() || "Trading locked");
+    out.push(str(status.lock.reason) ?? "Trading locked");
   }
   for (const g of normalizeGates(status)) {
     if (!g.ok) out.push(g.reason ? `${g.label}: ${g.reason}` : g.label);
