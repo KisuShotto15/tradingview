@@ -29,6 +29,7 @@ export interface SyncList {
   id: string;
   name: string;
   items: SyncItem[];
+  icon?: string;
 }
 
 export interface WatchlistSyncState {

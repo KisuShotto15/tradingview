@@ -37,6 +37,7 @@ import { useTradingStore } from "@/lib/store/trading-store";
 import type { Position } from "@/lib/binance/trading-types";
 import { formatPrice, formatPct, changeFromPct, formatChange } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { WatchlistIconGrid } from "@/components/watchlist/WatchlistIcons";
 import { useBatchedTicks } from "@/hooks/useBatchedTicks";
 import { useDayOpenPct } from "@/hooks/useDayOpenPct";
 import { CoinIcon, getBaseAsset } from "@/components/watchlist/CoinIcon";
@@ -80,6 +81,7 @@ export function WatchlistScreen() {
   const setActiveWatchlist = useChartStore((s) => s.setActiveWatchlist);
   const createWatchlist = useChartStore((s) => s.createWatchlist);
   const renameWatchlist = useChartStore((s) => s.renameWatchlist);
+  const setWatchlistIcon = useChartStore((s) => s.setWatchlistIcon);
   const deleteWatchlist = useChartStore((s) => s.deleteWatchlist);
   const duplicateWatchlist = useChartStore((s) => s.duplicateWatchlist);
   const clearWatchlistItems = useChartStore((s) => s.clearWatchlistItems);
@@ -586,6 +588,7 @@ export function WatchlistScreen() {
                     : "text-tv-text-muted active:bg-tv-panel-hover",
                 )}
               >
+                {w.icon && <span className="mr-1.5">{w.icon}</span>}
                 {w.name}
               </button>
             );
@@ -809,9 +812,23 @@ export function WatchlistScreen() {
                 w.id === activeWatchlistId ? "bg-tv-text/10 text-tv-text" : "text-tv-text active:bg-tv-panel-hover",
               )}
             >
-              {w.name}
+              <span>
+                {w.icon && <span className="mr-2">{w.icon}</span>}
+                {w.name}
+              </span>
             </button>
           ))}
+          <div className="mt-2">
+            <span className="block px-4 pt-3 pb-2 text-[10px] uppercase tracking-wider text-tv-text-muted">
+              Icon for {active.name}
+            </span>
+            <div className="px-4 pb-3">
+              <WatchlistIconGrid
+                current={active.icon}
+                onPick={(icon) => setWatchlistIcon(active.id, icon)}
+              />
+            </div>
+          </div>
           <div className="mt-2">
             <span className="block px-4 pt-3 pb-2 text-[10px] uppercase tracking-wider text-tv-text-muted">
               Sort

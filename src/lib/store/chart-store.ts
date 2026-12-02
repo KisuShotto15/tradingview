@@ -306,6 +306,8 @@ export interface Watchlist {
   id: string;
   name: string;
   items: WatchlistItem[];
+  /** Emoji shown on the list's quick-switch button (first letter of the name when unset). */
+  icon?: string;
 }
 
 /** Tabs available in the right sidebar. */
@@ -565,6 +567,8 @@ export interface ChartState {
   deleteDrawingTemplate: (kind: string, templateId: string) => void;
   createWatchlist: (name: string) => string;
   renameWatchlist: (id: string, name: string) => void;
+  /** Set (or clear, with undefined) the list's quick-switch emoji. */
+  setWatchlistIcon: (id: string, icon: string | undefined) => void;
   deleteWatchlist: (id: string) => void;
   duplicateWatchlist: (id: string) => string | undefined;
   clearWatchlistItems: (id: string) => void;
@@ -1092,6 +1096,12 @@ export const useChartStore = create<ChartState>()(
             w.id === id ? { ...w, name } : w,
           ),
         })),
+      setWatchlistIcon: (id, icon) =>
+        set((state) => ({
+          watchlists: state.watchlists.map((w) =>
+            w.id === id ? { ...w, icon: icon || undefined } : w,
+          ),
+        })),
       deleteWatchlist: (id) =>
         set((state) => {
           if (state.watchlists.length <= 1) return state;
@@ -1115,6 +1125,7 @@ export const useChartStore = create<ChartState>()(
             {
               id: newId,
               name: `${source.name} copy`,
+              icon: source.icon,
               // Fresh ids so the copy doesn't share item identity with the
               // original (e.g. drag/reorder or the insert-after-this-row
               // cursor could otherwise cross-reference the wrong list).
