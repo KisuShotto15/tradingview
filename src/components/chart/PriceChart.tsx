@@ -2037,6 +2037,42 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     return () => el.removeEventListener("dblclick", onDblClick);
   }, []);
 
+  // Mouse wheel over a price axis zooms that pane's scale around the price
+  // under the cursor, as TradingView does. The library only wheels the time
+  // axis, so the wheel over the axis did nothing.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const chart = chartRef.current;
+      if (!chart) return;
+      const rect = el.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (x <= chart.timeScale().width()) return; // the plot: the library's own wheel
+      const offsets = paneOffsetsRef.current;
+      const idx = offsets.findIndex((o) => y >= o.top && y < o.top + o.height);
+      if (idx < 0) return;
+      const series =
+        idx === 0 ? candleSeriesRef.current : chart.panes()[idx]?.getSeries()[0] ?? null;
+      if (!series) return;
+      const scale = series.priceScale();
+      const range = scale.getVisibleRange();
+      const focus = series.coordinateToPrice(y - offsets[idx].top);
+      if (!range || focus === null) return;
+      e.preventDefault();
+      // Normalise line/page wheels (Firefox) to pixels.
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+      const k = Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0015);
+      const f = focus as number;
+      scale.setVisibleRange({ from: f - (f - range.from) * k, to: f + (range.to - f) * k });
+      requestAnimationFrame(() => resyncAutoScaleStates());
+    };
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => el.removeEventListener("wheel", onWheel, { capture: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Collapse/expand sub-panes (dblclick on empty chart background).
   // setHeight() is clamped to MIN_PANE_HEIGHT=30 inside lightweight-charts.
   // setStretchFactor(0) bypasses that limit → pane renders at the 2px layout minimum.
