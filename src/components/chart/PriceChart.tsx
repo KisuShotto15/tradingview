@@ -31,7 +31,7 @@ import {
   extractSymbols,
   evaluateCandleAt,
 } from "@/lib/binance/synthetic";
-import { fetchCandles } from "@/lib/data/fetch";
+import { fetchCandles, fetchOlderCandles } from "@/lib/data/fetch";
 import { resolveSource } from "@/lib/symbols/source";
 import { getSymbolInfo } from "@/lib/trading/symbol-info";
 import { ema, rsi, macd, obv } from "@/lib/indicators";
@@ -84,6 +84,7 @@ import { useReplayStore } from "@/lib/replay/replay-store";
 import { ReplayToolbar } from "./ReplayToolbar";
 import { BacktestPanel } from "./BacktestPanel";
 import { useBacktestStore } from "@/lib/backtest/backtest-store";
+import { barsForDays, loadHistory, PICK_WINDOW_BARS, replayWindowStart } from "@/lib/backtest/history";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 import { magnetFor, magnetRadius, magnetSnap } from "@/lib/chart/magnet";
 import {
@@ -885,6 +886,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
       // Bar-replay start picker: a click chooses the bar to begin replay from.
       if (useReplayStore.getState().picking) {
+        // Indices shift while older bars are still being put in front.
+        if (useBacktestStore.getState().history.loading) return;
         const arr = replayFullRef.current.length ? replayFullRef.current : candlesRef.current;
         if (resolvedTime !== null && arr.length) {
           let idx = arr.findIndex((c) => c.time >= resolvedTime!);
@@ -4826,6 +4829,57 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     return () => lines.forEach((l) => series.removePriceLine(l));
   }, [replayActive, btEntry, btSl, btTp]);
 
+  // Page older candles in behind the 1000 the chart loaded, so a backtest can
+  // run over weeks instead of a few days. The start picker waits for it (indices
+  // shift while bars go in front), and the chart shows the last stretch of the
+  // history meanwhile so there is something to pick from.
+  const btHistoryDays = useBacktestStore((s) => s.settings.historyDays);
+  useEffect(() => {
+    if (!replayActive) return;
+    let cancelled = false;
+    const tf = timeframeToSeconds(timeframe);
+    const target = barsForDays(btHistoryDays, tf);
+    const have = replayFullRef.current.length;
+    const bt = useBacktestStore.getState();
+    if (target <= have) {
+      bt.setHistory({ loading: false, loaded: have, target });
+      return;
+    }
+    bt.setHistory({ loading: true, loaded: have, target });
+    (async () => {
+      try {
+        const oldest = replayFullRef.current[0]?.time;
+        if (oldest === undefined) return;
+        const older = await loadHistory({
+          fetchOlder: (before) => fetchOlderCandles(symbol, timeframe, before, 1000),
+          oldest,
+          targetBars: target - have,
+          isCancelled: () => cancelled || !useReplayStore.getState().active,
+          onProgress: (n) => useBacktestStore.getState().setHistory({ loaded: have + n }),
+        });
+        if (cancelled || !useReplayStore.getState().active) return;
+        // Skip anything that overlaps what is already held.
+        const first = replayFullRef.current[0]?.time ?? Infinity;
+        const full = [...older.filter((c) => c.time < first), ...replayFullRef.current];
+        replayFullRef.current = full;
+        useReplayStore.getState().setTotal(full.length);
+        useBacktestStore.getState().setCandles(full);
+        if (useReplayStore.getState().picking) {
+          applyCandlesKeepingView(full.slice(-PICK_WINDOW_BARS));
+        }
+      } catch (e) {
+        console.error("Replay history load failed:", e);
+      } finally {
+        if (!cancelled) useBacktestStore.getState().setHistory({ loading: false });
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useBacktestStore.getState().setHistory({ loading: false });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replayActive, btHistoryDays]);
+
   // Render the truncated slice as the playhead moves. We subscribe to the replay
   // store imperatively and coalesce work to a single animation frame: holding the
   // step key (or a fast play speed) advances the cursor faster than the chart can
@@ -4835,6 +4889,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (!replayActive) return;
     let raf = 0;
     let lastRendered = -1;
+    let lastStart = 0;
 
     const apply = () => {
       raf = 0;
@@ -4844,16 +4899,24 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       if (!full.length || cursorIndex === lastRendered) return;
       const isFirst = lastRendered === -1; // the initial placement render
       lastRendered = cursorIndex;
-      applyReplayCandles(full.slice(0, Math.min(cursorIndex + 1, full.length)));
+      // Draw a bounded window of the history, moved in whole chunks; the
+      // viewport is restored by time when the window's start moves.
+      const end = Math.min(cursorIndex + 1, full.length);
+      const start = replayWindowStart(cursorIndex);
+      const slice = full.slice(start, end);
+      if (start !== lastStart || isFirst) applyCandlesKeepingView(slice);
+      else applyReplayCandles(slice);
+      lastStart = start;
       // Never move the viewport on the initial pick — later candles just vanish
       // in place. Once advancing, follow the right edge only when the cursor
       // scrolls off (so panning back to inspect stays free).
       if (isFirst) return;
       const ts = chartRef.current?.timeScale();
       const vr = ts?.getVisibleLogicalRange();
-      if (ts && vr && cursorIndex > vr.to - 1) {
+      const local = cursorIndex - start; // logical index inside the drawn window
+      if (ts && vr && local > vr.to - 1) {
         const width = vr.to - vr.from;
-        ts.setVisibleLogicalRange({ from: cursorIndex - width + 4, to: cursorIndex + 4 });
+        ts.setVisibleLogicalRange({ from: local - width + 4, to: local + 4 });
       }
     };
 

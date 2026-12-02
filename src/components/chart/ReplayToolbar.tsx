@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useReplayStore } from "@/lib/replay/replay-store";
+import { useBacktestStore } from "@/lib/backtest/backtest-store";
 import { cn } from "@/lib/utils";
 
 const SPEEDS = [1, 3, 5, 10] as const;
@@ -28,6 +29,8 @@ export function ReplayToolbar() {
   const speed = useReplayStore((s) => s.speed);
   const cursorIndex = useReplayStore((s) => s.cursorIndex);
   const total = useReplayStore((s) => s.total);
+  const history = useBacktestStore((s) => s.history);
+  const historyDays = useBacktestStore((s) => s.settings.historyDays);
 
   const {
     exit,
@@ -47,9 +50,23 @@ export function ReplayToolbar() {
   return (
     <div className="pointer-events-auto flex items-center gap-0.5 rounded border border-tv-border bg-tv-panel/95 px-1 py-1 text-tv-text-muted shadow-lg backdrop-blur">
       {picking ? (
-        <span className="px-2 py-0.5 text-[11px] font-medium text-tv-blue">
-          Click a bar on the chart to start
-        </span>
+        <>
+          <span className="px-2 py-0.5 text-[11px] font-medium text-tv-blue">
+            {history.loading
+              ? `Loading history… ${history.loaded.toLocaleString("en-US")} / ${history.target.toLocaleString("en-US")} bars`
+              : "Click a bar on the chart to start"}
+          </span>
+          <select
+            value={historyDays}
+            onChange={(e) => useBacktestStore.getState().setSettings({ historyDays: Number(e.target.value) })}
+            title="How far back replay loads candles"
+            className="rounded border border-tv-border bg-transparent px-1 py-0.5 text-[11px] text-tv-text-muted outline-none"
+          >
+            {[7, 30, 60, 90].map((d) => (
+              <option key={d} value={d} className="bg-tv-panel">{d} days</option>
+            ))}
+          </select>
+        </>
       ) : (
         <>
           <IconBtn label="Jump to start" onClick={restart} disabled={atStart}>

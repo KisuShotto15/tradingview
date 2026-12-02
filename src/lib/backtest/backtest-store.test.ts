@@ -26,6 +26,7 @@ test("backtest store: requires a reason, opens at the playhead and stops out lat
   expect(p.trade.reason).toBe("sl");
   expect(p.trade.exitTime).toBe(3);
   expect(p.trade.r).toBeCloseTo(-1, 9);
+  expect(p.meta.context?.price).toBe(100); // chart readings are captured at entry
   expect(st.getState().open({ ...base, cursor: 0 })).toContain("Review");
 
   st.getState().clearPending();

@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Candle } from "@/lib/binance/types";
+import { entryContext, type EntryContext } from "./context";
 import {
   advance,
   closeManual,
@@ -20,6 +21,8 @@ export interface BacktestSettings {
   makerPct: number;
   slippagePct: number;
   riskUsd: number;
+  /** How far back replay loads candles. */
+  historyDays: number;
 }
 
 // Bitget USDT-M futures base rates; editable because VIP tiers and promos change them.
@@ -28,6 +31,7 @@ export const DEFAULT_SETTINGS: BacktestSettings = {
   makerPct: 0.02,
   slippagePct: 0.01,
   riskUsd: 10,
+  historyDays: 30,
 };
 
 export const costModel = (s: BacktestSettings): CostModel => ({
@@ -43,6 +47,8 @@ export interface OpenMeta {
   symbol: string;
   timeframe: string;
   costs: CostModel;
+  /** Chart readings at the entry candle (recorded, not used to decide). */
+  context: EntryContext | null;
 }
 
 export interface PendingReview {
@@ -58,10 +64,13 @@ interface BacktestState {
   position: Position | null;
   meta: OpenMeta | null;
   pending: PendingReview | null;
+  /** Older candles being paged in for replay. Picking a start waits for it. */
+  history: { loading: boolean; loaded: number; target: number };
 
   setSettings: (patch: Partial<BacktestSettings>) => void;
   /** The chart hands over the full candle array when replay starts. */
   setCandles: (c: Candle[]) => void;
+  setHistory: (h: Partial<{ loading: boolean; loaded: number; target: number }>) => void;
   open: (a: {
     side: Side;
     sl: number;
@@ -89,9 +98,11 @@ export const useBacktestStore = create<BacktestState>()(
       position: null,
       meta: null,
       pending: null,
+      history: { loading: false, loaded: 0, target: 0 },
 
       setSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
       setCandles: (candles) => set({ candles }),
+      setHistory: (h) => set((s) => ({ history: { ...s.history, ...h } })),
 
       open: ({ side, sl, tp, reasoning, confluences, cursor, symbol, timeframe }) => {
         const s = get();
@@ -114,6 +125,7 @@ export const useBacktestStore = create<BacktestState>()(
             symbol,
             timeframe,
             costs,
+            context: entryContext(s.candles, cursor),
           },
         });
         return null;
