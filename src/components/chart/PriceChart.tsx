@@ -23,6 +23,7 @@ import {
 } from "lightweight-charts";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
+import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
 import { getBybitWS } from "@/lib/bybit/ws";
 import {
   extractSymbols,
@@ -2038,7 +2039,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     return () => el.removeEventListener("dblclick", onDblClick);
   }, []);
 
-  const wheelBaseRef = useRef(new Map<number, number>());
+  const wheelBaseRef = useRef(new Map<number, { from: number; to: number }>());
   // Mouse wheel over a price axis zooms that pane's scale around the price
   // under the cursor, as TradingView does. The library only wheels the time
   // axis, so the wheel over the axis did nothing.
@@ -2066,35 +2067,38 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       // zooms the time axis under the same notch.
       e.preventDefault();
       e.stopPropagation();
-      // Normalise line/page wheels (Firefox) to pixels.
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
-      const k = Math.exp(Math.max(-100, Math.min(100, dy)) * 0.001);
-      const f = focus as number;
-      let from = f - (f - range.from) * k;
-      let to = f + (range.to - f) * k;
+      // Percentage and indexed-to-100 scales store their range in their own
+      // units; only price and log scales are zoomed.
+      const mode = scale.options().mode;
+      if (mode !== PriceScaleMode.Normal && mode !== PriceScaleMode.Logarithmic) return;
+      const log = mode === PriceScaleMode.Logarithmic;
       // Bound the span against the data, or a spinning wheel (dozens of
       // events a second) overshoots to a range where no candle is drawn.
-      let base = wheelBaseRef.current.get(idx);
+      let dataRange: { from: number; to: number } | null = null;
       if (idx === 0) {
         const bars = candlesRef.current.slice(-300);
         if (bars.length > 1) {
           const hi = Math.max(...bars.map((c) => c.high));
           const lo = Math.min(...bars.map((c) => c.low));
-          if (hi > lo) base = hi - lo;
+          if (hi > lo) dataRange = { from: lo, to: hi };
         }
       }
-      if (!base) {
-        base = range.to - range.from;
-        wheelBaseRef.current.set(idx, base);
+      if (!dataRange) {
+        const seen = wheelBaseRef.current.get(idx) ?? range;
+        wheelBaseRef.current.set(idx, seen);
+        dataRange = seen;
       }
-      const span = to - from;
-      const lim = Math.min(Math.max(span, base * 0.03), base * 30);
-      if (lim !== span) {
-        const mid = (from + to) / 2;
-        from = mid - lim / 2;
-        to = mid + lim / 2;
-      }
-      scale.setVisibleRange({ from, to });
+      const next = zoomPriceRange(
+        range,
+        focus as number,
+        wheelFactor(e.deltaY, e.deltaMode),
+        dataRange.to - dataRange.from,
+        log,
+      );
+      if (!next) return;
+      // On a log scale `setVisibleRange` wants the library's internal log
+      // values, not prices (see price-zoom.ts).
+      scale.setVisibleRange(rangeForSetVisibleRange(next, log, dataRange));
       requestAnimationFrame(() => resyncAutoScaleStates());
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });

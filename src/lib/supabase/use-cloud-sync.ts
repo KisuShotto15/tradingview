@@ -13,6 +13,7 @@ import {
   saveWatchlistItems,
 } from "./user-data";
 import { useAuth } from "./auth-context";
+import { mergeWatchlists } from "@/lib/watchlist/sync";
 import {
   applyCandlePalette,
   CANDLE_PALETTE_VERSION,
@@ -44,6 +45,7 @@ export function useCloudSync() {
   const drawingTemplates = useChartStore((s) => s.drawingTemplates);
   const watchlists = useChartStore((s) => s.watchlists);
   const activeWatchlistId = useChartStore((s) => s.activeWatchlistId);
+  const deletedWatchlistIds = useChartStore((s) => s.deletedWatchlistIds);
 
   const setSymbol = useChartStore((s) => s.setSymbol);
   const setTimeframe = useChartStore((s) => s.setTimeframe);
@@ -108,7 +110,26 @@ export function useCloudSync() {
         }
       }
 
-      if (wl && wl.length > 0) {
+      // Every watchlist travels in `visual_settings` now, merged with this
+      // device's own. The legacy row below only carries the *active* list's
+      // items, so it is read only when the full set has never been saved.
+      const cloudLists = settings?.visual_settings?.watchlists;
+      if (cloudLists?.lists?.length) {
+        const st = useChartStore.getState();
+        const merged = mergeWatchlists(
+          {
+            lists: st.watchlists,
+            activeId: st.activeWatchlistId,
+            deleted: st.deletedWatchlistIds,
+          },
+          cloudLists,
+        );
+        useChartStore.setState({
+          watchlists: merged.lists as Watchlist[],
+          activeWatchlistId: merged.activeId,
+          deletedWatchlistIds: merged.deleted,
+        });
+      } else if (wl && wl.length > 0) {
         const cloudHasLabels = wl.some((i) => i.type === "label");
 
         useChartStore.setState((state) => {
@@ -170,6 +191,11 @@ export function useCloudSync() {
           chartType,
           toolDefaults,
           drawingTemplates,
+          watchlists: {
+            lists: watchlists,
+            activeId: activeWatchlistId,
+            deleted: deletedWatchlistIds,
+          },
         },
       });
     }, DEBOUNCE_MS);
@@ -181,6 +207,7 @@ export function useCloudSync() {
     symbol, timeframe, indicators, hidden, config,
     chartColors, adxStyle, squeezeStyle, keyLevels, userEMAs, chartType,
     toolDefaults, drawingTemplates,
+    watchlists, activeWatchlistId, deletedWatchlistIds,
   ]);
 
   // ── Sync debounced de watchlist (items completos con labels) ─────────────

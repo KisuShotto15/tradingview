@@ -13,6 +13,7 @@ import type {
   ChartState,
 } from "@/lib/store/chart-store";
 import type { Timeframe } from "@/lib/binance/types";
+import type { WatchlistSyncState } from "@/lib/watchlist/sync";
 
 export interface VisualSettings {
   chartColors?: ChartColors;
@@ -30,6 +31,8 @@ export interface VisualSettings {
   toolDefaults?: ChartState["toolDefaults"];
   /** Named drawing style presets, per kind. */
   drawingTemplates?: ChartState["drawingTemplates"];
+  /** Every watchlist, not only the active one (see `lib/watchlist/sync.ts`). */
+  watchlists?: WatchlistSyncState;
 }
 
 export interface CloudChartSettings {

@@ -478,6 +478,9 @@ export interface ChartState {
   /** User watchlists with sections/labels */
   watchlists: Watchlist[];
   activeWatchlistId: string;
+  /** Ids of watchlists deleted on this device, synced so another device's
+   *  copy cannot bring them back (see `lib/watchlist/sync.ts`). */
+  deletedWatchlistIds: string[];
   /** Active column sort for the watchlist (persisted so it survives reload) */
   watchlistSort: WatchSort;
   /** Ids of collapsed watchlist section labels (persisted so it survives reload) */
@@ -681,6 +684,7 @@ export const useChartStore = create<ChartState>()(
       toolDefaults: {},
       drawingTemplates: {},
       ...initialWatchlists(),
+      deletedWatchlistIds: [],
       watchlistSort: { key: "manual", dir: "desc" },
       watchlistCollapsedLabels: [],
       lastFlagColor: DEFAULT_FLAG_COLOR,
@@ -1094,6 +1098,7 @@ export const useChartStore = create<ChartState>()(
           const next = state.watchlists.filter((w) => w.id !== id);
           return {
             watchlists: next,
+            deletedWatchlistIds: [...state.deletedWatchlistIds, id].slice(-200),
             activeWatchlistId:
               state.activeWatchlistId === id
                 ? next[0].id
@@ -1446,6 +1451,7 @@ export const useChartStore = create<ChartState>()(
         drawingTemplates: s.drawingTemplates,
         watchlists: s.watchlists,
         activeWatchlistId: s.activeWatchlistId,
+        deletedWatchlistIds: s.deletedWatchlistIds,
         watchlistSort: s.watchlistSort,
         watchlistCollapsedLabels: s.watchlistCollapsedLabels,
         lastFlagColor: s.lastFlagColor,
