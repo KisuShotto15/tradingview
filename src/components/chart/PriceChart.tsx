@@ -2037,6 +2037,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     return () => el.removeEventListener("dblclick", onDblClick);
   }, []);
 
+  const wheelBaseRef = useRef(new Map<number, number>());
   // Mouse wheel over a price axis zooms that pane's scale around the price
   // under the cursor, as TradingView does. The library only wheels the time
   // axis, so the wheel over the axis did nothing.
@@ -2060,12 +2061,39 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       const range = scale.getVisibleRange();
       const focus = series.coordinateToPrice(y - offsets[idx].top);
       if (!range || focus === null) return;
+      // Over the axis the wheel is ours alone: without this the library also
+      // zooms the time axis under the same notch.
       e.preventDefault();
+      e.stopPropagation();
       // Normalise line/page wheels (Firefox) to pixels.
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
-      const k = Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0015);
+      const k = Math.exp(Math.max(-100, Math.min(100, dy)) * 0.001);
       const f = focus as number;
-      scale.setVisibleRange({ from: f - (f - range.from) * k, to: f + (range.to - f) * k });
+      let from = f - (f - range.from) * k;
+      let to = f + (range.to - f) * k;
+      // Bound the span against the data, or a spinning wheel (dozens of
+      // events a second) overshoots to a range where no candle is drawn.
+      let base = wheelBaseRef.current.get(idx);
+      if (idx === 0) {
+        const bars = candlesRef.current.slice(-300);
+        if (bars.length > 1) {
+          const hi = Math.max(...bars.map((c) => c.high));
+          const lo = Math.min(...bars.map((c) => c.low));
+          if (hi > lo) base = hi - lo;
+        }
+      }
+      if (!base) {
+        base = range.to - range.from;
+        wheelBaseRef.current.set(idx, base);
+      }
+      const span = to - from;
+      const lim = Math.min(Math.max(span, base * 0.03), base * 30);
+      if (lim !== span) {
+        const mid = (from + to) / 2;
+        from = mid - lim / 2;
+        to = mid + lim / 2;
+      }
+      scale.setVisibleRange({ from, to });
       requestAnimationFrame(() => resyncAutoScaleStates());
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });

@@ -265,7 +265,7 @@ Layouts are desktop-only for now: `MobileShell`'s chart screen renders a single 
 
 ### Price-axis wheel zoom
 
-lightweight-charts' wheel only zooms the time axis, so a wheel over the price axis did nothing. `PriceChart` adds a capture-phase, non-passive `wheel` listener on the container: past `timeScale().width()` (the axis, not the plot) it finds the pane under the cursor through `paneOffsetsRef`, and rescales that pane's visible range around the price under the cursor with `setVisibleRange` (factor `exp(deltaY * 0.0015)`). `setVisibleRange` turns auto scale off inside the library, so `resyncAutoScaleStates()` runs afterwards to unlight the "A" button. Over the plot the event is left alone.
+lightweight-charts' wheel only zooms the time axis, so a wheel over the price axis did nothing. `PriceChart` adds a capture-phase, non-passive `wheel` listener on the container: past `timeScale().width()` (the axis, not the plot) it finds the pane under the cursor through `paneOffsetsRef`, and rescales that pane's visible range around the price under the cursor with `setVisibleRange` (factor `exp(deltaY * 0.0015)`). `setVisibleRange` turns auto scale off inside the library, so `resyncAutoScaleStates()` runs afterwards to unlight the "A" button. Over the plot the event is left alone. The handler also calls `stopPropagation()` (otherwise the library zooms the time axis under the same notch) and bounds the span to 0.03×–30× the data's high–low range (the last 300 bars on the main pane, the first span seen on a sub-pane), because a real wheel fires dozens of events a second and an unbounded zoom lands on a range where no candle is drawn.
 
 ### Bar close countdown
 
