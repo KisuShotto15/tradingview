@@ -10,6 +10,8 @@
 import { fetchCandles } from "@/lib/data/fetch";
 import { fetchYahooCandles } from "@/lib/providers/yahoo";
 import { resolveSource } from "@/lib/symbols/source";
+import { fetchFinnhubQuotes, isFinnhubSymbol } from "@/lib/finnhub/client";
+import { getFinnhubKey } from "@/lib/finnhub/store";
 
 export interface Quote {
   symbol: string;
@@ -46,8 +48,18 @@ export function quoteFromCandles(
 
 /** Quotes for every symbol that answers; one failing symbol drops only its own row. */
 export async function fetchRestQuotes(symbols: string[]): Promise<Quote[]> {
+  // With a Finnhub key a stock is priced from its real-time quote (browser →
+  // Finnhub, no Vercel Function); anything it does not answer for falls back
+  // to Yahoo's daily bars below.
+  let fromFinnhub: Quote[] = [];
+  if (getFinnhubKey()) {
+    const stocks = symbols.filter(isFinnhubSymbol);
+    if (stocks.length > 0) fromFinnhub = await fetchFinnhubQuotes(stocks).catch(() => []);
+  }
+  const done = new Set(fromFinnhub.map((q) => q.symbol));
+  const rest = symbols.filter((s) => !done.has(s));
   const results = await Promise.allSettled(
-    symbols.map(async (symbol) => {
+    rest.map(async (symbol) => {
       const src = resolveSource(symbol);
       const candles =
         src.kind === "yahoo"
@@ -56,5 +68,8 @@ export async function fetchRestQuotes(symbols: string[]): Promise<Quote[]> {
       return quoteFromCandles(symbol, candles);
     }),
   );
-  return results.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []));
+  return [
+    ...fromFinnhub,
+    ...results.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : [])),
+  ];
 }

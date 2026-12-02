@@ -23,6 +23,7 @@ import { sortWatchlistItems, cycleSort } from "@/lib/watchlist/sort";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { getBybitWS } from "@/lib/bybit/ws";
 import { resolveSource } from "@/lib/symbols/source";
+import { useFinnhubWatch } from "@/hooks/useFinnhubWatch";
 import { fetchRestQuotes, isStreamed, REST_QUOTE_MS } from "@/lib/data/quotes";
 import { stripExchangePrefix } from "@/lib/symbols/prefix";
 import { useChartStore, type WatchlistItem } from "@/lib/store/chart-store";
@@ -106,6 +107,7 @@ export function Watchlist() {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [flash, setFlash] = useState<Record<string, "up" | "down" | null>>({});
   const applyTick = useBatchedTicks(setRows, setFlash);
+  useFinnhubWatch(symbols, applyTick);
   const pctFor = useDayOpenPct(
     symbols.filter((s) => isStreamed(s)),
     setRows,

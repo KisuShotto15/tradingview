@@ -9,6 +9,8 @@ import type { Ticker24h } from "@/lib/binance/types";
 import { formatPrice, formatPct, formatVolume } from "@/lib/format";
 import { useFeedStatus } from "@/hooks/useFeedStatus";
 import { cn } from "@/lib/utils";
+import { useFinnhubStore } from "@/lib/finnhub/store";
+import { isFinnhubSymbol } from "@/lib/finnhub/client";
 
 /** Slow on purpose: these are 24h aggregates, and the live price comes off the
  *  WebSocket. It used to re-poll every 5s, in a backgrounded tab too. */
@@ -20,6 +22,8 @@ export function BottomPanel() {
   // without an effect having to clear state (which cascades a render).
   const [t, setT] = useState<{ symbol: string; data: Ticker24h } | null>(null);
   const feed = useFeedStatus(symbol);
+  const finnhubKey = useFinnhubStore((s) => s.key);
+  const finnhubLive = !!finnhubKey && isFinnhubSymbol(symbol);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,8 +132,10 @@ export function BottomPanel() {
           )}
         />
         <span>
-          {feed.source} ·{" "}
-          {!feed.streaming
+          {finnhubLive ? "Finnhub" : feed.source} ·{" "}
+          {finnhubLive
+            ? "Live"
+            : !feed.streaming
             ? "Delayed"
             : feed.stale
               ? "No ticks"

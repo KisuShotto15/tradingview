@@ -22,6 +22,7 @@ import {
   type MouseEventParams,
 } from "lightweight-charts";
 import { getBinanceWS } from "@/lib/binance/ws";
+import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
 import { getBybitWS } from "@/lib/bybit/ws";
 import {
   extractSymbols,
@@ -4004,7 +4005,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
             source.kind === "yahoo" ? 5000
             : source.kind === "coingecko" ? 60_000
             : 3_600_000; // FRED updates at most daily
-          const poll = async () => {
+          let poll = async () => {
             try {
               const fresh = await fetchCandles(symbol, timeframe, 1000);
               if (cancelled || !candleSeriesRef.current || fresh.length === 0) return;
@@ -4043,8 +4044,69 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           };
           if (!document.hidden) startPoll();
           document.addEventListener("visibilitychange", onVisibility);
+          // Real-time stock prices (Finnhub trades, when the user has a key):
+          // like a crypto trade, one moves the last price and stretches the
+          // live bar, and nothing else. Yahoo keeps supplying the bars.
+          let unsubFinnhub = () => {};
+          if (source.kind === "yahoo") {
+            let lastTradePrice = 0;
+            let lastTradeAt = 0;
+            let renderedAt = 0;
+            let pollingForBar = 0;
+            const paint = (price: number, time: number) => {
+              const series = candleSeriesRef.current;
+              const arr = candlesRef.current;
+              const bar = arr[arr.length - 1];
+              if (!series || !bar || time < bar.time * 1000) return;
+              bar.close = price;
+              if (price > bar.high) bar.high = price;
+              if (price < bar.low) bar.low = price;
+              series.update({
+                time: bar.time as UTCTimestamp,
+                open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+              });
+              lineSeriesRef.current?.update({ time: bar.time as UTCTimestamp, value: price });
+              areaSeriesRef.current?.update({ time: bar.time as UTCTimestamp, value: price });
+              const now = Date.now();
+              if (now - renderedAt < PRICE_RENDER_MS) return;
+              renderedAt = now;
+              const prev = arr[arr.length - 2] ?? bar;
+              setLastPrice({
+                value: price,
+                pct: prev.close === 0 ? 0 : ((price - prev.close) / prev.close) * 100,
+              });
+              setCurrentLivePrice(price);
+            };
+            unsubFinnhub = subscribeFinnhubTrades(symbol, (t) => {
+              if (cancelled || useReplayStore.getState().active) return;
+              const bar = candlesRef.current[candlesRef.current.length - 1];
+              if (!bar) return;
+              lastTradePrice = t.price;
+              lastTradeAt = Date.now();
+              // Past the bar's close a new bar is due, and only Yahoo knows
+              // its open: ask for it (at most every 3s) and paint on top.
+              if (t.time >= barCloseTime(bar.time, timeframe) * 1000) {
+                if (Date.now() - pollingForBar > 3000) {
+                  pollingForBar = Date.now();
+                  void poll().then(() => {
+                    if (lastTradePrice) paint(lastTradePrice, Date.now());
+                  });
+                }
+                return;
+              }
+              paint(t.price, t.time);
+            });
+            // A poll brings back Yahoo's (slightly older) live bar and would
+            // snap the price back to it; put the last trade on top again.
+            const basePoll = poll;
+            poll = async () => {
+              await basePoll();
+              if (lastTradePrice && Date.now() - lastTradeAt < 30_000) paint(lastTradePrice, Date.now());
+            };
+          }
           unsub = () => {
             stopPoll();
+            unsubFinnhub();
             document.removeEventListener("visibilitychange", onVisibility);
           };
           return;

@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
+import { useFinnhubStore } from "@/lib/finnhub/store";
 import {
   useChartStore,
   DEFAULT_CHART_COLORS,
@@ -24,6 +25,8 @@ export function ChartSettingsDialog() {
   const setShowBarCountdown = useChartStore((s) => s.setShowBarCountdown);
 
   const [draft, setDraft] = useState<ChartColors>(chartColors);
+  const finnhubKey = useFinnhubStore((s) => s.key);
+  const setFinnhubKey = useFinnhubStore((s) => s.setKey);
 
   useEffect(() => {
     setDraft(chartColors);
@@ -94,6 +97,24 @@ export function ChartSettingsDialog() {
               checked={showBarCountdown}
               onChange={setShowBarCountdown}
             />
+          </Section>
+
+          <Section label="Live stock prices">
+            {/* Saved as you type, like the toggle above: it is a connection
+                setting, not part of the colour draft Apply commits. */}
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Finnhub API key"
+              value={finnhubKey}
+              onChange={(e) => setFinnhubKey(e.target.value)}
+              className="h-8 rounded border border-tv-border bg-tv-bg px-2 text-xs text-tv-text outline-none focus:border-tv-text-muted"
+            />
+            <span className="text-[11px] leading-snug text-tv-text-muted">
+              Streams US stock trades in real time (watchlist and chart). Get a free key at
+              finnhub.io. It stays on this device. Reload the chart after changing it.
+            </span>
           </Section>
         </div>
 
