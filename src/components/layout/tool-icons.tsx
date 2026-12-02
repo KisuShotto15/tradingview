@@ -189,6 +189,24 @@ export const MeasureToolIcon = (p: IconProps) => (
   </Svg>
 );
 
+// Side letter inside the reward zone, so long and short read apart at a glance
+// (the two boxes differ only in which half is shaded, which is easy to miss at 16px).
+const SideLetter = ({ y, children }: { y: number; children: string }) => (
+  <text
+    x={13}
+    y={y}
+    textAnchor="middle"
+    dominantBaseline="central"
+    fontSize={7.5}
+    fontWeight={700}
+    fontFamily="system-ui, sans-serif"
+    fill="currentColor"
+    stroke="none"
+  >
+    {children}
+  </text>
+);
+
 // Small filled anchor dot used only by the position icons (kept as they were
 // before the hollow-ring change, which the user preferred here).
 const SmallDot = ({ cx, cy }: { cx: number; cy: number }) => (
@@ -202,6 +220,7 @@ export const LongPositionToolIcon = (p: IconProps) => (
     <rect x="6" y="4" width="14" height="13" rx="0.5" />
     {/* Entry line */}
     <line x1="6" y1="12" x2="20" y2="12" strokeWidth={1.9} />
+    <SideLetter y={8.3}>L</SideLetter>
     <SmallDot cx={6} cy={4} />
     <SmallDot cx={6} cy={12} />
     <SmallDot cx={6} cy={17} />
@@ -214,6 +233,7 @@ export const ShortPositionToolIcon = (p: IconProps) => (
     <rect x="6" y="9" width="14" height="8" fill="currentColor" stroke="none" opacity={0.16} />
     <rect x="6" y="4" width="14" height="13" rx="0.5" />
     <line x1="6" y1="9" x2="20" y2="9" strokeWidth={1.9} />
+    <SideLetter y={13.3}>S</SideLetter>
     <SmallDot cx={6} cy={4} />
     <SmallDot cx={6} cy={9} />
     <SmallDot cx={6} cy={17} />
