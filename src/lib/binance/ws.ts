@@ -7,7 +7,16 @@ import {
 } from "@/lib/feed-status";
 
 const SPOT_WS = "wss://stream.binance.com:9443/stream";
-const FUTURES_WS = "wss://fstream.binance.com/stream";
+/*
+ * USD-M futures streams are split by traffic type since Binance retired the
+ * legacy `wss://fstream.binance.com/stream` on 2026-04-23: kline, aggTrade
+ * and miniTicker live on `/market`, bookTicker and depth on `/public`. The old
+ * URL still accepted the connection and the SUBSCRIBE, but pushed nothing on
+ * those channels, so every perp only moved when the REST fallback polled —
+ * the "perps update every ~5s, spot is instant" report.
+ */
+const FUTURES_MARKET_WS = "wss://fstream.binance.com/market/stream";
+const FUTURES_PUBLIC_WS = "wss://fstream.binance.com/public/stream";
 
 interface KlineMsg {
   stream: string;
@@ -348,7 +357,9 @@ class BinanceWSConn {
  */
 export class BinanceWS {
   private spot = new BinanceWSConn(SPOT_WS, (s) => s);
-  private futures = new BinanceWSConn(FUTURES_WS, (s) => s);
+  private futures = new BinanceWSConn(FUTURES_MARKET_WS, (s) => s);
+  /** bookTicker only: it is a `/public` stream on futures (see above). */
+  private futuresBook = new BinanceWSConn(FUTURES_PUBLIC_WS, (s) => s);
 
   connect() {
     // Lazy: connect on first subscription
@@ -390,13 +401,14 @@ export class BinanceWS {
     symbol: string,
     onTick: (data: { bid: number; ask: number }) => void,
   ): () => void {
-    const conn = isPerp(symbol) ? this.futures : this.spot;
+    const conn = isPerp(symbol) ? this.futuresBook : this.spot;
     return conn.subscribeBookTicker(symbol, onTick);
   }
 
   close() {
     this.spot.close();
     this.futures.close();
+    this.futuresBook.close();
   }
 }
 
