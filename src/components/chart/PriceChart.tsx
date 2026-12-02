@@ -31,7 +31,7 @@ import {
   extractSymbols,
   evaluateCandleAt,
 } from "@/lib/binance/synthetic";
-import { fetchCandles } from "@/lib/data/fetch";
+import { fetchCandles, fetchOlderCandles } from "@/lib/data/fetch";
 import { resolveSource } from "@/lib/symbols/source";
 import { getSymbolInfo } from "@/lib/trading/symbol-info";
 import { ema, rsi, macd, obv } from "@/lib/indicators";
@@ -81,6 +81,7 @@ import { xToTime, timeToX, timeframeToSeconds, timeframeLabel } from "@/lib/char
 import { volumeColor } from "@/lib/chart/volume-color";
 import { getTvColors } from "@/lib/chart/theme";
 import { useReplayStore } from "@/lib/replay/replay-store";
+import { indexForRevealedUntil, sessionStartIndex, sessionWindow } from "@/lib/replay/session";
 import { ReplayToolbar } from "./ReplayToolbar";
 import { BacktestPanel } from "./BacktestPanel";
 import { useBacktestStore } from "@/lib/backtest/backtest-store";
@@ -3962,7 +3963,12 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         const synthetic = source.kind === "synthetic";
         const klines = await fetchCandles(symbol, timeframe, 1000);
         if (cancelled) return;
-        if (resubscribeOnly) {
+        // A day session switching timeframe loads its own history; live data
+        // landing after it would paint over the replay. (Replay exit refetches.)
+        const replaying = useReplayStore.getState().active;
+        if (replaying) {
+          // Subscriptions below still run; every handler is frozen in replay.
+        } else if (resubscribeOnly) {
           // No-ops when the refetch brought back what is already drawn, and
           // holds the view when it did not.
           applyCandlesKeepingView(klines);
@@ -4016,7 +4022,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
             }
           }
         }
-        if (!resubscribeOnly) {
+        if (!resubscribeOnly && !replaying) {
           const closeData = klines.map((k) => ({ time: k.time as UTCTimestamp, value: k.close }));
           lineSeriesRef.current?.setData(closeData);
           areaSeriesRef.current?.setData(closeData);
@@ -4039,7 +4045,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           updateVumanchu();
           updateOBV();
         }
-        if (!resubscribeOnly && chartRef.current && klines.length > 0) {
+        if (!resubscribeOnly && !replaying && chartRef.current && klines.length > 0) {
           const lastIdx = klines.length - 1;
           // Where this exact chart was last left wins: it is the place the
           // user chose, and after a restart it is the only record of it.
@@ -4075,7 +4081,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         });
         setTimeout(() => recomputePaneOffsets(), 200);
 
-        if (klines.length > 0) {
+        if (klines.length > 0 && !replaying) {
           const last = klines[klines.length - 1];
           const prev = klines[klines.length - 2] ?? last;
           const lp = {
@@ -4835,15 +4841,21 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (!replayActive) return;
     let raf = 0;
     let lastRendered = -1;
+    let lastFull: Candle[] | null = null;
 
     const apply = () => {
       raf = 0;
-      const { cursorIndex, picking, active } = useReplayStore.getState();
-      if (!active || picking) return;
+      const { cursorIndex, picking, active, loading } = useReplayStore.getState();
+      // A session load swaps the whole array; render nothing from the old one
+      // in the meantime.
+      if (!active || picking || loading) return;
       const full = replayFullRef.current;
-      if (!full.length || cursorIndex === lastRendered) return;
-      const isFirst = lastRendered === -1; // the initial placement render
+      if (!full.length || (cursorIndex === lastRendered && full === lastFull)) return;
+      // The initial placement render — also after a session swapped the array,
+      // which positions its own viewport.
+      const isFirst = lastRendered === -1 || full !== lastFull;
       lastRendered = cursorIndex;
+      lastFull = full;
       applyReplayCandles(full.slice(0, Math.min(cursorIndex + 1, full.length)));
       // Never move the viewport on the initial pick — later candles just vanish
       // in place. Once advancing, follow the right edge only when the cursor
@@ -4881,9 +4893,89 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     return () => clearInterval(id);
   }, [replayActive, replayPicking, replayPlaying, replaySpeed]);
 
-  // Changing symbol/timeframe cancels replay (the load effect reloads fresh data).
+  // Day-by-day backtesting: load the chosen day's history and put the playhead
+  // on the last bar before the window opens (08:30 New York), with the days
+  // before it on screen as context and nothing after the window loaded at all.
+  const replaySessionNonce = useReplayStore((s) => s.sessionNonce);
   useEffect(() => {
-    if (useReplayStore.getState().active) useReplayStore.getState().exit();
+    const st = useReplayStore.getState();
+    const date = st.sessionDate;
+    if (!replayActive || !date || !active) return;
+    let cancelled = false;
+    (async () => {
+      const win = sessionWindow(date);
+      const tfSec = timeframeToSeconds(timeframe);
+      try {
+        // History ending where the window closes: 1000 bars is ~3.5 days of
+        // context on 5m and ~10 on 15m.
+        const arr = await fetchOlderCandles(symbol, timeframe, win.end, 1000);
+        if (cancelled || useReplayStore.getState().sessionNonce !== replaySessionNonce) return;
+        const keep = useReplayStore.getState().sessionRevealedUntil;
+        const idx =
+          keep !== null
+            ? Math.max(indexForRevealedUntil(arr, tfSec, keep), sessionStartIndex(arr, win.start))
+            : sessionStartIndex(arr, win.start);
+        if (arr.length === 0) {
+          useReplayStore.getState().sessionFailed(
+            "Day replay needs a Binance or Bybit symbol",
+          );
+          return;
+        }
+        if (idx < 0) {
+          useReplayStore.getState().sessionFailed("No data before this day's window");
+          return;
+        }
+        replayFullRef.current = arr;
+        useBacktestStore.getState().setCandles(arr);
+        const rs = useReplayStore.getState();
+        rs.setTotal(arr.length);
+        rs.setStart(sessionStartIndex(arr, win.start));
+        rs.setCursor(idx);
+        rs.sessionLoaded();
+        // After the slice is drawn (the render effect runs next frame): show
+        // the run-up to the window with the window's own width to the right.
+        const barsInWindow = Math.ceil((win.end - win.start) / tfSec);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (cancelled) return;
+            chartRef.current?.timeScale().setVisibleLogicalRange({
+              from: idx - Math.max(60, barsInWindow),
+              to: idx + barsInWindow + 4,
+            });
+          }),
+        );
+      } catch (e) {
+        if (cancelled) return;
+        console.error("Session load failed:", e);
+        useReplayStore.getState().sessionFailed("Could not load this day");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replayActive, replaySessionNonce, active]);
+
+  // Changing symbol cancels replay (the load effect reloads fresh data). So
+  // does changing timeframe — except in a day session, which reloads the same
+  // day on the new timeframe without revealing anything the old one had not.
+  const replayKeyRef = useRef({ symbol, timeframe });
+  useEffect(() => {
+    const prev = replayKeyRef.current;
+    replayKeyRef.current = { symbol, timeframe };
+    const st = useReplayStore.getState();
+    if (!st.active) return;
+    if (prev.symbol === symbol && st.sessionDate && !st.loading) {
+      const full = replayFullRef.current;
+      const bar = full[Math.min(st.cursorIndex, full.length - 1)];
+      const revealedUntil = bar ? bar.time + timeframeToSeconds(prev.timeframe) : undefined;
+      const date = st.sessionDate;
+      // Deferred out of this commit, so the session starts after the
+      // timeframe's own load effect has wiped the series, not during it.
+      queueMicrotask(() => useReplayStore.getState().startSession(date, revealedUntil));
+      return;
+    }
+    st.exit();
   }, [symbol, timeframe]);
 
   const greenOrRed = (n: number) =>

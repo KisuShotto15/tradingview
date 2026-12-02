@@ -26,6 +26,24 @@ interface ReplayState {
   speed: number;
   /** Total candles currently available (set by the chart). */
   total: number;
+  /**
+   * Day-by-day backtesting: the `YYYY-MM-DD` being replayed, or null for a
+   * replay started by clicking a bar. While set, the chart loads that day's
+   * history itself and starts the playhead at the journal's window (08:30 NY).
+   */
+  sessionDate: string | null;
+  /** Bumped on every session load so the chart refetches even for the same day. */
+  sessionNonce: number;
+  /**
+   * After a timeframe switch mid-session: everything up to this unix second
+   * was already revealed, so the new timeframe's playhead lands there instead
+   * of back at the start of the window.
+   */
+  sessionRevealedUntil: number | null;
+  /** A session's history is being fetched. */
+  loading: boolean;
+  /** Why the last session load failed, for the toolbar. */
+  sessionError: string | null;
 
   /** Enter replay and wait for a start-bar click. */
   enterPicking: () => void;
@@ -47,6 +65,11 @@ interface ReplayState {
   setSpeed: (speed: number) => void;
   /** Jump the playhead back to the chosen start bar. */
   restart: () => void;
+  /** Open `date`'s window in replay (entering replay if needed). */
+  startSession: (date: string, revealedUntil?: number) => void;
+  /** The chart has placed the playhead for the requested session. */
+  sessionLoaded: () => void;
+  sessionFailed: (message: string) => void;
 }
 
 const clamp = (i: number, max: number) => Math.max(0, Math.min(i, max));
@@ -59,16 +82,21 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   playing: false,
   speed: 3,
   total: 0,
+  sessionDate: null,
+  sessionNonce: 0,
+  sessionRevealedUntil: null,
+  loading: false,
+  sessionError: null,
 
   enterPicking: () =>
-    set({ active: true, picking: true, playing: false }),
+    set({ active: true, picking: true, playing: false, sessionDate: null, loading: false, sessionError: null }),
   setStart: (index) =>
     set((s) => {
       const i = clamp(index, Math.max(0, s.total - 1));
       return { picking: false, startIndex: i, cursorIndex: i };
     }),
   exit: () =>
-    set({ active: false, picking: false, playing: false }),
+    set({ active: false, picking: false, playing: false, sessionDate: null, loading: false, sessionError: null }),
   setTotal: (total) =>
     set((s) => ({ total, cursorIndex: clamp(s.cursorIndex, Math.max(0, total - 1)) })),
   setCursor: (index) =>
@@ -91,4 +119,17 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   togglePlay: () => set((s) => ({ playing: !s.playing })),
   setSpeed: (speed) => set({ speed }),
   restart: () => set((s) => ({ cursorIndex: clamp(s.startIndex, Math.max(0, s.total - 1)), playing: false })),
+  startSession: (date, revealedUntil) =>
+    set((s) => ({
+      active: true,
+      picking: false,
+      playing: false,
+      sessionDate: date,
+      sessionNonce: s.sessionNonce + 1,
+      sessionRevealedUntil: revealedUntil ?? null,
+      loading: true,
+      sessionError: null,
+    })),
+  sessionLoaded: () => set({ loading: false, sessionError: null }),
+  sessionFailed: (sessionError) => set({ loading: false, sessionError }),
 }));

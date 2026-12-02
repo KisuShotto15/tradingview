@@ -338,7 +338,11 @@ Replay can place **simulated** trades. `src/lib/backtest/engine.ts` is the pure 
 
 The statistics live in the journal, not here. At close the panel asks for the mistakes and a review note, then POSTs the trade straight to the Worker's `/trades` (`journalPost`, browser → Worker, no Vercel route) with `source: "backtest"`, `ruleset: "vwap-v1"`, an id `bt:<uuid>` (resending is idempotent) and the entry reasoning, which is mandatory. `journal-payload.ts` mirrors the journal's confluence/error ids (`trade-journal/strategy-defs.js`); keep both lists in step. The journal keeps backtest and real data apart.
 
-Known limit: replay only has the ~1000 candles the chart loaded.
+Known limit: a replay started by clicking a bar only has the ~1000 candles the chart loaded.
+
+**Day sessions** remove that limit for the common case. The replay toolbar's date picker (or "pick a day" while picking) opens one weekday's **journal window, 08:30–17:00 New York** — an hour either side of the cash session, following DST, defined in [src/lib/replay/session.ts](src/lib/replay/session.ts) (tested, including both DST changes). `startSession(date)` on the replay store bumps `sessionNonce`; `PriceChart` then fetches 1000 bars **ending at the window's close** through `fetchOlderCandles` (Binance/Bybit only — other sources report an error in the toolbar), puts the playhead on the last bar before 08:30, and sets the view to the run-up plus the window's width. Nothing after 17:00 is loaded, so stepping simply stops there. Previous/next day skip weekends, and every day control is **locked while a backtest trade is open** (the user's choice: a trade must not be stranded on a day the chart no longer shows).
+
+Two rules that make it hold together. **A timeframe switch keeps the session** (5m ↔ 15m is the workflow): the replay key effect restarts the same day with `sessionRevealedUntil` = the close of the bar the playhead was on, and `indexForRevealedUntil` places the new playhead on the last bar closing by then, so switching never reveals the rest of a higher-timeframe bar the replay had not reached. And **the load effect applies nothing while replay is active** (`replaying`): a timeframe change re-runs it, and its live 1000-bar fetch landing after the session's would paint today's data — candles, volume, studies and the viewport — over the replay. Its subscriptions still start; every handler is already frozen in replay, and exit refetches.
 
 ### Responsive shell
 
