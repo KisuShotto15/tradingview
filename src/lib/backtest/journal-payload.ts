@@ -1,5 +1,6 @@
 import type { ClosedTrade } from "./engine";
 import type { CostModel } from "./engine";
+import type { EntryContext } from "./context";
 
 /**
  * Ids are the journal's own vocabulary (trade-journal/strategy-defs.js). The
@@ -42,6 +43,7 @@ export interface BacktestMeta {
   reviewNotes: string;
   costs: CostModel;
   ruleset?: string;
+  context?: EntryContext | null;
 }
 
 /** Body for the journal's POST /trades. `pnl` is net and `fees` positive, as there. */
@@ -72,6 +74,9 @@ export function toJournalTrade(t: ClosedTrade, m: BacktestMeta) {
     confluences: m.confluences,
     errors: m.errors,
     signal: {
+      // same keys the journal's own ticket stores, so its band / VWAP-side / band-width
+      // breakdowns work on backtests too
+      ...(m.context ?? {}),
       timeframe: m.timeframe,
       exit_reason: t.reason,
       bars_held: t.barsHeld,

@@ -322,7 +322,9 @@ Replay can place **simulated** trades. `src/lib/backtest/engine.ts` is the pure 
 
 The statistics live in the journal, not here. At close the panel asks for the mistakes and a review note, then POSTs the trade straight to the Worker's `/trades` (`journalPost`, browser → Worker, no Vercel route) with `source: "backtest"`, `ruleset: "vwap-v1"`, an id `bt:<uuid>` (resending is idempotent) and the entry reasoning, which is mandatory. `journal-payload.ts` mirrors the journal's confluence/error ids (`trade-journal/strategy-defs.js`); keep both lists in step. The journal keeps backtest and real data apart.
 
-Known limit: replay only has the ~1000 candles the chart loaded.
+**History.** Entering replay pages older bars in behind the 1000 the chart loaded (`history.ts`, via the existing `fetchOlderCandles`, browser → Binance/Bybit), up to `historyDays` (7/30/60/90, default 30, capped at `MAX_HISTORY_BARS`). Picking the start waits for the load, because indices shift while bars go in front. The chart never draws the whole history: `replayWindowStart` gives a window that moves in whole 1000-bar chunks (3+ chunks of context behind the playhead) and the viewport is restored by time when it moves, so a step stays cheap on 30k bars. Cursor, `total` and the backtest engine all index the *full* array; only drawing uses the window.
+
+**Entry context.** `context.ts` records the chart's readings at the entry candle (NY-anchored VWAP σ, RSI(6), stochastic RSI, 3rd-band width %) into the trade's `signal`, with the same keys as the journal's ticket so its band / VWAP-side / band-width breakdowns work on backtests. It uses only candles up to the entry and its RSI is written like the journal's (a no-loss window is exactly 100; this app's own `rsi()` returns 99.0099 there).
 
 ### Responsive shell
 

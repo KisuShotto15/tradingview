@@ -11,7 +11,10 @@ test("payload is a net, backtest-sourced, idempotent record", () => {
   const b = toJournalTrade(t, {
     id: "bt:abc", symbol: "btcusdt", timeframe: "5m", reasoning: "razon",
     confluences: ["swipe_reclaim"], errors: [], reviewNotes: "", costs: c,
+    context: { price: 100, vwap: 99, sd: 1, sigma: 1, rsi6: 28, stoch_k: 5, stoch_d: 9, stoch_cross: null, band_width_pct: 6 },
   });
+  expect(b.signal.sigma).toBe(1);
+  expect(b.signal.band_width_pct).toBe(6);
   expect(b.id).toBe("bt:abc");
   expect(b.symbol).toBe("BTCUSDT");
   expect(b.source).toBe("backtest");
