@@ -312,6 +312,14 @@ Three things to know before extending it:
 
 **Stage 2, when it happens, must delete `/api/trade/*` in the same commit that starts calling `/exec/order`.** While both paths exist there are two doors to the exchange and only one has the guardian behind it — and a guardian with a known bypass is not a guardian. The gateway's `POST /exec/preview` is the same `order()` with `dry = true`, so the order panel can show the server's verdict live before anything is sent.
 
+### Backtest mode (on top of bar replay)
+
+Replay can place **simulated** trades. `src/lib/backtest/engine.ts` is the pure execution model: entry at the close of the last revealed candle plus slippage, SL/TP checked only on later candles, **SL first when one candle touches both**, SL as taker with slippage (a gap fills at the open), TP as maker. Fees default to Bitget's base rates and are editable in the panel. `backtest-store.ts` holds the open position and feeds it every candle the playhead reveals (the chart hands over the full array via `setCandles`); stepping back never undoes a fill, and leaving replay drops an unsettled position instead of inventing a result.
+
+The statistics live in the journal, not here. At close the panel asks for the mistakes and a review note, then POSTs the trade straight to the Worker's `/trades` (`journalPost`, browser → Worker, no Vercel route) with `source: "backtest"`, `ruleset: "vwap-v1"`, an id `bt:<uuid>` (resending is idempotent) and the entry reasoning, which is mandatory. `journal-payload.ts` mirrors the journal's confluence/error ids (`trade-journal/strategy-defs.js`); keep both lists in step. The journal keeps backtest and real data apart.
+
+Known limit: replay only has the ~1000 candles the chart loaded.
+
 ### Responsive shell
 
 `src/app/page.tsx` branches on `useIsMobile()`: desktop renders the full sidebar/panel layout; mobile renders `MobileShell` (bottom-tab screens in `src/components/mobile/`). The dialog components are shared across both.
