@@ -3948,6 +3948,22 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         loadedKeyRef.current = loadKey;
 
         if (!resubscribeOnly) {
+          // A new symbol or timeframe starts on auto scale, as TradingView's
+          // does. A range set by hand on BTC (60k) left HYPE (64) far below
+          // the visible prices, so the new chart drew nothing at all; and a
+          // sub-pane fixed to one symbol's MACD range is as wrong for the next.
+          for (const s of [
+            candleSeriesRef.current,
+            rsiRef.current,
+            stochRsiKRef.current,
+            macdRef.current,
+            adxRef.current,
+            squeezeHistRef.current,
+            vmcWt2Ref.current,
+          ]) {
+            s?.priceScale().applyOptions({ autoScale: true });
+          }
+          requestAnimationFrame(() => resyncAutoScaleStates());
           // Immediately wipe previous symbol's data so stale candles never linger.
           publishCandles([]);
           candleSeriesRef.current?.setData([]);
@@ -5681,7 +5697,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
             </button>
             <button
               onClick={toggleLog}
-              title={isLog ? "Switch to linear" : "Switch to logarithmic"}
+              // "L" is TradingView's Logarithmic toggle; "Switch to linear" on
+              // the pressed button read as if L stood for linear.
+              title={isLog ? "Logarithmic scale: on" : "Logarithmic scale: off"}
               aria-label="Logarithmic scale"
               aria-pressed={isLog}
               className={`flex h-[18px] w-[18px] [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 items-center justify-center rounded-[3px] text-[9px] font-semibold leading-none transition-colors ${
@@ -6076,7 +6094,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-[10px] font-bold text-tv-text-muted">
                 L
               </span>
-              <span>{logScale ? "Switch to linear scale" : "Switch to logarithmic scale"}</span>
+              <span>{logScale ? "Logarithmic scale: on" : "Logarithmic scale: off"}</span>
             </button>
 
             {chartContextMenu.region === "scale" && (
