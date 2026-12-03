@@ -81,7 +81,7 @@ import { xToTime, timeToX, timeframeToSeconds, timeframeLabel } from "@/lib/char
 import { volumeColor } from "@/lib/chart/volume-color";
 import { getTvColors } from "@/lib/chart/theme";
 import { useReplayStore } from "@/lib/replay/replay-store";
-import { indexForRevealedUntil, sessionStartIndex, sessionWindow } from "@/lib/replay/session";
+import { indexForRevealedUntil, sessionDataEnd, sessionStartIndex, sessionWindow } from "@/lib/replay/session";
 import { ReplayToolbar } from "./ReplayToolbar";
 import { BacktestPanel } from "./BacktestPanel";
 import { BacktestOverlay } from "./BacktestOverlay";
@@ -4675,9 +4675,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       const win = sessionWindow(date);
       const tfSec = timeframeToSeconds(timeframe);
       try {
-        // History ending where the window closes: 1000 bars is ~3.5 days of
-        // context on 5m and ~10 on 15m.
-        const arr = await fetchOlderCandles(symbol, timeframe, win.end, 1000);
+        // History ending at the UTC close of the day, not the window's 17:00
+        // New York, so a trade still open at the cash close can play out:
+        // 1000 bars is still ~3 days of context on 5m and ~10 on 15m.
+        const arr = await fetchOlderCandles(symbol, timeframe, sessionDataEnd(date), 1000);
         if (cancelled || useReplayStore.getState().sessionNonce !== replaySessionNonce) return;
         const keep = useReplayStore.getState().sessionRevealedUntil;
         const idx =

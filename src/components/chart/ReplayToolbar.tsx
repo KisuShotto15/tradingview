@@ -81,7 +81,7 @@ export function ReplayToolbar({ strip = false }: { strip?: boolean }) {
           "flex h-6 items-center gap-1 rounded px-1 text-[11px] tabular-nums hover:bg-tv-panel-hover",
           tradeOpen && "pointer-events-none opacity-40",
         )}
-        title={tradeOpen ? lockedTitle : "Pick a day (08:30–17:00 New York)"}
+        title={tradeOpen ? lockedTitle : "Pick a day (starts 08:30 New York, runs to the UTC close)"}
       >
         <CalendarDays className="h-3.5 w-3.5 shrink-0" />
         <input

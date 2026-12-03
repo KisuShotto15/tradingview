@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
 import {
+  sessionDataEnd,
   indexForRevealedUntil,
   isTradingDay,
   lastCompletedTradingDay,
@@ -33,6 +34,16 @@ describe("sessionWindow", () => {
     // 2026-11-01 falls back; the Monday after is on EST.
     expect(iso(sessionWindow("2026-10-30").start)).toBe("2026-10-30T12:30:00.000Z");
     expect(iso(sessionWindow("2026-11-02").start)).toBe("2026-11-02T13:30:00.000Z");
+  });
+});
+
+describe("sessionDataEnd", () => {
+  it("is the UTC close, after the window's 17:00 New York in both seasons", () => {
+    // Summer: 17:00 NY = 21:00 UTC; winter: 22:00 UTC. Both before midnight.
+    expect(sessionDataEnd("2026-07-15")).toBe(Date.UTC(2026, 6, 16) / 1000);
+    expect(sessionDataEnd("2026-07-15")).toBeGreaterThan(sessionWindow("2026-07-15").end);
+    expect(sessionDataEnd("2026-01-15")).toBeGreaterThan(sessionWindow("2026-01-15").end);
+    expect(sessionDataEnd("2026-12-31")).toBe(Date.UTC(2027, 0, 1) / 1000);
   });
 });
 

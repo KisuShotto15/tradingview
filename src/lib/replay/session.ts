@@ -64,6 +64,18 @@ export function sessionWindow(date: string): { start: number; end: number } {
   };
 }
 
+/**
+ * Where a day session's data ends: the close of that date's **UTC** day
+ * (00:00 UTC the next day), not the window's 17:00 New York. The window is
+ * where the session starts and what it shows; a trade opened in it has to be
+ * able to play out past the cash close, so the bars after 17:00 are loaded
+ * and stepping only stops at the UTC close.
+ */
+export function sessionDataEnd(date: string): number {
+  const [y, m, d] = parseDate(date);
+  return Date.UTC(y, m - 1, d + 1) / 1000;
+}
+
 /** 0 = Sunday … 6 = Saturday, for a calendar date. */
 export function weekday(date: string): number {
   const [y, m, d] = parseDate(date);
