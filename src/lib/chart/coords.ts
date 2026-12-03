@@ -88,6 +88,27 @@ export function xToTime(
 }
 
 /**
+ * `timeScale().logicalToCoordinate` for any logical index, fractional included.
+ *
+ * The library only maps **whole** indexes: for a fractional one it returns 0,
+ * the left edge of the plot, with no error. A drawing anchored on a 5m bar
+ * sits between two bars of a 15m or 1h chart, so every anchor that fell
+ * mid-bar was drawn at x = 0 — a long/short drawn on 5m stretched from the
+ * left edge of the chart once the timeframe went up. Interpolating between
+ * the two neighbouring whole indexes is exact, since bar spacing is uniform.
+ */
+export function logicalToX(chart: IChartApi, logical: number): number | null {
+  const ts = chart.timeScale();
+  const lo = Math.floor(logical);
+  const x0 = ts.logicalToCoordinate(lo as never) as number | null;
+  if (x0 === null) return null;
+  const frac = logical - lo;
+  if (frac === 0) return x0;
+  const x1 = ts.logicalToCoordinate((lo + 1) as never) as number | null;
+  return x1 === null ? x0 : x0 + frac * (x1 - x0);
+}
+
+/**
  * Convert a unix-second timestamp to a pixel x-coordinate. Handles timestamps
  * past the last candle by using the logical-to-coordinate mapping.
  */
@@ -104,14 +125,24 @@ export function timeToX(
   const last = candles[candles.length - 1];
   if (t > last.time) {
     const barsAhead = (t - last.time) / intervalSec;
-    return chart.timeScale().logicalToCoordinate((candles.length - 1 + barsAhead) as never);
+    return logicalToX(chart, candles.length - 1 + barsAhead);
   }
   if (t < first.time) {
     const barsBefore = (first.time - t) / intervalSec;
-    return chart.timeScale().logicalToCoordinate(-barsBefore as never);
+    return logicalToX(chart, -barsBefore);
   }
-  // Fractional timestamp between existing candles (e.g. brush strokes).
-  // Approximate logical position via interval spacing.
-  const logical = (t - first.time) / intervalSec;
-  return chart.timeScale().logicalToCoordinate(logical as never);
+  // A time between two candles: a brush stroke, or an anchor placed on a lower
+  // timeframe. Interpolate between the candles around it rather than counting
+  // intervals from the first one, which drifts across any gap in the data
+  // (a weekend on a stock chart).
+  let lo = 0;
+  let hi = candles.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (candles[mid].time <= t) lo = mid;
+    else hi = mid;
+  }
+  const span = candles[hi].time - candles[lo].time;
+  const logical = span > 0 ? lo + (t - candles[lo].time) / span : lo;
+  return logicalToX(chart, logical);
 }
