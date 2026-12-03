@@ -317,6 +317,10 @@ renders in an external journal. Clipboard image copy hands `ClipboardItem` the
 *promise* rather than an awaited blob — Safari drops the user-gesture permission
 across an `await`.
 
+### Error monitoring
+
+Errors are recorded in the user's own Supabase, not a third-party service: `reportError` ([src/lib/monitoring/report.ts](src/lib/monitoring/report.ts)) inserts into `client_errors` (`supabase/migrations/07_client_errors.sql`, RLS: each user inserts and reads only their own rows; read everyone's from the Table Editor). Three things feed it: `ErrorMonitor` (window `error` + `unhandledrejection`, mounted once in `providers.tsx`), `src/app/error.tsx` (the route error page, which before this was Next's default) and `JournalPanel`'s boundary. The pure half ([src/lib/monitoring/errors.ts](src/lib/monitoring/errors.ts), tested) drops noise — extensions, the ResizeObserver loop warning, cross-origin "Script error.", plain network failures — and limits a page load to one report per fingerprint per 10 minutes and 20 in all, so a crash inside a render loop cannot flood the table. Outside production nothing is sent. `release` is the short commit SHA from `NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA`. A new error boundary should call `reportError` from `componentDidCatch`.
+
 ### Auth & cloud sync
 
 `src/proxy.ts` (Supabase SSR) gates the whole app: unauthenticated users are redirected to `/login` (except `/login` and `/auth/*`). It checks the session with **`getClaims()`**, which verifies the JWT locally, not `getUser()`, which round-trips to Supabase's auth server on *every* request — at one proxy run per request that round trip dominated the billed wall-clock of the whole app. Any error or exception is treated as unauthenticated, so a failure redirects to `/login` rather than opening the door. On sign-in, `useCloudSync` + `useDrawingsSync` load the user's chart settings, watchlist, and drawings from Supabase, then debounce-save changes back. Supabase clients: `client.ts` (browser), `server.ts` (route handlers / proxy). Schema + RLS policies in `supabase/schema.sql` and `supabase/migrations/`.

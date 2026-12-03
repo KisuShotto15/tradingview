@@ -1,5 +1,6 @@
 "use client";
 
+import { reportError } from "@/lib/monitoring/report";
 import { Component, useState, type ReactNode } from "react";
 import { Check, RefreshCw, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -35,6 +36,9 @@ class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    reportError(error, "JournalPanel");
   }
   render() {
     if (!this.state.failed) return this.props.children;

@@ -9,6 +9,7 @@ import { useTradingSync } from "@/hooks/useTradingSync";
 import { useBybitSymbols } from "@/hooks/useBybitSymbols";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AlertsToast } from "@/components/alerts/AlertsToast";
+import { ErrorMonitor } from "@/components/ErrorMonitor";
 
 function CloudSyncInner({ children }: { children: React.ReactNode }) {
   useCloudSync();
@@ -21,6 +22,7 @@ function CloudSyncInner({ children }: { children: React.ReactNode }) {
     <>
       {children}
       <AlertsToast />
+      <ErrorMonitor />
     </>
   );
 }
