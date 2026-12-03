@@ -594,6 +594,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const lastTickAtRef = useRef(0);
   const lastKlineAtRef = useRef(0);
   const lastFullFetchAtRef = useRef(0);
+  /** Price scales the user had on manual when a load began; see the load effect. */
+  const manualScalesRef = useRef(new Set<ISeriesApi<SeriesType>>());
   /** `symbol|timeframe` the load effect last ran for; see `resubscribeOnly`. */
   const loadedKeyRef = useRef<string | null>(null);
   const [dragKey, setDragKey] = useState<IndicatorKey | null>(null);
@@ -3948,10 +3950,14 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         loadedKeyRef.current = loadKey;
 
         if (!resubscribeOnly) {
-          // A new symbol or timeframe starts on auto scale, as TradingView's
-          // does. A range set by hand on BTC (60k) left HYPE (64) far below
-          // the visible prices, so the new chart drew nothing at all; and a
-          // sub-pane fixed to one symbol's MACD range is as wrong for the next.
+          // A new symbol or timeframe is fitted to the screen once, but the
+          // "A" keeps whatever the user chose. A range set by hand on BTC
+          // (60k) left HYPE (64) far below the visible prices, so the new
+          // chart drew nothing at all; turning auto scale back on for good
+          // fixed that but overrode the user's choice. So: auto scale on for
+          // the load, then off again (keeping the fitted range) for every
+          // scale that was off. `manualScalesRef` survives a load cancelled
+          // mid-flight, which would otherwise read the temporary "on".
           for (const s of [
             candleSeriesRef.current,
             rsiRef.current,
@@ -3961,9 +3967,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
             squeezeHistRef.current,
             vmcWt2Ref.current,
           ]) {
-            s?.priceScale().applyOptions({ autoScale: true });
+            if (!s) continue;
+            if (s.priceScale().options().autoScale === false) manualScalesRef.current.add(s);
+            s.priceScale().applyOptions({ autoScale: true });
           }
-          requestAnimationFrame(() => resyncAutoScaleStates());
           // Immediately wipe previous symbol's data so stale candles never linger.
           publishCandles([]);
           candleSeriesRef.current?.setData([]);
@@ -4088,6 +4095,24 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               to: lastIdx + 4,
             });
           }
+        }
+        if (!resubscribeOnly && manualScalesRef.current.size > 0) {
+          // Two frames: the fitted range is computed when the chart renders
+          // the new data and viewport.
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (cancelled) return;
+              for (const s of manualScalesRef.current) {
+                try {
+                  s.priceScale().applyOptions({ autoScale: false });
+                } catch {
+                  // series removed since
+                }
+              }
+              manualScalesRef.current.clear();
+              resyncAutoScaleStates();
+            }),
+          );
         }
         // Recompute pane offsets in multiple frames: lightweight-charts needs
         // at least two render cycles after setData() to settle pane heights.
@@ -5219,6 +5244,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     function onHoverCapture(e: MouseEvent) {
       if (!containerRef.current || !chartRef.current || !candleSeriesRef.current) return;
       if (containerRef.current.contains(e.target as Node)) return; // native path handles it
+      // The A/L scale buttons: a crosshair here put its price label over them.
+      if ((e.target as Element | null)?.closest?.("[data-no-crosshair]")) {
+        chartRef.current.clearCrosshairPosition();
+        return;
+      }
       const rect = containerRef.current.getBoundingClientRect();
       if (
         e.clientX < rect.left || e.clientX > rect.right ||
@@ -5663,7 +5693,12 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               top: p.top + p.height - 23,
               right: 4,
             }}
-            className="pointer-events-auto absolute z-10 flex items-center gap-0.5 [@media(hover:none)]:gap-1"
+            // Above BarCountdown's crosshair label (z-20), and the crosshair
+            // is cleared on entry: the price under a cursor aiming at A or L
+            // was drawn right over them.
+            className="pointer-events-auto absolute z-30 flex items-center gap-0.5 [@media(hover:none)]:gap-1"
+            data-no-crosshair=""
+            onPointerEnter={() => chartRef.current?.clearCrosshairPosition()}
             /* The cluster sits inside the element lightweight-charts was
                built on, so a tap here also reaches the chart's own handlers
                and leaves a crosshair stuck on screen — a scale button should
