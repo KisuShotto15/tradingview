@@ -145,7 +145,7 @@ function EMAForm({
               onClick={() => setLineWidth(w)}
               className={`h-6 w-6 rounded text-[10px] ${
                 lineWidth === w
-                  ? "bg-tv-blue/20 text-tv-blue"
+                  ? "bg-tv-text/15 text-tv-text"
                   : "text-tv-text-muted hover:bg-tv-panel-hover"
               }`}
             >
@@ -613,7 +613,7 @@ function AdxStyleSection() {
             key={w}
             onClick={() => onChange(w)}
             className={`h-6 w-6 rounded text-[10px] ${
-              value === w ? "bg-tv-blue/20 text-tv-blue" : "text-tv-text-muted hover:bg-tv-panel-hover"
+              value === w ? "bg-tv-text/15 text-tv-text" : "text-tv-text-muted hover:bg-tv-panel-hover"
             }`}
           >
             {w}
@@ -814,7 +814,7 @@ function VwapSettings() {
               className={cn(
                 "flex-1 rounded px-2 py-1.5 text-[11px] font-medium transition-colors",
                 st.anchor === value
-                  ? "bg-tv-blue/20 text-tv-blue"
+                  ? "bg-tv-text/15 text-tv-text"
                   : "bg-tv-bg text-tv-text-muted hover:text-tv-text",
               )}
             >
@@ -865,7 +865,7 @@ function VwapSettings() {
               className={cn(
                 "flex h-6 w-6 items-center justify-center rounded text-[10px] font-bold transition-colors",
                 st.lineWidth === w
-                  ? "bg-tv-blue/20 text-tv-blue"
+                  ? "bg-tv-text/15 text-tv-text"
                   : "text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text",
               )}
             >

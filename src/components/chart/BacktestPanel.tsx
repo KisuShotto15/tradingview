@@ -248,7 +248,7 @@ function Pills({ items, picked, onToggle }: { items: [string, string][]; picked:
           key={k} title={label} onClick={() => onToggle(k)}
           className={cn(
             "rounded border px-1.5 py-0.5 text-left text-[10px] leading-tight",
-            picked.includes(k) ? "border-tv-blue bg-tv-blue/20 text-tv-blue" : "border-tv-border text-tv-text-dim hover:text-tv-text",
+            picked.includes(k) ? "border-tv-text/60 bg-tv-text/15 text-tv-text" : "border-tv-border text-tv-text-dim hover:text-tv-text",
           )}
         >
           {label}

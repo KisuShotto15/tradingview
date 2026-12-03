@@ -139,6 +139,20 @@ export function CreateAlertDialog() {
       message: message || autoMsg(symbol, source, condition, numVal || 0),
       sound,
       toast,
+      ...(source !== "price"
+        ? (() => {
+            const st = useChartStore.getState();
+            return {
+              timeframe: st.timeframe,
+              params: {
+                rsi: st.config.rsi,
+                macdFast: st.config.macdFast,
+                macdSlow: st.config.macdSlow,
+                macdSignal: st.config.macdSignal,
+              },
+            };
+          })()
+        : {}),
     };
     if (editingAlert) {
       updateAlert(editingAlert.id, payload);

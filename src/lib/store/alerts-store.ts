@@ -24,10 +24,26 @@ export interface PriceAlert {
   enabled: boolean;
   createdAt: number;
   lastTriggeredAt?: number;
+  /** Last local or remote change; the newer copy wins when devices merge. */
+  updatedAt?: number;
+  /**
+   * RSI / MACD alerts: the timeframe and periods the chart had when the alert
+   * was made. The in-app monitor reads whatever chart is open; the server
+   * watcher has no chart, so it needs these to compute the same study.
+   */
+  timeframe?: string;
+  params?: { rsi?: number; macdFast?: number; macdSlow?: number; macdSignal?: number };
 }
 
 interface AlertsState {
   alerts: PriceAlert[];
+  /**
+   * id → deletion time. Kept so a delete reaches the cloud and other devices
+   * instead of being brought back by a copy that still has the alert.
+   */
+  deletedAlertIds: Record<string, number>;
+  /** Replace the whole set (cloud merge). Not a user edit: no timestamps. */
+  replaceAlerts: (alerts: PriceAlert[], deleted: Record<string, number>) => void;
   addAlert: (alert: Omit<PriceAlert, "id" | "createdAt" | "enabled">) => string;
   removeAlert: (id: string) => void;
   updateAlert: (id: string, patch: Partial<PriceAlert>) => void;
@@ -44,25 +60,46 @@ export const useAlertsStore = create<AlertsState>()(
   persist(
     (set) => ({
       alerts: [],
+      deletedAlertIds: {},
+      replaceAlerts: (alerts, deleted) => set({ alerts, deletedAlertIds: deleted }),
       addAlert: (alert) => {
         const id = genId();
+        const now = Date.now();
         set((s) => ({
-          alerts: [...s.alerts, { ...alert, id, createdAt: Date.now(), enabled: true }],
+          alerts: [...s.alerts, { ...alert, id, createdAt: now, updatedAt: now, enabled: true }],
         }));
         return id;
       },
-      removeAlert: (id) => set((s) => ({ alerts: s.alerts.filter((a) => a.id !== id) })),
+      removeAlert: (id) =>
+        set((s) => ({
+          alerts: s.alerts.filter((a) => a.id !== id),
+          deletedAlertIds: { ...s.deletedAlertIds, [id]: Date.now() },
+        })),
       updateAlert: (id, patch) =>
-        set((s) => ({ alerts: s.alerts.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+        set((s) => ({
+          alerts: s.alerts.map((a) => (a.id === id ? { ...a, ...patch, updatedAt: Date.now() } : a)),
+        })),
       toggleAlert: (id) =>
         set((s) => ({
-          alerts: s.alerts.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
+          alerts: s.alerts.map((a) =>
+            a.id === id ? { ...a, enabled: !a.enabled, updatedAt: Date.now() } : a,
+          ),
         })),
       disableAlert: (id) =>
         set((s) => ({
-          alerts: s.alerts.map((a) => (a.id === id ? { ...a, enabled: false } : a)),
+          alerts: s.alerts.map((a) =>
+            a.id === id ? { ...a, enabled: false, updatedAt: Date.now() } : a,
+          ),
         })),
     }),
-    { name: "tv-gratis-alerts", version: 1 }
+    {
+      name: "tv-gratis-alerts",
+      version: 2,
+      // v2 adds tombstones; v1 had none.
+      migrate: (persisted) => {
+        const p = (persisted ?? {}) as Partial<AlertsState>;
+        return { ...p, alerts: p.alerts ?? [], deletedAlertIds: p.deletedAlertIds ?? {} } as AlertsState;
+      },
+    }
   )
 );

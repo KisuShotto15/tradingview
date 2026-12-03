@@ -181,7 +181,7 @@ export function ReplayToolbar({ strip = false }: { strip?: boolean }) {
                 className={cn(
                   "rounded px-1 text-[10px] font-semibold tabular-nums transition-colors",
                   speed === s
-                    ? "bg-tv-blue/20 text-tv-blue"
+                    ? "bg-tv-text/15 text-tv-text"
                     : "text-tv-text-dim hover:text-tv-text",
                 )}
               >
