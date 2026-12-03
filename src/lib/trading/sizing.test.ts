@@ -33,6 +33,12 @@ describe("roundToStep", () => {
   it("floors to the step size", () => {
     expect(roundToStep(1.23456, 0.001)).toBeCloseTo(1.234, 6);
   });
+  it("does not lose a step to floating-point noise", () => {
+    expect(roundToStep(0.3, 0.1)).toBe(0.3);
+    expect(roundToStep(0.7, 0.1)).toBe(0.7);
+    expect(roundToStep(0.009, 0.001)).toBe(0.009);
+    expect(roundToStep(15, 1)).toBe(15);
+  });
   it("guards invalid input", () => {
     expect(roundToStep(-1, 0.001)).toBe(0);
     expect(roundToStep(1, 0)).toBe(0);

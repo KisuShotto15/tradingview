@@ -26,8 +26,17 @@ export function useAlertMonitor(symbol: string, price: number | null) {
   // Previous indicator reading per alert id, for tick-to-tick crossing detection.
   const prevIndicatorRef = useRef<Record<string, number>>({});
 
+  // The previous price belongs to one symbol. A symbol switch (or focusing
+  // another pane) clears the price, and the first tick after it used to be
+  // compared with the old symbol's last price: BTC at 60k then HYPE at 30
+  // "crossed down" through every HYPE alert in between.
+  const prevSymbolRef = useRef(symbol);
   useEffect(() => {
-    if (price === null) return;
+    if (price === null || prevSymbolRef.current !== symbol) {
+      prevSymbolRef.current = symbol;
+      prevPriceRef.current = null;
+      if (price === null) return;
+    }
     const prev = prevPriceRef.current;
     prevPriceRef.current = price;
     if (prev === null) return;

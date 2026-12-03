@@ -22,7 +22,12 @@ export interface SizingCtx {
 /** Round `qty` down to the nearest exchange step size. */
 export function roundToStep(qty: number, stepSize: number): number {
   if (!isFinite(qty) || qty <= 0 || stepSize <= 0) return 0;
-  return Math.floor(qty / stepSize) * stepSize;
+  // The epsilon absorbs binary noise: 0.3 / 0.1 is 2.9999999999999996, and a
+  // bare floor turned a 0.3 order into 0.2. Rounding the product to the
+  // step's own decimals drops the 0.6000000000000001 tail too.
+  const steps = Math.floor(qty / stepSize + 1e-9);
+  const decimals = Math.max(0, Math.ceil(-Math.log10(stepSize) - 1e-9));
+  return Number((steps * stepSize).toFixed(decimals));
 }
 
 /** Round `price` to the nearest tick (banker's rounding). */

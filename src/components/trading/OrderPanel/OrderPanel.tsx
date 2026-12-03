@@ -246,6 +246,7 @@ export function OrderPanel() {
       <BidAskBar
         bid={bid}
         ask={ask}
+        precision={symInfo.pricePrecision}
         side={form.side}
         onPickSide={(side) => updateForm({ side })}
       />
@@ -548,8 +549,8 @@ function PanelHeader({
 }
 
 function BidAskBar({
-  bid, ask, side, onPickSide,
-}: { bid: number | null; ask: number | null; side: "BUY" | "SELL"; onPickSide: (s: "BUY" | "SELL") => void }) {
+  bid, ask, precision, side, onPickSide,
+}: { bid: number | null; ask: number | null; precision: number; side: "BUY" | "SELL"; onPickSide: (s: "BUY" | "SELL") => void }) {
   return (
     <div className="grid grid-cols-2 gap-px border-b border-tv-border bg-tv-border">
       <button
@@ -561,7 +562,7 @@ function BidAskBar({
       >
         <span className="text-[9px] uppercase tracking-wider text-tv-red">Sell</span>
         <span className="font-mono text-sm font-semibold text-tv-red tabular-nums">
-          {bid ? bid.toFixed(2) : "—"}
+          {bid ? bid.toFixed(precision) : "—"}
         </span>
       </button>
       <button
@@ -573,7 +574,7 @@ function BidAskBar({
       >
         <span className="text-[9px] uppercase tracking-wider text-tv-blue">Buy</span>
         <span className="font-mono text-sm font-semibold text-tv-blue tabular-nums">
-          {ask ? ask.toFixed(2) : "—"}
+          {ask ? ask.toFixed(precision) : "—"}
         </span>
       </button>
     </div>
