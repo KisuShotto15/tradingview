@@ -6,29 +6,46 @@
 
 import type { Candle } from "@/lib/binance/types";
 
-/** Simple moving average. Returns NaN until enough data. */
+/**
+ * Simple moving average. Returns NaN until enough data.
+ *
+ * Leading NaNs (another series' warm-up) are skipped like Pine's `sma()`:
+ * a running sum that took one in stayed NaN for the rest of the series.
+ */
 export function smaSeries(values: number[], period: number): number[] {
   const out = new Array<number>(values.length).fill(NaN);
   if (period <= 0) return out;
+  let start = 0;
+  while (start < values.length && Number.isNaN(values[start])) start++;
   let sum = 0;
-  for (let i = 0; i < values.length; i++) {
+  for (let i = start; i < values.length; i++) {
     sum += values[i];
-    if (i >= period) sum -= values[i - period];
-    if (i >= period - 1) out[i] = sum / period;
+    if (i - start >= period) sum -= values[i - period];
+    if (i - start >= period - 1) out[i] = sum / period;
   }
   return out;
 }
 
-/** EMA seeded with SMA of first `period` values. */
+/**
+ * EMA seeded with the SMA of the first `period` *defined* values.
+ *
+ * Leading NaNs (another series' warm-up) are skipped, as Pine's `ema()` does.
+ * Seeding from index 0 instead averaged those NaNs into the seed, which made
+ * every later value NaN: VuManChu's WaveTrend takes an EMA of a series that
+ * itself starts with an EMA's warm-up, and its pane came out empty.
+ */
 export function emaSeries(values: number[], period: number): number[] {
   const out = new Array<number>(values.length).fill(NaN);
-  if (period <= 0 || values.length < period) return out;
+  if (period <= 0) return out;
+  let start = 0;
+  while (start < values.length && Number.isNaN(values[start])) start++;
+  if (values.length - start < period) return out;
   const k = 2 / (period + 1);
   let prev = 0;
-  for (let i = 0; i < period; i++) prev += values[i];
+  for (let i = start; i < start + period; i++) prev += values[i];
   prev /= period;
-  out[period - 1] = prev;
-  for (let i = period; i < values.length; i++) {
+  out[start + period - 1] = prev;
+  for (let i = start + period; i < values.length; i++) {
     prev = values[i] * k + prev * (1 - k);
     out[i] = prev;
   }

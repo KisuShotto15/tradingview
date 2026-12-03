@@ -1512,7 +1512,28 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
      * Panning and zooming are switched off for the duration, or the chart
      * would slide out from under the point being placed.
      */
-    const placing = { active: false, x: 0, y: 0 };
+    const placing = { active: false, x: 0, y: 0, fx: 0, fy: 0, ax: 0, ay: 0 };
+
+    /*
+     * The armed cursor moves by the finger's travel, not to the finger.
+     *
+     * Pressing used to throw the aim to wherever the finger landed, so the
+     * cursor could not be nudged: every touch restarted it under a fingertip
+     * that hides it. TradingView's mobile cursor is a trackpad — a finger
+     * anywhere on the plot drags the cursor by its own displacement, and a tap
+     * places the point where the cursor is. `fx/fy` is where the finger came
+     * down and `ax/ay` where the aim was at that moment (both viewport px).
+     */
+    const relativeAim = (clientX: number, clientY: number) => {
+      const el = containerRef.current;
+      if (!el) return { x: clientX, y: clientY };
+      const rect = el.getBoundingClientRect();
+      const plotW = Math.min(rect.width, chart.timeScale().width());
+      const paneH = paneOffsetsRef.current[0]?.height ?? rect.height;
+      const x = Math.min(Math.max(placing.ax + (clientX - placing.fx), rect.left + 1), rect.left + plotW - 1);
+      const y = Math.min(Math.max(placing.ay + (clientY - placing.fy), rect.top + 1), rect.top + paneH - 1);
+      return { x, y };
+    };
 
     /**
      * Put the crosshair under a viewport position. Shared by touch placement
@@ -1642,7 +1663,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     const onPlaceMove = (e: PointerEvent) => {
       if (!placing.active || e.pointerId !== clickTrack.id) return;
       e.preventDefault();
-      aimCrosshair(e.clientX, e.clientY);
+      const aim = relativeAim(e.clientX, e.clientY);
+      aimCrosshair(aim.x, aim.y);
     };
 
     const onClickDown = (e: PointerEvent) => {
@@ -1684,13 +1706,27 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         toolRef.current !== "highlighter";
       if (armed && e.pointerType !== "mouse" && !useReplayStore.getState().picking) {
         placing.active = true;
-        // Seeded here, not only in `aimCrosshair`: that bails out over the
-        // price scale, and a stale position would drop the point at the
-        // container's origin.
-        placing.x = e.clientX;
-        placing.y = e.clientY;
+        placing.fx = e.clientX;
+        placing.fy = e.clientY;
+        const el = containerRef.current;
+        const aim = touchAimRef.current;
+        if (aim && el) {
+          // An aim is already on the chart: the finger drags it from there.
+          const rect = el.getBoundingClientRect();
+          placing.ax = rect.left + aim.x;
+          placing.ay = rect.top + aim.y;
+          placing.x = placing.ax;
+          placing.y = placing.ay;
+          movePuck(placing.ax, placing.ay);
+        } else {
+          // No aim yet (the seed failed): start it under the finger.
+          placing.ax = e.clientX;
+          placing.ay = e.clientY;
+          placing.x = e.clientX;
+          placing.y = e.clientY;
+          aimCrosshair(e.clientX, e.clientY);
+        }
         chart.applyOptions({ handleScroll: false, handleScale: false });
-        aimCrosshair(e.clientX, e.clientY);
       }
     };
 
@@ -1760,6 +1796,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       hidePuckRef.current?.();
       if (!clickTrack.ok || e.pointerId !== clickTrack.id) return;
       clickTrack.ok = false;
+      const wasPlacing = placing.active;
       if (placing.active) {
         /*
          * Placing is over; give panning and zooming back. Whether this also
@@ -1779,7 +1816,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       if (Math.abs(e.clientX - clickTrack.x) > slop) return;
       if (Math.abs(e.clientY - clickTrack.y) > slop) return;
       if (Date.now() - clickTrack.t > LONG_PRESS_MS) return;
-      commitAt(e.clientX, e.clientY, {
+      // A tap with a tool armed places the point at the cursor, which the
+      // finger only steers — not under the finger itself.
+      const at = wasPlacing ? { x: placing.x, y: placing.y } : { x: e.clientX, y: e.clientY };
+      commitAt(at.x, at.y, {
         ctrlKey: e.ctrlKey,
         altKey: e.altKey,
         shiftKey: e.shiftKey,
