@@ -11,6 +11,13 @@ import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { cn } from "@/lib/utils";
+import { X } from "lucide-react";
+import {
+  hasPresets,
+  pickPreset,
+  presetSummary,
+  samePreset,
+} from "@/lib/indicators/presets";
 import {
   useChartStore,
   DEFAULT_CONFIG,
@@ -90,7 +97,9 @@ export function IndicatorSettingsDialog() {
               setTarget(null);
             }}
             onReset={() => {
-              setConfig(DEFAULT_CONFIG);
+              // Only this study's inputs: resetting the RSI used to put the
+              // MACD, ADX and every other study back to defaults too.
+              setConfig(pickPreset(indicatorKey, DEFAULT_CONFIG));
               setTarget(null);
             }}
           />
@@ -190,48 +199,10 @@ interface FormProps {
 }
 
 function SettingsForm({ target, config, onSave, onReset }: FormProps) {
-  const [draft, setDraft] = useState({
-    rsi: config.rsi,
-    rsiMaLength: config.rsiMaLength,
-    rsiUpperZone: config.rsiUpperZone,
-    rsiLowerZone: config.rsiLowerZone,
-    stochRsiLength: config.stochRsiLength,
-    stochRsiStochLength: config.stochRsiStochLength,
-    stochRsiK: config.stochRsiK,
-    stochRsiD: config.stochRsiD,
-    macdFast: config.macdFast,
-    macdSlow: config.macdSlow,
-    macdSignal: config.macdSignal,
-    adx: config.adx,
-    adxDiLen: config.adxDiLen,
-    adxKeyLevel: config.adxKeyLevel,
-    squeezeBB: config.squeezeBB,
-    squeezeBBMult: config.squeezeBBMult,
-    squeezeKC: config.squeezeKC,
-    squeezeKCMult: config.squeezeKCMult,
-  });
+  const [draft, setDraft] = useState<IndicatorConfig>({ ...config });
 
   useEffect(() => {
-    setDraft({
-      rsi: config.rsi,
-      rsiMaLength: config.rsiMaLength,
-      rsiUpperZone: config.rsiUpperZone,
-      rsiLowerZone: config.rsiLowerZone,
-      stochRsiLength: config.stochRsiLength,
-      stochRsiStochLength: config.stochRsiStochLength,
-      stochRsiK: config.stochRsiK,
-      stochRsiD: config.stochRsiD,
-      macdFast: config.macdFast,
-      macdSlow: config.macdSlow,
-      macdSignal: config.macdSignal,
-      adx: config.adx,
-      adxDiLen: config.adxDiLen,
-      adxKeyLevel: config.adxKeyLevel,
-      squeezeBB: config.squeezeBB,
-      squeezeBBMult: config.squeezeBBMult,
-      squeezeKC: config.squeezeKC,
-      squeezeKCMult: config.squeezeKCMult,
-    });
+    setDraft({ ...config });
   }, [config, target]);
 
   function save() {
@@ -268,11 +239,49 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         squeezeKC: clamp(draft.squeezeKC, 2, 200),
         squeezeKCMult: clamp(draft.squeezeKCMult, 0.1, 10),
       });
+    else if (target === "vumanchu")
+      onSave({
+        vumanchuChannelLen: clamp(draft.vumanchuChannelLen, 2, 100),
+        vumanchuAvgLen: clamp(draft.vumanchuAvgLen, 2, 100),
+        vumanchuMaLen: clamp(draft.vumanchuMaLen, 1, 50),
+        vumanchuMfiPeriod: clamp(draft.vumanchuMfiPeriod, 2, 300),
+      });
     else if (target === "volume") onSave({});
   }
 
   return (
     <div className="flex flex-col gap-3">
+      {hasPresets(target) && (
+        <PresetSection target={target} draft={draft} onPick={(values) => setDraft((d) => ({ ...d, ...values }))} />
+      )}
+      {target === "vumanchu" && (
+        <>
+          <SectionLabel>Inputs</SectionLabel>
+          <div className="grid grid-cols-2 gap-2">
+            <Field
+              label="Channel length"
+              value={draft.vumanchuChannelLen}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuChannelLen: n }))}
+            />
+            <Field
+              label="Average length"
+              value={draft.vumanchuAvgLen}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuAvgLen: n }))}
+            />
+            <Field
+              label="MA length"
+              value={draft.vumanchuMaLen}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuMaLen: n }))}
+            />
+            <Field
+              label="MFI period"
+              value={draft.vumanchuMfiPeriod}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuMfiPeriod: n }))}
+            />
+          </div>
+          <OverlaySection target="vumanchu" />
+        </>
+      )}
       {target === "rsi" && (
         <>
           <div className="grid grid-cols-2 gap-2">
@@ -1002,6 +1011,117 @@ function KeyLevelsSettings() {
       >
         Reset to defaults
       </button>
+    </div>
+  );
+}
+
+/**
+ * Saved profiles for one study: "Default" plus whatever the user named.
+ *
+ * A study has one set of inputs, so this is how an RSI 6 and the stock RSI 14
+ * live side by side — pick one and it applies at once; "Save as" stores the
+ * inputs in the form under a name (the same name overwrites).
+ */
+function PresetSection({
+  target,
+  draft,
+  onPick,
+}: {
+  target: IndicatorKey;
+  draft: IndicatorConfig;
+  onPick: (values: Partial<IndicatorConfig>) => void;
+}) {
+  const presets = useChartStore((s) => s.indicatorPresets[target]) ?? [];
+  const save = useChartStore((s) => s.saveIndicatorPreset);
+  const remove = useChartStore((s) => s.deleteIndicatorPreset);
+  const setConfig = useChartStore((s) => s.setConfig);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const defaults = pickPreset(target, DEFAULT_CONFIG);
+
+  const pick = (values: Partial<IndicatorConfig>) => {
+    const v = { ...defaults, ...pickPreset(target, values) };
+    onPick(v);
+    setConfig(v);
+  };
+  const commitName = () => {
+    const n = name.trim();
+    if (!n) return;
+    save(target, n, pickPreset(target, draft));
+    setNaming(false);
+    setName("");
+  };
+
+  const row = (key: string, label: string, values: Partial<IndicatorConfig>, onDelete?: () => void) => {
+    const active = samePreset(target, { ...defaults, ...values }, draft);
+    return (
+      <div
+        key={key}
+        className={cn(
+          "group flex items-center gap-2 rounded-md px-2 py-1.5",
+          active ? "bg-tv-text/15 text-tv-text" : "text-tv-text-muted hover:bg-tv-panel-hover",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => pick(values)}
+          className="flex min-w-0 flex-1 items-baseline gap-2 text-left"
+          aria-pressed={active}
+        >
+          <span className="truncate text-xs font-medium">{label}</span>
+          <span className="truncate font-mono text-[11px] opacity-70">
+            {presetSummary(target, { ...defaults, ...values })}
+          </span>
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`Delete profile ${label}`}
+            className="shrink-0 rounded p-0.5 opacity-60 hover:bg-tv-panel-hover hover:opacity-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between">
+        <SectionLabel>Profiles</SectionLabel>
+        {!naming && (
+          <button
+            type="button"
+            onClick={() => setNaming(true)}
+            className="text-[11px] font-medium text-tv-text-muted hover:text-tv-text"
+          >
+            Save current as…
+          </button>
+        )}
+      </div>
+      {row("default", "Default", defaults)}
+      {presets.map((p) => row(p.id, p.name, p.values, () => remove(target, p.id)))}
+      {naming && (
+        <div className="flex items-center gap-2 pt-1">
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitName();
+              if (e.key === "Escape") setNaming(false);
+            }}
+            placeholder={`e.g. ${TITLES[target]} fast`}
+            aria-label="Profile name"
+            className="h-7 min-w-0 flex-1 rounded-md border border-tv-border bg-tv-bg px-2 text-xs text-tv-text outline-none focus:border-tv-text-dim"
+          />
+          <Button size="sm" onClick={commitName} disabled={!name.trim()}>
+            Save
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

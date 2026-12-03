@@ -14,6 +14,7 @@ import {
 } from "./user-data";
 import { useAuth } from "./auth-context";
 import { mergeWatchlists } from "@/lib/watchlist/sync";
+import { mergePresets } from "@/lib/indicators/presets";
 import {
   applyCandlePalette,
   CANDLE_PALETTE_VERSION,
@@ -43,6 +44,7 @@ export function useCloudSync() {
   const chartType = useChartStore((s) => s.chartType);
   const toolDefaults = useChartStore((s) => s.toolDefaults);
   const drawingTemplates = useChartStore((s) => s.drawingTemplates);
+  const indicatorPresets = useChartStore((s) => s.indicatorPresets);
   const watchlists = useChartStore((s) => s.watchlists);
   const activeWatchlistId = useChartStore((s) => s.activeWatchlistId);
   const deletedWatchlistIds = useChartStore((s) => s.deletedWatchlistIds);
@@ -105,6 +107,9 @@ export function useCloudSync() {
             }),
             ...(vs.drawingTemplates && {
               drawingTemplates: { ...useChartStore.getState().drawingTemplates, ...vs.drawingTemplates },
+            }),
+            ...(vs.indicatorPresets && {
+              indicatorPresets: mergePresets(useChartStore.getState().indicatorPresets, vs.indicatorPresets),
             }),
           });
         }
@@ -191,6 +196,7 @@ export function useCloudSync() {
           chartType,
           toolDefaults,
           drawingTemplates,
+          indicatorPresets,
           watchlists: {
             lists: watchlists,
             activeId: activeWatchlistId,
@@ -206,7 +212,7 @@ export function useCloudSync() {
     user,
     symbol, timeframe, indicators, hidden, config,
     chartColors, adxStyle, squeezeStyle, keyLevels, userEMAs, chartType,
-    toolDefaults, drawingTemplates,
+    toolDefaults, drawingTemplates, indicatorPresets,
     watchlists, activeWatchlistId, deletedWatchlistIds,
   ]);
 

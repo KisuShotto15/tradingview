@@ -19,6 +19,7 @@ import {
 import { unifiedHistory, isApplyingHistory, withoutHistory } from "@/lib/history";
 import type { ChartStateSnapshot } from "@/lib/history";
 import type { WatchSort } from "@/lib/watchlist/sort";
+import type { IndicatorPreset } from "@/lib/indicators/presets";
 
 export type IndicatorKey =
   | "rsi"
@@ -479,6 +480,11 @@ export interface ChartState {
    * selected drawing from the floating toolbar.
    */
   drawingTemplates: Partial<Record<string, DrawingTemplate[]>>;
+  /**
+   * Named parameter profiles per indicator ("RSI 6"), picked from the study's
+   * settings dialog. See `src/lib/indicators/presets.ts`.
+   */
+  indicatorPresets: Partial<Record<IndicatorKey, IndicatorPreset[]>>;
   /** User watchlists with sections/labels */
   watchlists: Watchlist[];
   activeWatchlistId: string;
@@ -568,6 +574,8 @@ export interface ChartState {
   clearToolDefault: (kind: string) => void;
   saveDrawingTemplate: (kind: string, name: string, style: DrawingTemplate["style"]) => void;
   deleteDrawingTemplate: (kind: string, templateId: string) => void;
+  saveIndicatorPreset: (key: IndicatorKey, name: string, values: Partial<IndicatorConfig>) => void;
+  deleteIndicatorPreset: (key: IndicatorKey, presetId: string) => void;
   createWatchlist: (name: string) => string;
   renameWatchlist: (id: string, name: string) => void;
   /** Set (or clear, with undefined) the list's quick-switch emoji. */
@@ -691,6 +699,7 @@ export const useChartStore = create<ChartState>()(
       rightSidebarTab: "watchlist",
       toolDefaults: {},
       drawingTemplates: {},
+      indicatorPresets: {},
       ...initialWatchlists(),
       deletedWatchlistIds: [],
       watchlistSort: { key: "manual", dir: "desc" },
@@ -1080,6 +1089,23 @@ export const useChartStore = create<ChartState>()(
             [kind]: [...(s.drawingTemplates[kind] ?? []), { id: randomId(), name, style }],
           },
         })),
+      saveIndicatorPreset: (key, name, values) =>
+        set((s) => {
+          const list = s.indicatorPresets[key] ?? [];
+          // Saving under an existing name overwrites it rather than adding a twin.
+          const clash = list.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+          const next = clash
+            ? list.map((p) => (p === clash ? { ...p, name, values } : p))
+            : [...list, { id: randomId(), name, values }];
+          return { indicatorPresets: { ...s.indicatorPresets, [key]: next } };
+        }),
+      deleteIndicatorPreset: (key, presetId) =>
+        set((s) => ({
+          indicatorPresets: {
+            ...s.indicatorPresets,
+            [key]: (s.indicatorPresets[key] ?? []).filter((p) => p.id !== presetId),
+          },
+        })),
       deleteDrawingTemplate: (kind, templateId) =>
         set((s) => ({
           drawingTemplates: {
@@ -1466,6 +1492,7 @@ export const useChartStore = create<ChartState>()(
         rightSidebarTab: s.rightSidebarTab,
         toolDefaults: s.toolDefaults,
         drawingTemplates: s.drawingTemplates,
+        indicatorPresets: s.indicatorPresets,
         watchlists: s.watchlists,
         activeWatchlistId: s.activeWatchlistId,
         deletedWatchlistIds: s.deletedWatchlistIds,

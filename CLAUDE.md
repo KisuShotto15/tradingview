@@ -139,6 +139,8 @@ Two rules learned the hard way there. **The gradient fills do not use `relativeG
 
 **`emaSeries` and `smaSeries` skip leading NaNs**, as Pine's `ema()`/`sma()` do ([src/lib/indicators/helpers.ts](src/lib/indicators/helpers.ts)). They used to seed from index 0, so a series fed another study's warm-up came out NaN from end to end — which is how the VuManChu pane rendered empty (WaveTrend is an EMA of an EMA's deviation, then an SMA of that). `vumanchu.test.ts` pins it.
 
+**A study has one set of inputs, and saved profiles are how it has several.** `indicatorPresets` on `chart-store` holds named copies of one study's inputs (`IndicatorPreset`, [src/lib/indicators/presets.ts](src/lib/indicators/presets.ts), tested), listed under "Profiles" at the top of the study's settings dialog beside a "Default" row; picking one applies it at once, "Save current as…" stores the form's inputs (the same name overwrites). `PRESET_FIELDS` says which `IndicatorConfig` fields belong to which study, so applying an RSI profile never touches the MACD — and "Reset defaults" uses the same list, where it used to put every study back to defaults. Profiles sync inside `visual_settings`, merged by id and by name (`mergePresets`). `e2e/indicator-presets.e2e.cjs` covers it.
+
 **Volume bars take the candle palette's border colours** at `VOLUME_ALPHA` ([src/lib/chart/volume-color.ts](src/lib/chart/volume-color.ts), tested), not fixed greens and reds, and the colour effect re-sets them on a palette change.
 
 

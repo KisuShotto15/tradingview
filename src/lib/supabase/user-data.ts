@@ -31,6 +31,7 @@ export interface VisualSettings {
   toolDefaults?: ChartState["toolDefaults"];
   /** Named drawing style presets, per kind. */
   drawingTemplates?: ChartState["drawingTemplates"];
+  indicatorPresets?: ChartState["indicatorPresets"];
   /** Every watchlist, not only the active one (see `lib/watchlist/sync.ts`). */
   watchlists?: WatchlistSyncState;
 }
