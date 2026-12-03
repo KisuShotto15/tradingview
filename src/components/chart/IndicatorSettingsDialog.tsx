@@ -7,7 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { cn } from "@/lib/utils";
@@ -456,15 +456,12 @@ function Field({
       <span className="text-[10px] font-semibold uppercase tracking-wider text-tv-text-muted">
         {label}
       </span>
-      <Input
-        type="number"
+      <NumberInput
+        integer
         min={min}
         max={max}
         value={value}
-        onChange={(e) => {
-          const n = parseInt(e.target.value, 10);
-          if (!isNaN(n)) onChange(n);
-        }}
+        onValueChange={onChange}
         className="bg-tv-bg tabular-nums"
       />
     </label>
@@ -485,16 +482,12 @@ function FloatField({
       <span className="text-[10px] font-semibold uppercase tracking-wider text-tv-text-muted">
         {label}
       </span>
-      <Input
-        type="number"
+      <NumberInput
         step="0.1"
         min={0.1}
         max={10}
         value={value}
-        onChange={(e) => {
-          const n = parseFloat(e.target.value);
-          if (!isNaN(n)) onChange(n);
-        }}
+        onValueChange={onChange}
         className="bg-tv-bg tabular-nums"
       />
     </label>
@@ -911,15 +904,12 @@ function KeyLevelsSettings() {
           <span className="text-[10px] font-semibold uppercase tracking-wider text-tv-text-muted">
             Distance
           </span>
-          <Input
-            type="number"
+          <NumberInput
+            integer
             min={1}
             max={200}
             value={kl.distance}
-            onChange={(e) => {
-              const n = parseInt(e.target.value, 10);
-              if (!isNaN(n)) setKL({ distance: n });
-            }}
+            onValueChange={(n) => setKL({ distance: n })}
             className="bg-tv-bg tabular-nums"
           />
         </label>

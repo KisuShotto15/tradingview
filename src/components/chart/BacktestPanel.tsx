@@ -7,6 +7,7 @@ import { openR } from "@/lib/backtest/engine";
 import { BT_CONFLUENCES, BT_ERRORS, toJournalTrade } from "@/lib/backtest/journal-payload";
 import { JournalError, journalPost, journalToken } from "@/lib/journal/client";
 import { cn } from "@/lib/utils";
+import { NumberInput } from "@/components/ui/number-input";
 
 const fmt = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const sg = (n: number, d = 2) => (n >= 0 ? "+" : "−") + fmt(Math.abs(n), d);
@@ -215,9 +216,9 @@ function Settings({ s }: { s: BacktestSettings }) {
   const num = (k: keyof BacktestSettings, label: string) => (
     <label className="flex items-center justify-between gap-1">
       <span className="text-tv-text-dim">{label}</span>
-      <input
-        type="number" step="any" min="0" value={s[k]}
-        onChange={(e) => set({ [k]: Math.max(0, parseFloat(e.target.value) || 0) })}
+      <NumberInput
+        bare step="any" min={0} value={s[k]}
+        onValueChange={(n) => set({ [k]: Math.max(0, n) })}
         className="w-16 rounded border border-tv-border bg-transparent px-1 py-0.5 text-right tabular-nums outline-none focus:border-tv-blue"
       />
     </label>
