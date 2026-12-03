@@ -138,3 +138,12 @@ export const RSI_SPIKE_UP_STRONG = "rgba(229, 72, 77, 0.95)";
 export const RSI_SPIKE_UP_FADE = "rgba(229, 72, 77, 0.00)";
 export const RSI_SPIKE_DOWN_STRONG = "rgba(47, 168, 79, 0.95)";
 export const RSI_SPIKE_DOWN_FADE = "rgba(47, 168, 79, 0.00)";
+
+/**
+ * Bars of future time the replay's time axis carries past the playhead —
+ * enough to fill a wide screen zoomed out, cheap to set (whitespace only).
+ */
+export const FUTURE_AXIS_BARS = 500;
+
+/** Height of the desktop replay toolbar's strip under the chart. */
+export const REPLAY_STRIP_PX = 44;

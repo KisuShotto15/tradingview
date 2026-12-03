@@ -129,6 +129,8 @@ import {
   STOCH_RSI_D_COLOR,
   STOCH_RSI_OVERSOLD,
   STOCH_RSI_OVERBOUGHT,
+  FUTURE_AXIS_BARS,
+  REPLAY_STRIP_PX,
   type PaneOffset,
   RSI_LINE_COLOR,
   RSI_MA_COLOR,
@@ -200,6 +202,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const lineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const areaSeriesRef = useRef<ISeriesApi<"Area"> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  /** Whitespace only: carries future times so the time axis labels them in replay. */
+  const futureAxisRef = useRef<ISeriesApi<"Line"> | null>(null);
   /** Per-user EMA instance: id → series */
   const emaSeriesMapRef = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
   /**
@@ -406,6 +410,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   setToolRef.current = setTool;
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
+  const timeframeRef = useRef(timeframe);
+  timeframeRef.current = timeframe;
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -713,6 +719,20 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (initChartType !== "candles") {
       candleSeriesRef.current.applyOptions({ visible: false });
     }
+    // The time axis only labels times some series has a point at, so in bar
+    // replay — where the data stops at the playhead — it went blank to the
+    // right of the current bar. This series holds whitespace (time, no value)
+    // for the bars still to come: nothing is drawn and nothing is scaled, but
+    // the axis keeps reading the hours ahead, as TradingView's does.
+    futureAxisRef.current = chart.addSeries(LineSeries, {
+      color: "rgba(0,0,0,0)",
+      lineVisible: false,
+      pointMarkersVisible: false,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      autoscaleInfoProvider: () => null,
+    });
 
     chartRef.current = chart;
 
@@ -1848,6 +1868,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       lineSeriesRef.current = null;
       areaSeriesRef.current = null;
       volumeSeriesRef.current = null;
+      futureAxisRef.current = null;
       emaSeriesMapRef.current.clear();
       // The chart owns these series; dropping the handles keeps a remount from
       // reusing ones that belong to a chart that no longer exists.
@@ -4282,6 +4303,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     updateSqueeze();
     updateVumanchu();
     updateOBV();
+    setFutureAxis(useReplayStore.getState().active ? arr : []);
     if (arr.length) {
       const last = arr[arr.length - 1];
       const prev = arr[arr.length - 2] ?? last;
@@ -4289,6 +4311,26 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       setCurrentLivePrice(last.close);
     }
   }
+
+  /** Whitespace for `FUTURE_AXIS_BARS` bars after the last of `arr` (none when empty). */
+  function setFutureAxis(arr: Candle[]) {
+    const s = futureAxisRef.current;
+    if (!s) return;
+    if (!arr.length) {
+      s.setData([]);
+      return;
+    }
+    const step = timeframeToSeconds(timeframeRef.current);
+    const last = arr[arr.length - 1].time;
+    const pts = [];
+    for (let i = 1; i <= FUTURE_AXIS_BARS; i++) pts.push({ time: (last + i * step) as UTCTimestamp });
+    s.setData(pts);
+  }
+
+  // Leaving replay drops the future whitespace, whichever path refetches.
+  useEffect(() => {
+    if (!replayActive) futureAxisRef.current?.setData([]);
+  }, [replayActive]);
 
   // The last-price block replaces lightweight-charts' own last-value label.
   //
@@ -5099,7 +5141,13 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
   return (
     <div ref={outerRef} className="relative h-full w-full">
-      <div ref={containerRef} className="h-full w-full" />
+      {/* In desktop replay the toolbar gets a strip of its own under the
+          chart: floating over the chart it covered the time axis. */}
+      <div
+        ref={containerRef}
+        className="w-full"
+        style={{ height: replayActive && !isMobile ? `calc(100% - ${REPLAY_STRIP_PX}px)` : "100%" }}
+      />
       {/* The touch cursor puck. Hidden until a finger moves it (see
           `movePuck`), centred on the touch point by the -50% translate, and
           inert so it never takes a gesture of its own. */}
@@ -5645,8 +5693,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           trigger lives in the Header, next to Alert) */}
       {/* On a phone both live in a strip under the chart (ChartScreen), where
           they cover neither the sub-panes nor the time axis. */}
-      {!isMobile && (
-        <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 -translate-x-1/2">
+      {!isMobile && replayActive && (
+        <div
+          className="absolute inset-x-0 bottom-0 z-30 flex items-center justify-center border-t border-tv-border bg-tv-bg"
+          style={{ height: REPLAY_STRIP_PX }}
+        >
           <ReplayToolbar />
         </div>
       )}

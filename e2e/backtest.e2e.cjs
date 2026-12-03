@@ -11,6 +11,13 @@ test("a backtest long is set up by dragging its levels", async () => {
     await page.waitForTimeout(600);
     await page.click("text=pick a day");
     await page.waitForTimeout(2500);
+    // The replay toolbar sits under the chart, not over its time axis.
+    const overlap = await page.evaluate(() => {
+      const bar = document.querySelector('[aria-label="Step forward"]').getBoundingClientRect();
+      const lowest = Math.max(...[...document.querySelectorAll("canvas")].map((c) => c.getBoundingClientRect().bottom));
+      return bar.top < lowest;
+    });
+    assert.equal(overlap, false, "the toolbar does not cover the chart");
     await page.click('button:has-text("Long")');
     await page.waitForTimeout(500);
     assert.equal(await page.locator("[data-bt-level]").count(), 3, "entry, stop and target");
