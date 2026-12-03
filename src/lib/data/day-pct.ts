@@ -20,3 +20,16 @@ export function utcDayStartSec(ms: number): number {
 export function msToNextUtcDay(ms: number): number {
   return (utcDayStartSec(ms) + 86_400) * 1000 - ms;
 }
+
+/**
+ * The open to measure against right now, or undefined when the opens on hand
+ * belong to a UTC day that has already ended — measuring against yesterday's
+ * open is what showed +1.3% where TradingView read +0.22%.
+ */
+export function openForNow(
+  stamp: { day: number; opens: ReadonlyMap<string, number> },
+  symbol: string,
+  nowMs: number,
+): number | undefined {
+  return stamp.day === utcDayStartSec(nowMs) ? stamp.opens.get(symbol) : undefined;
+}
