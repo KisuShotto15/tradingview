@@ -21,7 +21,7 @@ export const PRESET_FIELDS: Partial<Record<IndicatorKey, (keyof IndicatorConfig)
   macd: ["macdFast", "macdSlow", "macdSignal"],
   adx: ["adx", "adxDiLen", "adxKeyLevel"],
   squeeze: ["squeezeBB", "squeezeBBMult", "squeezeKC", "squeezeKCMult"],
-  vumanchu: ["vumanchuChannelLen", "vumanchuAvgLen", "vumanchuMaLen", "vumanchuMfiPeriod"],
+  vumanchu: ["vumanchuChannelLen", "vumanchuAvgLen", "vumanchuMaLen", "vumanchuMfiPeriod", "vumanchuShowRsi", "vumanchuShowStoch"],
 };
 
 export function hasPresets(key: IndicatorKey): boolean {
@@ -33,7 +33,7 @@ export function pickPreset(key: IndicatorKey, config: Partial<IndicatorConfig>):
   const out: Partial<IndicatorConfig> = {};
   for (const f of PRESET_FIELDS[key] ?? []) {
     const v = config[f];
-    if (typeof v === "number" && Number.isFinite(v)) (out as Record<string, number>)[f] = v;
+    if ((typeof v === "number" && Number.isFinite(v)) || typeof v === "boolean") (out as Record<string, unknown>)[f] = v;
   }
   return out;
 }
@@ -46,7 +46,7 @@ export function samePreset(key: IndicatorKey, a: Partial<IndicatorConfig>, b: Pa
 export function presetSummary(key: IndicatorKey, values: Partial<IndicatorConfig>): string {
   return (PRESET_FIELDS[key] ?? [])
     .map((f) => values[f])
-    .filter((v) => v !== undefined)
+    .filter((v) => typeof v === "number")
     .join(", ");
 }
 

@@ -84,6 +84,10 @@ export interface IndicatorConfig {
   vumanchuAvgLen: number;
   vumanchuMaLen: number;
   vumanchuMfiPeriod: number;
+  /** The Cipher's own RSI line (off by default, as in the original). */
+  vumanchuShowRsi: boolean;
+  /** The Cipher's Stochastic RSI (on by default, as in the original). */
+  vumanchuShowStoch: boolean;
 }
 
 export const DEFAULT_CONFIG: IndicatorConfig = {
@@ -109,6 +113,8 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   vumanchuAvgLen: 12,
   vumanchuMaLen: 3,
   vumanchuMfiPeriod: 60,
+  vumanchuShowRsi: false,
+  vumanchuShowStoch: true,
 };
 
 export interface KeyLevelsConfig {

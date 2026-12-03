@@ -47,6 +47,12 @@ export interface VumanchuConfig {
   wtDivOSLevel?: number; // -65 — bull div min
   rsiDivOBLevel?: number;// 60
   rsiDivOSLevel?: number;// 30
+  // Stochastic RSI (shown by default in the original)
+  stochLen?: number;     // 14
+  stochRsiLen?: number;  // 14
+  stochK?: number;       // 3
+  stochD?: number;       // 3
+  stochLog?: boolean;    // true: RSI of log(close)
 }
 
 const DEFAULTS: Required<VumanchuConfig> = {
@@ -66,6 +72,11 @@ const DEFAULTS: Required<VumanchuConfig> = {
   wtDivOSLevel: -65,
   rsiDivOBLevel: 60,
   rsiDivOSLevel: 30,
+  stochLen: 14,
+  stochRsiLen: 14,
+  stochK: 3,
+  stochD: 3,
+  stochLog: true,
 };
 
 // ─── Output types ──────────────────────────────────────────────────────────
@@ -77,6 +88,9 @@ export interface VumanchuPoint {
   vwap: number;
   mfi: number;
   rsi: number;
+  /** Stochastic RSI K and D, 0..100 (NaN during warm-up). */
+  stochK: number;
+  stochD: number;
   cross: boolean;
   crossUp: boolean;
   crossDown: boolean;
@@ -120,6 +134,26 @@ export function vumanchu(candles: Candle[], cfg: VumanchuConfig = {}): VumanchuP
   // ── RSI (Wilder) ─────────────────────────────────────────────────────────
   const close = closeSeries(candles);
   const rsi = computeRSI(close, c.rsiLen);
+
+  // ── Stochastic RSI (f_stochrsi) ───────────────────────────────────────
+  // RSI of log(close), stochastic of that RSI over its own range, K = SMA of
+  // the stochastic, D = SMA of K.
+  const stochSrc = c.stochLog ? close.map((v) => (v > 0 ? Math.log(v) : NaN)) : close;
+  const stochRsiRaw = computeRSI(stochSrc, c.stochRsiLen);
+  const stochRaw = stochRsiRaw.map((v, i) => {
+    if (isNaN(v) || i < c.stochLen - 1) return NaN;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let j = i - c.stochLen + 1; j <= i; j++) {
+      const x = stochRsiRaw[j];
+      if (isNaN(x)) return NaN;
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+    return hi === lo ? 0 : ((v - lo) / (hi - lo)) * 100;
+  });
+  const stochK = smaSeries(stochRaw, c.stochK);
+  const stochD = smaSeries(stochK, c.stochD);
 
   // ── Cross detection ──────────────────────────────────────────────────────
   // Pine: wtCross = cross(wt1, wt2); wtCrossUp = wt2 - wt1 <= 0
@@ -179,6 +213,8 @@ export function vumanchu(candles: Candle[], cfg: VumanchuConfig = {}): VumanchuP
       vwap: vwap[i],
       mfi: isNaN(mfiSmoothed[i]) ? 0 : mfiSmoothed[i],
       rsi: isNaN(rsi[i]) ? 50 : rsi[i],
+      stochK: stochK[i],
+      stochD: stochD[i],
       cross: cross[i],
       crossUp: crossUp[i],
       crossDown: crossDown[i],

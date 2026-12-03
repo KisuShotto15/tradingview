@@ -35,8 +35,8 @@ describe("persisted config merge", () => {
 
     // Everything else is defined, not undefined.
     for (const key of Object.keys(DEFAULT_CONFIG) as (keyof typeof DEFAULT_CONFIG)[]) {
-      expect(typeof cfg[key]).toBe("number");
-      expect(Number.isFinite(cfg[key])).toBe(true);
+      expect(typeof cfg[key]).toBe(typeof DEFAULT_CONFIG[key]);
+      if (typeof DEFAULT_CONFIG[key] === "number") expect(Number.isFinite(cfg[key])).toBe(true);
     }
 
     // The specific fields that broke.

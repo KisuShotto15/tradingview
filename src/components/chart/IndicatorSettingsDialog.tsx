@@ -245,6 +245,8 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         vumanchuAvgLen: clamp(draft.vumanchuAvgLen, 2, 100),
         vumanchuMaLen: clamp(draft.vumanchuMaLen, 1, 50),
         vumanchuMfiPeriod: clamp(draft.vumanchuMfiPeriod, 2, 300),
+        vumanchuShowRsi: draft.vumanchuShowRsi,
+        vumanchuShowStoch: draft.vumanchuShowStoch,
       });
     else if (target === "volume") onSave({});
   }
@@ -279,6 +281,16 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
               onChange={(n) => setDraft((d) => ({ ...d, vumanchuMfiPeriod: n }))}
             />
           </div>
+          <Toggle
+            label="Show RSI"
+            value={draft.vumanchuShowRsi}
+            onChange={(v) => setDraft((d) => ({ ...d, vumanchuShowRsi: v }))}
+          />
+          <Toggle
+            label="Show Stochastic RSI"
+            value={draft.vumanchuShowStoch}
+            onChange={(v) => setDraft((d) => ({ ...d, vumanchuShowStoch: v }))}
+          />
           <OverlaySection target="vumanchu" />
         </>
       )}

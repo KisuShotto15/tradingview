@@ -33,3 +33,12 @@ test("smaSeries skips a leading warm-up too", () => {
   expect(out[2]).toBe(3);
   expect(out[3]).toBe(5);
 });
+
+test("vumanchu carries the original's Stochastic RSI, bounded 0..100", () => {
+  const pts = vumanchu(candles);
+  const ks = pts.map((p) => p.stochK).filter((v) => Number.isFinite(v));
+  const ds = pts.map((p) => p.stochD).filter((v) => Number.isFinite(v));
+  expect(ks.length > 200 && ds.length > 200).toBe(true);
+  expect(Math.min(...ks) > -1e-9 && Math.max(...ks) < 100 + 1e-9).toBe(true);
+  expect(Math.max(...ks) - Math.min(...ks) > 50).toBe(true);
+});

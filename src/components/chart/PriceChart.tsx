@@ -246,11 +246,16 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const squeezeDotsRef = useRef<ISeriesApi<"Line"> | null>(null);
   const squeezeDotsMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   // VuManChu pane
-  const vmcWt1Ref = useRef<ISeriesApi<"Area"> | null>(null);
-  const vmcWt2Ref = useRef<ISeriesApi<"Area"> | null>(null);
-  const vmcVwapRef = useRef<ISeriesApi<"Area"> | null>(null);
-  const vmcMfiRef = useRef<ISeriesApi<"Area"> | null>(null);
+  // VuManChu Cipher B, drawn the way the original Pine script draws it (see
+  // the pane effect below): areas fill to zero, not to the pane's bottom.
+  const vmcWt1Ref = useRef<ISeriesApi<"Baseline"> | null>(null);
+  const vmcWt2Ref = useRef<ISeriesApi<"Baseline"> | null>(null);
+  const vmcVwapRef = useRef<ISeriesApi<"Baseline"> | null>(null);
+  const vmcMfiRef = useRef<ISeriesApi<"Baseline"> | null>(null);
+  const vmcMfiBarRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vmcRsiRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const vmcStochKRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const vmcStochDRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vmcObRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vmcOsRef = useRef<ISeriesApi<"Line"> | null>(null);
   const vmcZeroRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -2586,7 +2591,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (!chartRef.current) return;
     // Always teardown VuManChu series first to handle overlay/pane changes
     {
-      const vmcRefs = [vmcWt1Ref, vmcWt2Ref, vmcVwapRef, vmcMfiRef, vmcRsiRef, vmcObRef, vmcOsRef, vmcZeroRef];
+      const vmcRefs = [vmcWt1Ref, vmcWt2Ref, vmcVwapRef, vmcMfiRef, vmcMfiBarRef, vmcRsiRef, vmcStochKRef, vmcStochDRef, vmcObRef, vmcOsRef, vmcZeroRef];
       for (const r of vmcRefs) {
         if (r.current) {
           try { chartRef.current.removeSeries(r.current); } catch {}
@@ -2598,102 +2603,81 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (indicators.vumanchu) {
       const paneIndex = panelIndexFor("vumanchu");
       ensurePane(paneIndex);
-      // WT1 (light blue area)
-      vmcWt1Ref.current = chartRef.current.addSeries(
-        AreaSeries,
-        {
-          lineColor: "#90caf9",
-          topColor: "rgba(144, 202, 249, 0.6)",
-          bottomColor: "rgba(144, 202, 249, 0.1)",
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        paneIndex,
-      );
-      // WT2 (deeper indigo area)
-      vmcWt2Ref.current = chartRef.current.addSeries(
-        AreaSeries,
-        {
-          lineColor: "#5b62e5",
-          topColor: "rgba(91, 98, 229, 0.5)",
-          bottomColor: "rgba(91, 98, 229, 0.08)",
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        paneIndex,
-      );
-      // VWAP (wt1 - wt2) — white wash
-      vmcVwapRef.current = chartRef.current.addSeries(
-        AreaSeries,
-        {
-          lineColor: "rgba(255, 255, 255, 0.7)",
-          topColor: "rgba(255, 255, 255, 0.25)",
-          bottomColor: "rgba(255, 255, 255, 0.03)",
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        paneIndex,
-      );
-      // MFI area (green for positive, faded for negative)
-      vmcMfiRef.current = chartRef.current.addSeries(
-        AreaSeries,
-        {
-          lineColor: "rgba(62, 225, 69, 0.8)",
-          topColor: "rgba(62, 225, 69, 0.55)",
-          bottomColor: "rgba(239, 83, 80, 0.4)",
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        paneIndex,
-      );
-      // RSI line (vivid purple)
-      vmcRsiRef.current = chartRef.current.addSeries(
+      /*
+       * Series in the Pine script's plot order, which is z-order here too.
+       * Its `plot.style_area` fills to zero, so the waves are BaselineSeries
+       * on a 0 base with the same colour both sides; an AreaSeries fills to
+       * the bottom of the pane, which is what turned the pane into one red
+       * wash. Colours are the script's own (colorWT1/colorWT2/colorYellow and
+       * the RSI+MFI #3ee145 / #ff3d2e).
+       */
+      const c = chartRef.current;
+      const quiet = { priceLineVisible: false, lastValueVisible: false } as const;
+      const area = (rgba: string, line: string) =>
+        c.addSeries(
+          BaselineSeries,
+          {
+            ...quiet,
+            lastValueVisible: true, // the original labels its values on the scale
+            baseValue: { type: "price", price: 0 },
+            topFillColor1: rgba, topFillColor2: rgba,
+            bottomFillColor1: rgba, bottomFillColor2: rgba,
+            topLineColor: line, bottomLineColor: line,
+            lineWidth: 1,
+          },
+          paneIndex,
+        );
+      // The 100 level is a near-invisible row of dots in the original, but
+      // it is what makes the pane's range run from -100 to 100.
+      vmcObRef.current = c.addSeries(
         LineSeries,
-        {
-          color: "#e040fb",
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
+        { ...quiet, color: "rgba(255, 255, 255, 0.12)", lineWidth: 1, lineStyle: 1, crosshairMarkerVisible: false },
         paneIndex,
       );
-      // OB/OS reference levels
-      vmcObRef.current = chartRef.current.addSeries(
+      // The MFI bar: a strip at -95..-99 coloured by the RSI+MFI's sign.
+      vmcMfiBarRef.current = c.addSeries(
         LineSeries,
+        { ...quiet, lineWidth: 3, crosshairMarkerVisible: false },
+        paneIndex,
+      );
+      vmcWt1Ref.current = area("#90caf9", "#90caf9");
+      vmcWt2Ref.current = area("rgba(13, 71, 161, 0.8)", "rgba(13, 71, 161, 0.8)");
+      vmcVwapRef.current = area("rgba(255, 229, 0, 0.55)", "rgba(255, 229, 0, 0.55)");
+      vmcMfiRef.current = c.addSeries(
+        BaselineSeries,
         {
-          color: "rgba(255, 255, 255, 0.25)",
+          ...quiet,
+          lastValueVisible: true,
+          baseValue: { type: "price", price: 0 },
+          topFillColor1: "rgba(62, 225, 69, 0.6)", topFillColor2: "rgba(62, 225, 69, 0.6)",
+          bottomFillColor1: "rgba(255, 61, 46, 0.6)", bottomFillColor2: "rgba(255, 61, 46, 0.6)",
+          topLineColor: "rgba(62, 225, 69, 0.8)", bottomLineColor: "rgba(255, 61, 46, 0.8)",
           lineWidth: 1,
-          lineStyle: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
         },
         paneIndex,
       );
-      vmcOsRef.current = chartRef.current.addSeries(
+      // Stochastic RSI, on by default in the original: K #21baf3, D #673ab7.
+      vmcStochKRef.current = c.addSeries(LineSeries, { ...quiet, lastValueVisible: true, color: "#21baf3", lineWidth: 2 }, paneIndex);
+      vmcStochDRef.current = c.addSeries(LineSeries, { ...quiet, color: "#673ab7", lineWidth: 1 }, paneIndex);
+      // RSI (off by default), raw 0..100, coloured green at or under 30 and
+      // red at or over 60 per point; purple between.
+      vmcRsiRef.current = c.addSeries(LineSeries, { ...quiet, lastValueVisible: true, color: "#e600e6", lineWidth: 2 }, paneIndex);
+      // Levels: 60 / -60 solid, 53 / -53 dotted, on a carrier at 0.
+      vmcZeroRef.current = c.addSeries(
         LineSeries,
-        {
-          color: "rgba(255, 255, 255, 0.25)",
-          lineWidth: 1,
-          lineStyle: 2,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
+        { ...quiet, color: "rgba(255, 255, 255, 0)", lineWidth: 1, crosshairMarkerVisible: false },
         paneIndex,
       );
-      vmcZeroRef.current = chartRef.current.addSeries(
-        LineSeries,
-        {
-          color: "rgba(255, 255, 255, 0.4)",
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-        },
-        paneIndex,
-      );
+      for (const [price, style, alpha] of [
+        [60, 0, 0.45], [-60, 0, 0.45], [53, 1, 0.3], [-53, 1, 0.3],
+      ] as const) {
+        vmcZeroRef.current.createPriceLine({
+          price, color: `rgba(255, 255, 255, ${alpha})`, lineWidth: 1, lineStyle: style,
+          axisLabelVisible: false, title: "",
+        });
+      }
+      // The -60 level's twin keeps the old ref's slot; nothing draws on it.
+      vmcOsRef.current = null;
       if (vmcWt2Ref.current) {
         vmcMarkersRef.current = createSeriesMarkers(vmcWt2Ref.current);
       }
@@ -2854,7 +2838,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (vmcWt2Ref.current) vmcWt2Ref.current.applyOptions({ visible: v("vumanchu") });
     if (vmcVwapRef.current) vmcVwapRef.current.applyOptions({ visible: v("vumanchu") });
     if (vmcMfiRef.current) vmcMfiRef.current.applyOptions({ visible: v("vumanchu") });
-    if (vmcRsiRef.current) vmcRsiRef.current.applyOptions({ visible: v("vumanchu") });
+    if (vmcMfiBarRef.current) vmcMfiBarRef.current.applyOptions({ visible: v("vumanchu") });
+    if (vmcRsiRef.current) vmcRsiRef.current.applyOptions({ visible: v("vumanchu") && !!config.vumanchuShowRsi });
+    if (vmcStochKRef.current) vmcStochKRef.current.applyOptions({ visible: v("vumanchu") && config.vumanchuShowStoch !== false });
+    if (vmcStochDRef.current) vmcStochDRef.current.applyOptions({ visible: v("vumanchu") && config.vumanchuShowStoch !== false });
     if (vmcObRef.current) vmcObRef.current.applyOptions({ visible: v("vumanchu") });
     if (vmcOsRef.current) vmcOsRef.current.applyOptions({ visible: v("vumanchu") });
     if (vmcZeroRef.current) vmcZeroRef.current.applyOptions({ visible: v("vumanchu") });
@@ -3533,87 +3520,57 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     vmcWt2Ref.current.setData(pts.map((p) => ({ time: p.time as UTCTimestamp, value: p.wt2 })));
     vmcVwapRef.current?.setData(pts.map((p) => ({ time: p.time as UTCTimestamp, value: p.vwap })));
     vmcMfiRef.current?.setData(pts.map((p) => ({ time: p.time as UTCTimestamp, value: p.mfi })));
-    vmcRsiRef.current?.setData(
-      pts.map((p) => ({ time: p.time as UTCTimestamp, value: p.rsi - 50 })),
+    vmcMfiBarRef.current?.setData(
+      pts.map((p) => ({ time: p.time as UTCTimestamp, value: -97, color: p.mfi > 0 ? "#3ee145" : "#ff3d2e" })),
     );
-    // Reference levels stretched across the visible range
+    const finite = (v: number) => Number.isFinite(v);
+    const showRsi = !!cfg.vumanchuShowRsi;
+    const showStoch = cfg.vumanchuShowStoch !== false;
+    vmcRsiRef.current?.applyOptions({ visible: showRsi && !useChartStore.getState().hidden.vumanchu });
+    vmcStochKRef.current?.applyOptions({ visible: showStoch && !useChartStore.getState().hidden.vumanchu });
+    vmcStochDRef.current?.applyOptions({ visible: showStoch && !useChartStore.getState().hidden.vumanchu });
+    vmcRsiRef.current?.setData(
+      pts.map((p) => ({
+        time: p.time as UTCTimestamp,
+        value: p.rsi,
+        color: p.rsi <= 30 ? "#3fff00" : p.rsi >= 60 ? "#ff0000" : "rgba(230, 0, 230, 0.75)",
+      })),
+    );
+    vmcStochKRef.current?.setData(
+      pts.map((p) => (finite(p.stochK) ? { time: p.time as UTCTimestamp, value: p.stochK } : { time: p.time as UTCTimestamp })),
+    );
+    vmcStochDRef.current?.setData(
+      pts.map((p) => (finite(p.stochD) ? { time: p.time as UTCTimestamp, value: p.stochD } : { time: p.time as UTCTimestamp })),
+    );
     vmcObRef.current?.setData([
-      { time: t0, value: 60 },
-      { time: tN, value: 60 },
-    ]);
-    vmcOsRef.current?.setData([
-      { time: t0, value: -60 },
-      { time: tN, value: -60 },
+      { time: t0, value: 100 },
+      { time: tN, value: 100 },
     ]);
     vmcZeroRef.current?.setData([
       { time: t0, value: 0 },
       { time: tN, value: 0 },
     ]);
-    // Markers on wt2: crosses, buy/sell, gold, divergences
+    /*
+     * Markers as the original places them: a circle on wt2 at every cross
+     * (red when wt2 is above wt1, green otherwise), and small dots at fixed
+     * levels — buy at -107, sell at 105, gold and bullish divergence at -106,
+     * bearish divergence at 106, the divergence ones two bars back where the
+     * fractal is. No letters.
+     */
     if (vmcMarkersRef.current) {
       const markers: SeriesMarker<Time>[] = [];
-      for (const p of pts) {
-        // Regular cross (small dot)
-        if (p.cross && !p.buySignal && !p.sellSignal && !p.goldBuy) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "inBar",
-            shape: "circle",
-            size: 0.7,
-            color: p.crossUp ? "#00e676" : "#ff5252",
-          });
-        }
-        // Buy / Sell signals (bigger circle)
-        if (p.buySignal) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "belowBar",
-            shape: "circle",
-            size: 1.4,
-            color: "#3fff00",
-            text: "B",
-          });
-        }
-        if (p.sellSignal) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "aboveBar",
-            shape: "circle",
-            size: 1.4,
-            color: "#ff0000",
-            text: "S",
-          });
-        }
-        // Gold buy
-        if (p.goldBuy) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "belowBar",
-            shape: "circle",
-            size: 1.6,
-            color: "#e2a400",
-            text: "G",
-          });
-        }
-        // Divergences (purple triangles)
-        if (p.wtBullDiv || p.rsiBullDiv) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "belowBar",
-            shape: "arrowUp",
-            size: 1,
-            color: "#00e676",
-          });
-        }
-        if (p.wtBearDiv || p.rsiBearDiv) {
-          markers.push({
-            time: p.time as UTCTimestamp,
-            position: "aboveBar",
-            shape: "arrowDown",
-            size: 1,
-            color: "#e60000",
-          });
-        }
+      const at = (i: number, price: number, color: string, size: number) => {
+        if (i < 0 || i >= pts.length) return;
+        markers.push({ time: pts[i].time as UTCTimestamp, position: "atPriceMiddle", price, shape: "circle", size, color });
+      };
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.cross) at(i, p.wt2, p.wt2 - p.wt1 > 0 ? "#ff0000" : "#3fff00", 0.5);
+        if (p.buySignal) at(i, -107, "rgba(63, 255, 0, 0.5)", 0.35);
+        if (p.sellSignal) at(i, 105, "rgba(255, 0, 0, 0.5)", 0.35);
+        if (p.goldBuy) at(i - 2, -106, "#e2a400", 0.5);
+        else if (p.wtBullDiv || p.rsiBullDiv) at(i - 2, -106, "#3fff00", 0.5);
+        if (p.wtBearDiv || p.rsiBearDiv) at(i - 2, 106, "#ff0000", 0.5);
       }
       vmcMarkersRef.current.setMarkers(markers);
     }
