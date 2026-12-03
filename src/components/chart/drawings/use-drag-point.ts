@@ -8,7 +8,7 @@ import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { xToTime, timeframeToSeconds } from "@/lib/chart/coords";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 import { magnetFor, magnetRadius, magnetSnapDragging } from "@/lib/chart/magnet";
-import type { MagnetStrength } from "@/lib/chart/snap";
+import type { SnapStrength } from "@/lib/chart/snap";
 import { beginPointerDrag } from "./pointer-drag";
 
 /** True if the currently-selected drawing is locked. */
@@ -48,7 +48,7 @@ export function useDragPoint(
       function toPoint(
         clientX: number,
         clientY: number,
-        magnet: { on: boolean; strength: MagnetStrength },
+        magnet: { on: boolean; strength: SnapStrength },
       ): Point | null {
         const rect = container!.getBoundingClientRect();
         const x = clientX - rect.left;

@@ -1,6 +1,6 @@
 import type { ISeriesApi } from "lightweight-charts";
 import type { Candle } from "@/lib/binance/types";
-import { snapToLevels, type MagnetStrength } from "@/lib/chart/snap";
+import { snapToLevels, type SnapStrength } from "@/lib/chart/snap";
 import { indicatorLevelsAt } from "@/lib/chart/indicator-levels";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
@@ -74,14 +74,15 @@ export function magnetSnap(
   candles: Candle[],
   excludeId?: string,
   maxDistance?: number,
-  strength: MagnetStrength = "weak",
+  strength: SnapStrength = "weak",
 ): number | null {
   const { symbol, magnetIndicators } = useChartStore.getState();
   const drawings = useDrawingsStore
     .getState()
     .drawings.filter((d) => d.symbol === symbol);
-  // The price pane's own studies, when the user has asked for them.
-  const extra = magnetIndicators ? indicatorLevelsAt(time) : [];
+  // The price pane's own studies, when the user has asked for them — but not
+  // for the Ctrl magnet, which is for the candles.
+  const extra = magnetIndicators && strength !== "hold" ? indicatorLevelsAt(time) : [];
   return snapToLevels(
     price,
     time,
@@ -100,7 +101,7 @@ export function magnetSnapDragging(
   time: number,
   candles: Candle[],
   maxDistance?: number,
-  strength: MagnetStrength = "weak",
+  strength: SnapStrength = "weak",
 ): number | null {
   return magnetSnap(
     price,
@@ -127,18 +128,19 @@ export interface MagnetModifiers {
  * magnet feature on by [...] holding CTRL/Command", and "if the magnet mode is
  * on you can temporarily turn it off by holding CTRL/Command". So the modifier
  * is how you get the other behaviour for one gesture without going to the
- * toolbar, in both directions — and the one it summons is always the strong
- * one, whatever the toolbar is set to.
+ * toolbar, in both directions. The one it summons is `hold`: the strong pull
+ * on the candles alone, which does not let go above the high or below the low.
  *
  * Every snap call site asks this, so the rule lives in one place; a handler
  * that reimplements `ctrlKey || magnetMode` loses the "off" half of it.
  */
 export function magnetFor(ev?: MagnetModifiers | null): {
   on: boolean;
-  strength: MagnetStrength;
+  strength: SnapStrength;
 } {
   const held = Boolean(ev?.ctrlKey || ev?.metaKey);
   const { magnetMode, magnetStrength } = useChartStore.getState();
   if (magnetMode) return { on: !held, strength: magnetStrength };
-  return { on: held, strength: "strong" };
+  // Summoned with the key: candles only, no release (`SnapStrength`).
+  return { on: held, strength: "hold" };
 }

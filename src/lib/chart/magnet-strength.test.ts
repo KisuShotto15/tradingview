@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
-import { magnetFor } from "./magnet";
+import { magnetFor, magnetSnap } from "./magnet";
+import { registerIndicatorLevels } from "./indicator-levels";
 import { snapToLevels } from "./snap";
 import { useChartStore } from "@/lib/store/chart-store";
 import type { Candle } from "@/lib/binance/types";
@@ -144,12 +145,12 @@ describe("magnetFor — the modifier inverts the setting", () => {
     expect(magnetFor({}).on).toBe(false);
   });
 
-  it("off, Ctrl held: the strong magnet, whatever the saved strength", () => {
-    // "You can temporarily turn the strong magnet feature on by [...] holding
-    // CTRL/Command" — it is always the strong one the key summons.
+  it("off, Ctrl held: the hold magnet, whatever the saved strength", () => {
+    // The key summons a strong pull on the candles that never lets go —
+    // see `SnapStrength`.
     set(false, "weak");
-    expect(magnetFor({ ctrlKey: true })).toEqual({ on: true, strength: "strong" });
-    expect(magnetFor({ metaKey: true })).toEqual({ on: true, strength: "strong" });
+    expect(magnetFor({ ctrlKey: true })).toEqual({ on: true, strength: "hold" });
+    expect(magnetFor({ metaKey: true })).toEqual({ on: true, strength: "hold" });
   });
 
   it("on: the saved strength applies", () => {
@@ -174,5 +175,26 @@ describe("magnetFor — the modifier inverts the setting", () => {
     expect(magnetFor().on).toBe(true);
     set(false, "strong");
     expect(magnetFor(null).on).toBe(false);
+  });
+});
+
+describe("the Ctrl (hold) magnet", () => {
+  it("lands on the candle however far above or below it the aim is", () => {
+    // Where the strong magnet lets go (past the high or the low), hold does not.
+    expect(snapToLevels(20, 100, bars, [], undefined, REACH, "strong")).toBeNull();
+    expect(snapToLevels(20, 100, bars, [], undefined, REACH, "hold")).toBe(12);
+    expect(snapToLevels(-5, 100, bars, [], undefined, REACH, "hold")).toBe(8);
+    expect(snapToLevels(10.4, 100, bars, [], undefined, REACH, "hold")).toBe(10);
+  });
+  it("ignores the indicators", () => {
+    useChartStore.setState({ magnetIndicators: true, symbol: "TEST" });
+    registerIndicatorLevels(() => [11.6]);
+    try {
+      // The toolbar's strong magnet takes the EMA at 11.6; the Ctrl one the high.
+      expect(magnetSnap(11.7, 100, bars, undefined, REACH, "strong")).toBe(11.6);
+      expect(magnetSnap(11.7, 100, bars, undefined, REACH, "hold")).toBe(12);
+    } finally {
+      registerIndicatorLevels(null);
+    }
   });
 });

@@ -34,6 +34,20 @@ function barSpan(candles: Candle[]): number | null {
 export type MagnetStrength = "weak" | "strong";
 
 /**
+ * What one gesture snaps with: a strength the user picked, or `hold` — the
+ * magnet summoned with Ctrl/Cmd while it is switched off.
+ *
+ * `hold` is the strong magnet without its release and without the studies:
+ * anywhere in a bar's column it lands on the nearest OHLC (or drawing level),
+ * however far above the high or below the low the aim is. The user asked for
+ * exactly that: the release made a Ctrl-placed point come out loose unless the
+ * cursor was right on the candle, and snapping to an EMA was not what holding
+ * Ctrl was for. The release stays on the toolbar's strong magnet, where it
+ * keeps a dragged line from pinning itself to a bar's high on a phone.
+ */
+export type SnapStrength = MagnetStrength | "hold";
+
+/**
  * The four prices the bar under `time` offers, or null when the cursor is not
  * over a bar.
  *
@@ -230,7 +244,7 @@ export function snapToLevels(
   drawings: Drawing[],
   excludeId?: string,
   maxDistance?: number,
-  strength: MagnetStrength = "weak",
+  strength: SnapStrength = "weak",
   extraLevels: readonly number[] = [],
 ): number | null {
   const others = [...drawingPriceLevels(drawings, time, excludeId), ...extraLevels];
@@ -265,6 +279,9 @@ export function snapToLevels(
    * weak path below keeps a level from grabbing the cursor out of the empty
    * space to the right of the series.
    */
+  if (strength === "hold" && bar !== null) {
+    return nearest([...others, ...bar], price);
+  }
   if (strength === "strong" && bar !== null) {
     const reachable = [...others, ...bar];
     const lo = Math.min(...reachable);
