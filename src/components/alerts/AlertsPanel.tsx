@@ -8,6 +8,7 @@ import { useChartStore } from "@/lib/store/chart-store";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Drawing, DrawingKind } from "@/lib/drawings/types";
+import { BackgroundAlertsToggle } from "./BackgroundAlertsToggle";
 
 const CONDITION_LABELS: Record<AlertCondition, string> = {
   crossing: "Crossing",
@@ -69,6 +70,7 @@ export function AlertsPanel() {
         </span>
         <span className="text-[11px] text-tv-text-dim">{total}</span>
       </div>
+      <BackgroundAlertsToggle />
 
       {total === 0 ? (
         <div className="flex flex-1 items-center justify-center px-4 text-center text-[11px] text-tv-text-dim">

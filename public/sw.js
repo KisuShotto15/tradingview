@@ -69,3 +69,38 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+// ── Background alerts ────────────────────────────────────────────────────────
+// The alerts watcher (workers/alerts-watcher) pushes a JSON payload
+// { title, body, tag, url } when an alert fires while the app is closed.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "Kisu Charts alert", {
+      body: data.body || "",
+      tag: data.tag,
+      icon: "/logo.svg",
+      badge: "/logo.svg",
+      data: { url: data.url || "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of wins) {
+        if (new URL(w.url).origin === self.location.origin && "focus" in w) return w.focus();
+      }
+      return self.clients.openWindow(url);
+    })(),
+  );
+});

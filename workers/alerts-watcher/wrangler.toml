@@ -1,0 +1,19 @@
+# Background alerts watcher: checks every enabled alert once a minute and
+# sends a Web Push when one fires. See README.md in this folder.
+name = "kisu-alerts-watcher"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+# Where a notification opens.
+APP_URL = "https://charts.kisushotto.com"
+
+# Secrets (wrangler secret put <NAME>), never in this file:
+#   SUPABASE_URL               https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  Settings → API → service_role
+#   VAPID_PUBLIC_KEY           from scripts/vapid.mjs (also NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app)
+#   VAPID_PRIVATE_KEY          from scripts/vapid.mjs
+#   VAPID_SUBJECT              mailto:you@example.com

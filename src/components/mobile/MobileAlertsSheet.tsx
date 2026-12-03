@@ -1,6 +1,7 @@
 "use client";
 
 import { Bell, BellOff, Pencil, Plus, Trash2 } from "lucide-react";
+import { BackgroundAlertsToggle } from "@/components/alerts/BackgroundAlertsToggle";
 import { useAlertsStore, type AlertCondition, type AlertSource } from "@/lib/store/alerts-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { useDrawings } from "@/lib/supabase/use-drawings";
@@ -87,6 +88,7 @@ export function MobileAlertsSheet() {
             <Plus className="h-4 w-4" />
           </button>
         </div>
+        <BackgroundAlertsToggle />
 
         {total === 0 ? (
           <div className="flex h-32 items-center justify-center px-6 text-center text-xs text-tv-text-muted">
