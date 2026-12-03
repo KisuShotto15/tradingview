@@ -104,27 +104,42 @@ import { loadViewport, saveViewport } from "@/lib/chart/viewport-store";
 import { generateId, FIB_LEVELS_DEFAULT } from "@/lib/drawings/types";
 import { FIB_EXT_RATIOS_DEFAULT } from "@/lib/drawings/fib";
 import { useAlertMonitor } from "@/hooks/useAlertMonitor";
-
-interface MeasurePoint {
-  time: number;
-  price: number;
-}
-interface MeasureState {
-  phase: "idle" | "placing" | "done";
-  a: MeasurePoint | null;
-  b: MeasurePoint | null;
-}
-const INITIAL_MEASURE: MeasureState = { phase: "idle", a: null, b: null };
-
-function durationLabel(aTime: number, bTime: number): string {
-  const diff = Math.abs(bTime - aTime);
-  const days = Math.floor(diff / 86400);
-  const hours = Math.floor((diff % 86400) / 3600);
-  const minutes = Math.floor((diff % 3600) / 60);
-  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  return `${minutes}m`;
-}
+import { PaneScaleButtons } from "./PaneScaleButtons";
+import { useFreehandDrawing } from "./useFreehandDrawing";
+import { durationLabel, constrainToAxis, smaOf } from "@/lib/chart/price-chart-math";
+import {
+  type MeasureState,
+  INITIAL_MEASURE,
+  AXIS_CONSTRAIN_TOOLS,
+  MENU_ITEM_CLS,
+  type HoverInfo,
+  type LastValues,
+  STALE_BAR_GRACE_SEC,
+  STALE_BAR_CHECK_MS,
+  KLINE_QUIET_MS,
+  PRICE_RENDER_MS,
+  RESUBSCRIBE_MIN_GAP_MS,
+  MAX_SPLICE_BARS,
+  FULL_REFETCH_MIN_GAP_MS,
+  OSC_RAIL_COLOR,
+  OSC_MID_RAIL_COLOR,
+  OSC_RAIL_STYLE,
+  STOCH_RSI_BAND_FILL,
+  STOCH_RSI_K_COLOR,
+  STOCH_RSI_D_COLOR,
+  STOCH_RSI_OVERSOLD,
+  STOCH_RSI_OVERBOUGHT,
+  type PaneOffset,
+  RSI_LINE_COLOR,
+  RSI_MA_COLOR,
+  RSI_BAND_FILL,
+  RSI_ZONE_UP_FILL,
+  RSI_ZONE_DOWN_FILL,
+  RSI_SPIKE_UP_STRONG,
+  RSI_SPIKE_UP_FADE,
+  RSI_SPIKE_DOWN_STRONG,
+  RSI_SPIKE_DOWN_FADE,
+} from "./price-chart-constants";
 
 interface Props {
   symbol: string;
@@ -148,171 +163,6 @@ interface Props {
 // Palette lives in globals.css (`--color-tv-*`); read it once so the chart
 // canvas stays in sync with the CSS/Tailwind theme. See src/lib/chart/theme.ts.
 const TV_COLORS = getTvColors();
-
-// Tools whose second point snaps to a horizontal/vertical axis while Shift is held.
-const AXIS_CONSTRAIN_TOOLS = new Set<string>(["trendline", "ray", "arrow"]);
-
-/**
- * With Shift held, snap `cur` to a horizontal or vertical line relative to
- * `first` — whichever the drag is closer to, measured in screen pixels (so the
- * decision isn't skewed by price/time having wildly different scales).
- */
-function constrainToAxis(
-  chart: IChartApi,
-  candleSeries: ISeriesApi<"Candlestick">,
-  candles: Candle[],
-  intervalSec: number,
-  first: { time: number; price: number },
-  cur: { time: number; price: number },
-): { time: number; price: number } {
-  const fx = timeToX(chart, first.time, candles, intervalSec);
-  const fy = candleSeries.priceToCoordinate(first.price);
-  const cx = timeToX(chart, cur.time, candles, intervalSec);
-  const cy = candleSeries.priceToCoordinate(cur.price);
-  if (fx === null || fy === null || cx === null || cy === null) return cur;
-  return Math.abs(cx - fx) >= Math.abs(cy - fy)
-    ? { time: cur.time, price: first.price } // horizontal
-    : { time: first.time, price: cur.price }; // vertical
-}
-
-// Shared row style for the chart right-click context menu.
-const MENU_ITEM_CLS =
-  "flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs text-tv-text hover:bg-tv-panel-hover";
-
-interface HoverInfo {
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-  v: number;
-  time: number;
-  pct: number;
-}
-
-interface LastValues {
-  rsi?: number;
-  stochRsiK?: number;
-  stochRsiD?: number;
-  macd?: number;
-  macdSignal?: number;
-  macdHist?: number;
-  volume?: number;
-}
-
-/**
- * RSI pane palette.
- *
- * The pane is built entirely out of `BaselineSeries` rather than a custom SVG
- * overlay: a baseline series fills between its data and a `baseValue` with a
- * gradient, which is exactly the two things this design needs — a soft fill
- * where the line pushes past 70/30, and flat rectangles for the static bands
- * (fed a constant series, so the "fill" is a plain rectangle). Doing it with
- * series means the library handles pan, zoom and rescale; an overlay would
- * have to recompute geometry on every one of those.
- *
- * Reds and greens are the same ones the VWAP bands use, so the two studies
- * don't disagree about what "overbought" looks like.
- */
-/**
- * How long past a bar's close the chart may go without its successor before
- * the data is treated as stale. Generous enough not to fire on a slow tick at
- * a bar boundary; short enough that a frozen chart repairs itself in seconds.
- */
-const STALE_BAR_GRACE_SEC = 30;
-const STALE_BAR_CHECK_MS = 5_000;
-/**
- * How long the kline stream must have been silent before the stale-bar check
- * is believed. Both exchanges push the live bar at least every few seconds
- * while a market trades, so this is long past a slow frame and still far
- * inside the stale-bar grace.
- */
-const KLINE_QUIET_MS = 10_000;
-/**
- * How often a trade may re-render this component with a new last price.
- * The chart's own series is updated every frame regardless; this only paces
- * the React render behind the legend and the price plate.
- */
-const PRICE_RENDER_MS = 100;
-/** Floor between forced resubscriptions, so a stream that stays quiet for a
- *  real reason (a genuinely dead market, a blocked host) can't turn into a
- *  reconnect loop. */
-const RESUBSCRIBE_MIN_GAP_MS = 60_000;
-/**
- * Most bars a stale chart will try to repair by splicing a tail in. Beyond
- * this the gap stops looking like a quiet feed and starts looking like a chart
- * that was left behind entirely, which only a full refetch fixes.
- */
-const MAX_SPLICE_BARS = 200;
-/**
- * Floor between full 1000-bar refetches. The staleness check cannot tell "no
- * newer bar exists" from "a newer bar is missing", so on a thin symbol it goes
- * on firing however many times it is repaired — and a reload every five
- * seconds is the chart visibly rebuilding itself.
- */
-const FULL_REFETCH_MIN_GAP_MS = 60_000;
-
-const RSI_LINE_COLOR = "#ffffff";
-const RSI_MA_COLOR = "#e3a33d";
-/** Tint over the 30..70 middle, where the RSI is saying nothing in particular.
- *  TradingView's own RSI background, sampled off its app. */
-const RSI_BAND_FILL = "rgba(126, 87, 194, 0.12)";
-/** Flat rectangles for the extreme zones. */
-const RSI_ZONE_UP_FILL = "rgba(229, 72, 77, 0.26)";
-const RSI_ZONE_DOWN_FILL = "rgba(47, 168, 79, 0.26)";
-/** Gradient where the line itself leaves the 30..70 band: strong at the
- *  excursion's tip, fading to nothing at the level it crossed. */
-const RSI_SPIKE_UP_STRONG = "rgba(229, 72, 77, 0.95)";
-const RSI_SPIKE_UP_FADE = "rgba(229, 72, 77, 0.00)";
-const RSI_SPIKE_DOWN_STRONG = "rgba(47, 168, 79, 0.95)";
-const RSI_SPIKE_DOWN_FADE = "rgba(47, 168, 79, 0.00)";
-/** SMA over an already-computed indicator series. The primitives in
- *  `@/lib/indicators` all read `.close` off candles, so they can't smooth the
- *  RSI's own output. */
-function smaOf(
-  src: { time: number; value: number }[],
-  period: number,
-): { time: number; value: number }[] {
-  if (period <= 1) return src;
-  const out: { time: number; value: number }[] = [];
-  let sum = 0;
-  for (let i = 0; i < src.length; i++) {
-    sum += src[i].value;
-    if (i >= period) sum -= src[i - period].value;
-    if (i >= period - 1) out.push({ time: src[i].time, value: sum / period });
-  }
-  return out;
-}
-
-/**
- * Level lines of the RSI and Stoch RSI panes, in TradingView's style: its
- * `#787b86` grey in long dashes for the two bands, and the middle line the
- * same at half strength. Short 1px dashes, which these used to be, all but
- * disappear on a phone zoomed out.
- */
-const OSC_RAIL_COLOR = "#787b86";
-const OSC_MID_RAIL_COLOR = "rgba(120, 123, 134, 0.5)";
-const OSC_RAIL_STYLE = 3; // LineStyle.LargeDashed
-/** Stoch RSI's 20..80 background, TradingView's blue at its own strength. */
-const STOCH_RSI_BAND_FILL = "rgba(33, 150, 243, 0.12)";
-
-/**
- * Stochastic RSI pane constants.
- *
- * K/D use TradingView's own built-in colours rather than `INDICATOR_COLORS`,
- * which holds one colour per indicator and cannot express a two-line study.
- * The 20/80 rails are the conventional levels for this oscillator — not the
- * RSI's 30/70, because Stoch RSI spends most of its life pinned at the
- * extremes and 30/70 would flag almost every bar.
- */
-const STOCH_RSI_K_COLOR = "#2962ff";
-const STOCH_RSI_D_COLOR = "#ff6d00";
-const STOCH_RSI_OVERSOLD = 20;
-const STOCH_RSI_OVERBOUGHT = 80;
-
-interface PaneOffset {
-  top: number;
-  height: number;
-}
 
 export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const isMobile = useIsMobile();
@@ -3208,155 +3058,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     setPreviewState(null);
   }, [tool]);
 
-  // Brush / Highlighter — freehand drawing via pointer capture
-  useEffect(() => {
-    if (tool !== "brush" && tool !== "highlighter") return;
-    const container = containerRef.current;
-    if (!container) return;
-
-    const isHighlighter = tool === "highlighter";
-    let active = false;
-    // Raw pixel positions (relative to container) — no time conversion yet
-    const rawPx: { x: number; y: number }[] = [];
-    let lastX = 0;
-    let lastY = 0;
-
-    // Live preview path element injected above the drawings SVG
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("style", "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:15;overflow:visible");
-    const pathEl = document.createElementNS(ns, "path");
-    pathEl.setAttribute("fill", "none");
-    // Drawn in the style the stroke will land with (the tool's last style).
-    const brushStyle = useChartStore.getState().toolDefaults[tool] ?? {};
-    pathEl.setAttribute("stroke", brushStyle.color ?? (isHighlighter ? "#ffeb3b" : "#ffffff"));
-    pathEl.setAttribute("stroke-width", String(brushStyle.lineWidth ?? (isHighlighter ? 14 : 2)));
-    pathEl.setAttribute("stroke-linecap", "round");
-    pathEl.setAttribute("stroke-linejoin", "round");
-    pathEl.setAttribute("opacity", isHighlighter ? "0.35" : "1");
-    svg.appendChild(pathEl);
-    container.parentElement?.appendChild(svg);
-
-    // Chaikin corner-cutting smoothing — applied on pixel arrays.
-    // Each iteration replaces each segment AB with two new points:
-    //   Q = 0.75·A + 0.25·B  and  R = 0.25·A + 0.75·B
-    // Result after a few iterations: smooth curve through the point cloud.
-    function chaikin(pts: { x: number; y: number }[], iters = 3) {
-      let r = pts;
-      for (let n = 0; n < iters; n++) {
-        if (r.length < 3) break;
-        const next: { x: number; y: number }[] = [r[0]];
-        for (let i = 0; i < r.length - 1; i++) {
-          const a = r[i], b = r[i + 1];
-          next.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y });
-          next.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y });
-        }
-        next.push(r[r.length - 1]);
-        r = next;
-      }
-      return r;
-    }
-
-    // SVG polyline string from pixel array (L commands — smoothing already applied)
-    function ptsToD(pixels: { x: number; y: number }[]) {
-      if (pixels.length < 2) return "";
-      return "M " + pixels[0].x.toFixed(1) + " " + pixels[0].y.toFixed(1) +
-        pixels.slice(1).map(p => ` L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
-    }
-
-    function updatePreview() {
-      const smoothed = rawPx.length >= 3 ? chaikin(rawPx, 2) : rawPx;
-      pathEl.setAttribute("d", ptsToD(smoothed));
-    }
-
-    function onPointerDown(e: PointerEvent) {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      active = true;
-      rawPx.length = 0;
-      const rect = container!.getBoundingClientRect();
-      lastX = e.clientX - rect.left;
-      lastY = e.clientY - rect.top;
-      rawPx.push({ x: lastX, y: lastY });
-      (container as HTMLElement).setPointerCapture(e.pointerId);
-    }
-
-    function onPointerMove(e: PointerEvent) {
-      if (!active) return;
-      e.preventDefault();
-      const rect = container!.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const dx = x - lastX, dy = y - lastY;
-      if (dx * dx + dy * dy < 1) return;
-      lastX = x; lastY = y;
-      rawPx.push({ x, y });
-      updatePreview();
-    }
-
-    function onPointerUp(e: PointerEvent) {
-      if (!active) return;
-      active = false;
-      e.preventDefault();
-      pathEl.setAttribute("d", "");
-      if (rawPx.length < 2 || !chartRef.current || !candleSeriesRef.current) return;
-
-      // Apply full Chaikin smoothing on the raw pixel cloud
-      const smoothed = rawPx.length >= 3 ? chaikin(rawPx, 3) : rawPx;
-
-      // Convert smoothed pixels → {time, price, logical} — logical for lossless render
-      const intervalSec = timeframeToSeconds(useChartStore.getState().timeframe);
-      const points: { time: number; price: number }[] = [];
-      const logicals: number[] = [];
-
-      // Compute the pixels-per-bar ratio from two known integer bar positions.
-      // This avoids using containerWidth (which includes the price scale and would
-      // produce a systematic left-shift because chartAreaWidth < containerWidth).
-      const visibleRange = chartRef.current!.timeScale().getVisibleLogicalRange();
-      const refLog = Math.round((visibleRange?.from ?? 0) + (visibleRange ? (visibleRange.to - visibleRange.from) / 2 : 0));
-      const refX0 = chartRef.current!.timeScale().logicalToCoordinate(refLog as never) as number;
-      const refX1 = chartRef.current!.timeScale().logicalToCoordinate((refLog + 1) as never) as number;
-      const pxPerBar = (refX1 ?? refX0 + 8) - (refX0 ?? 0);
-
-      for (const { x, y } of smoothed) {
-        const price = candleSeriesRef.current!.coordinateToPrice(y);
-        if (price === null) continue;
-        const time = xToTime(chartRef.current!, x, candlesRef.current, intervalSec);
-        if (time === null) continue;
-        points.push({ time, price: price as number });
-        // Float logical computed from actual bar spacing — no containerWidth dependency
-        const logical = refLog + (x - (refX0 ?? 0)) / pxPerBar;
-        logicals.push(logical);
-      }
-
-      if (points.length >= 2) {
-        void drawingsApiRef.current.add({
-          id: generateId(),
-          kind: tool as "brush" | "highlighter",
-          symbol: symbolRef.current,
-          points,
-          logicals,
-          color: isHighlighter ? "#ffeb3b" : "#ffffff",
-          lineWidth: isHighlighter ? 14 : 2,
-          // The last style used, like every other tool.
-          ...(useChartStore.getState().toolDefaults[tool] ?? {}),
-        });
-      }
-    }
-
-    container.addEventListener("pointerdown", onPointerDown, { capture: true });
-    container.addEventListener("pointermove", onPointerMove, { capture: true });
-    container.addEventListener("pointerup", onPointerUp, { capture: true });
-
-    return () => {
-      container.removeEventListener("pointerdown", onPointerDown, { capture: true });
-      container.removeEventListener("pointermove", onPointerMove, { capture: true });
-      container.removeEventListener("pointerup", onPointerUp, { capture: true });
-      svg.remove();
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool]);
+  useFreehandDrawing(tool, { containerRef, chartRef, candleSeriesRef, candlesRef, drawingsApiRef, symbolRef });
 
   // Track Ctrl key globally for magnet visual + apply snap to preview
   useEffect(() => {
@@ -5620,134 +5322,27 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         }}
       />
 
-      {/* A / L buttons per pane — positioned at the bottom-right of each
-          pane (just above the next pane separator / time axis) */}
-      {paneOffsets.map((p, paneIdx) => {
-        // Resolve which indicator owns this pane (for log scale state)
-        let key: "main" | IndicatorKey = "main";
-        if (paneIdx > 0) {
-          for (const k of [
-            "rsi",
-            "stochrsi",
-            "macd",
-            "adx",
-            "squeeze",
-            "vumanchu",
-          ] as const) {
-            if (indicatorPaneIdx[k] === paneIdx && indicators[k]) {
-              key = k;
-              break;
-            }
-          }
+      <PaneScaleButtons
+        paneOffsets={paneOffsets}
+        indicators={indicators}
+        indicatorPaneIdx={indicatorPaneIdx}
+        logScale={logScale}
+        indicatorLogScale={indicatorLogScale}
+        autoScaleOn={autoScaleOn}
+        setAutoScaleOn={setAutoScaleOn}
+        getChart={() => chartRef.current}
+        seriesFor={(key) =>
+          ({
+            main: candleSeriesRef.current,
+            rsi: rsiRef.current,
+            stochrsi: stochRsiKRef.current,
+            macd: macdRef.current,
+            adx: adxRef.current,
+            squeeze: squeezeHistRef.current,
+            vumanchu: vmcWt2Ref.current,
+          } as Record<string, ISeriesApi<SeriesType> | null>)[key]
         }
-        const isLog =
-          key === "main" ? logScale : !!indicatorLogScale[key as IndicatorKey];
-        const toggleLog = () => {
-          if (key === "main") {
-            useChartStore.getState().setLogScale(!logScale);
-          } else {
-            useChartStore
-              .getState()
-              .setIndicatorLogScale(key as IndicatorKey, !isLog);
-          }
-        };
-        /*
-         * Toggle, not a one-shot "fit".
-         *
-         * It always set `autoScale: true`, while rendering as a pressed
-         * toggle with `aria-pressed` — so it lit up, said it was on, and
-         * tapping it did nothing you could see. Auto-scale is on by default,
-         * which made it look permanently stuck. Turning it *off* is the half
-         * that matters: it is what lets the price axis be dragged to a scale
-         * of your own and have it stay there.
-         */
-        const toggleAutoScale = () => {
-          if (!chartRef.current) return;
-          const next = !(autoScaleOn[key] ?? true);
-          if (key === "main") {
-            // The price axis only — matching TradingView's "Auto" button,
-            // this must NOT touch pan/zoom (timeScale) at all.
-            candleSeriesRef.current?.priceScale().applyOptions({ autoScale: next });
-          } else {
-            // Reset just the price scale of the pane to auto
-            const seriesByPane = {
-              rsi: rsiRef.current,
-              stochrsi: stochRsiKRef.current,
-              macd: macdRef.current,
-              adx: adxRef.current,
-              squeeze: squeezeHistRef.current,
-              vumanchu: vmcWt2Ref.current,
-            } as const;
-            const s = seriesByPane[key as keyof typeof seriesByPane];
-            if (s) {
-              s.priceScale().applyOptions({ autoScale: next });
-            }
-          }
-          setAutoScaleOn((prev) => ({ ...prev, [key]: next }));
-        };
-        const autoScaleActive = autoScaleOn[key] ?? true;
-        return (
-          <div
-            key={paneIdx}
-            style={{
-              top: p.top + p.height - 23,
-              right: 4,
-            }}
-            // Above BarCountdown's crosshair label (z-20), and the crosshair
-            // is cleared on entry: the price under a cursor aiming at A or L
-            // was drawn right over them.
-            className="pointer-events-auto absolute z-30 flex items-center gap-0.5 [@media(hover:none)]:gap-1"
-            data-no-crosshair=""
-            onPointerEnter={() => chartRef.current?.clearCrosshairPosition()}
-            /* The cluster sits inside the element lightweight-charts was
-               built on, so a tap here also reaches the chart's own handlers
-               and leaves a crosshair stuck on screen — a scale button should
-               not be summoning a cursor. */
-            onPointerDown={(e) => e.stopPropagation()}
-            onPointerUp={(e) => e.stopPropagation()}
-          >
-            {/* Scale toggles.
-                These sit over the price axis, where every pixel competes with
-                the axis labels, and auto-scale is on by default — so a filled
-                box for the *resting* state meant every pane carried two bright
-                blocks at all times. An outline at rest is only marginally
-                quieter: it is still a box. So: no box at all at rest, just
-                dim text, and a solid light plate once the state is the
-                non-default one — the fill is the whole signal, so it has to
-                be unmistakable when it is there. */}
-            {/* `title` says what the tap will do, so it changes with the
-                state; `aria-label` is the control's stable name. */}
-            <button
-              onClick={toggleAutoScale}
-              title={autoScaleActive ? "Auto scale on — tap to set the scale yourself" : "Auto scale off — tap to fit the data"}
-              aria-label="Auto scale"
-              aria-pressed={autoScaleActive}
-              className={`flex h-[18px] w-[18px] [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 items-center justify-center rounded-[3px] text-[9px] font-semibold leading-none transition-colors ${
-                autoScaleActive
-                  ? "bg-tv-text/90 text-tv-bg"
-                  : "text-tv-text-dim hover:text-tv-text"
-              }`}
-            >
-              A
-            </button>
-            <button
-              onClick={toggleLog}
-              // "L" is TradingView's Logarithmic toggle; "Switch to linear" on
-              // the pressed button read as if L stood for linear.
-              title={isLog ? "Logarithmic scale: on" : "Logarithmic scale: off"}
-              aria-label="Logarithmic scale"
-              aria-pressed={isLog}
-              className={`flex h-[18px] w-[18px] [@media(hover:none)]:h-6 [@media(hover:none)]:w-6 items-center justify-center rounded-[3px] text-[9px] font-semibold leading-none transition-colors ${
-                isLog
-                  ? "bg-tv-text/90 text-tv-bg"
-                  : "text-tv-text-dim hover:text-tv-text"
-              }`}
-            >
-              L
-            </button>
-          </div>
-        );
-      })}
+      />
 
       {/* Top-left of main pane: symbol info + OHLC + Volume pill + EMA pills */}
       <div

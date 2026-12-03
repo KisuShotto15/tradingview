@@ -64,6 +64,10 @@ The product is **Kisu Charts**, served from `charts.kisushotto.com`. It was prev
 
 Next.js 16 App Router, React 19, TypeScript, Tailwind 4 + shadcn/ui (Base UI primitives), Zustand for state, Supabase for auth + persistence, `lightweight-charts` v5 for rendering. **Everything client-side** except thin API routes.
 
+### `PriceChart.tsx` is being split up
+
+At ~6000 lines it was where most regressions came from. Pieces move out as they become self-contained, with no behaviour change: `PaneScaleButtons.tsx` (the A/L buttons), `useFreehandDrawing.ts` (brush/highlighter, pure maths in `src/lib/chart/freehand.ts`), `price-chart-constants.ts` (timing constants, RSI/Stoch RSI palette, shared types) and `src/lib/chart/price-chart-math.ts`. An extracted hook takes the refs it needs as an argument rather than reaching for module state, and anything that registers a global slot still goes through the `active` gate described under "Chart layouts". Prefer extracting a block you are about to change over adding to the file, and cover it with an `e2e/` test first.
+
 ### Symbol identity (read this before touching anything symbol-related)
 
 A ticker string carries up to three pieces of meaning, and several bugs have come from conflating them:
