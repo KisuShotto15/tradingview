@@ -11,6 +11,7 @@ import {
   AreaSeries,
   CrosshairMode,
   PriceScaleMode,
+  MismatchDirection,
   createSeriesMarkers,
   type IChartApi,
   type ISeriesApi,
@@ -318,6 +319,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   /** Previous `subPanesHidden`, so the collapse effect can tell a real
    *  transition from a re-run caused by an indicator being toggled. */
   const prevSubPanesHiddenRef = useRef(false);
+  /** Sub-pane study maximized over the whole chart by a double-click (TradingView's
+   *  pane maximize), and every pane's stretch factor from before it. Per chart
+   *  and not persisted: it is a way of looking, not a setting. */
+  const [maximizedPane, setMaximizedPane] = useState<IndicatorKey | null>(null);
+  const preMaxStretchRef = useRef<number[] | null>(null);
   const firstPointRef = useRef<{ time: number; price: number } | null>(null);
   const placementPointsRef = useRef<Array<{ time: number; price: number }>>([]);
   // Last unconstrained cursor (time/price) — lets Shift snap the preview the
@@ -2020,22 +2026,58 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       }
       if (!hostKey) return;
 
-      // If ADX is in this pane (possibly as guest), check proximity to its line
-      if (idxMap.adx === clickedPane && state.indicators.adx && adxRef.current) {
-        const param = latestCrosshairParamRef.current;
-        if (param) {
-          const data = param.seriesData.get(adxRef.current);
-          if (data && "value" in data) {
-            const yCoord = adxRef.current.priceToCoordinate(data.value as number);
-            if (yCoord !== null && Math.abs(yCoord - relY) <= 10) {
-              state.setSettingsTarget("adx");
-              return;
-            }
-          }
-        }
+      // On (or right by) one of the study's lines → its settings. Anywhere
+      // else in the pane → maximize it over the whole chart, TradingView's
+      // double-click; a second one in the maximized pane restores the layout.
+      const lineKey = subPaneLineAt(clickedPane, relY - offsets[clickedPane].top, hostKey);
+      if (lineKey) {
+        state.setSettingsTarget(lineKey);
+        return;
       }
+      const plotW = chartRef.current?.timeScale().width() ?? rect.width;
+      if (e.clientX - rect.left > plotW) return;
+      setMaximizedPane((cur) => (cur ? null : hostKey));
+    }
 
-      state.setSettingsTarget(hostKey);
+    /**
+     * Which study's line the pane-relative `y` sits on, if any: a drawn line
+     * (a `LineSeries`, or a `BaselineSeries` with a visible line) whose value
+     * at the bar under the cursor is within a few pixels. Flat series are
+     * levels (the 30/70 rails, VuManChu's ±53/±60), not the study's lines, and
+     * filled areas with transparent edges are the RSI's fills — neither counts,
+     * or the rails alone would claim half of a short pane.
+     */
+    function subPaneLineAt(paneIdx: number, y: number, hostKey: IndicatorKey): IndicatorKey | null {
+      const chart = chartRef.current;
+      const param = latestCrosshairParamRef.current;
+      if (!chart || !param) return null;
+      const pane = chart.panes()[paneIdx];
+      if (!pane) return null;
+      const seen = (c: unknown) =>
+        typeof c === "string" && c !== "transparent" && !/rgba\([^)]*,\s*0(\.0+)?\s*\)$/.test(c);
+      for (const series of pane.getSeries()) {
+        const o = series.options() as unknown as Record<string, unknown>;
+        if (o.visible === false || o.lineVisible === false) continue;
+        const type = series.seriesType();
+        if (type === "Line") {
+          if (!seen(o.color)) continue;
+        } else if (type === "Baseline") {
+          if (!seen(o.topLineColor) && !seen(o.bottomLineColor)) continue;
+        } else continue;
+        const data = param.seriesData.get(series);
+        if (!data || !("value" in data)) continue;
+        const value = data.value as number;
+        const first = series.dataByIndex(0, MismatchDirection.NearestRight);
+        const last = series.dataByIndex(Number.MAX_SAFE_INTEGER, MismatchDirection.NearestLeft);
+        const flat =
+          !!first && !!last && "value" in first && "value" in last &&
+          first.value === value && last.value === value;
+        if (flat) continue;
+        const yc = series.priceToCoordinate(value);
+        if (yc === null || Math.abs((yc as number) - y) > 8) continue;
+        return series === adxRef.current ? "adx" : hostKey;
+      }
+      return null;
     }
 
     el.addEventListener("dblclick", onDblClick);
@@ -4358,6 +4400,42 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       // Pane 0 always exists once the chart is built; ignore a teardown race.
     }
   }, [mainPaneStretch, indicators]);
+
+  // Maximize / restore a sub-pane. Declared after every effect that sets a
+  // pane's stretch (the sub-pane builders and the price pane's share above),
+  // so toggling a study while maximized cannot pop the other panes back open.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const panes = chart.panes();
+    const idx = maximizedPane ? indicatorPaneIdxRef.current[maximizedPane as keyof typeof indicatorPaneIdxRef.current] : -1;
+    const valid = !!maximizedPane && indicators[maximizedPane] && idx > 0 && idx < panes.length;
+    if (maximizedPane && !valid) {
+      // Its study was removed (or moved into another pane): restore.
+      setMaximizedPane(null);
+      return;
+    }
+    try {
+      if (valid) {
+        if (!preMaxStretchRef.current) preMaxStretchRef.current = panes.map((p) => p.getStretchFactor());
+        panes.forEach((p, i) => p.setStretchFactor(i === idx ? 1 : 0));
+      } else if (preMaxStretchRef.current) {
+        const saved = preMaxStretchRef.current;
+        preMaxStretchRef.current = null;
+        panes.forEach((p, i) => {
+          if (i === 0) p.setStretchFactor(mainPaneStretch);
+          else if (subPanesHidden) p.setStretchFactor(0);
+          else p.setStretchFactor(saved[i] && saved[i] > 0 ? saved[i] : 1);
+        });
+      } else {
+        return;
+      }
+    } catch {
+      return;
+    }
+    requestAnimationFrame(() => recomputePaneOffsets());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maximizedPane, indicators, indicatorOverlays, mainPaneStretch, subPanesHidden]);
 
   // A new symbol or timeframe starts with no tick of its own.
   useEffect(() => {
