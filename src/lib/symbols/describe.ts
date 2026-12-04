@@ -1,5 +1,6 @@
 import { lookupCatalog } from "./catalog";
 import { stripExchangePrefix } from "./prefix";
+import { isTradfiBase, tradfiName } from "./tradfi";
 
 /**
  * Longest-first so "BTCUSDT" matches USDT, not USD, and "ETHBTC" still works.
@@ -45,6 +46,9 @@ export function describeSymbol(ticker: string): string {
   for (const q of QUOTES) {
     if (sym.length > q.length && sym.endsWith(q)) {
       const base = sym.slice(0, -q.length);
+      if (perp && isTradfiBase(base)) {
+        return `${tradfiName(base) ?? base} / ${NAMES[q] ?? q} TRADFI PERPETUAL`;
+      }
       const left = NAMES[base] ?? base;
       const right = NAMES[q] ?? q;
       return `${left} / ${right}${perp ? " PERPETUAL" : ""}`;

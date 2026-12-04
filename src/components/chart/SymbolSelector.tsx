@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { fetchExchangeSymbols } from "@/lib/binance/rest";
+import { tradfiCategory, tradfiName } from "@/lib/symbols/tradfi";
 import {
   isSyntheticExpression,
   extractSymbols,
@@ -85,6 +86,20 @@ function binanceToRow(s: SymbolInfo): SearchRow {
   // spell that out in the subtitle instead of repeating the decoration.
   const perp = s.quoteAsset.includes("(Perp)");
   const quote = s.quoteAsset.replace(" (Perp)", "");
+  if (s.tradfi) {
+    // A stock/index/metal perp: name it (the index ETFs carry "US500",
+    // "US100"… so those searches find them) and keep it off the coin icons.
+    const name = tradfiName(s.baseAsset) ?? s.baseAsset;
+    return {
+      symbol: s.symbol,
+      baseAsset: s.baseAsset,
+      quoteAsset: s.quoteAsset,
+      exchange: "Binance",
+      source: "binance",
+      category: tradfiCategory(s.baseAsset),
+      description: `${name} / ${quote} TradFi Perpetual · Binance`,
+    };
+  }
   return {
     symbol: s.symbol,
     baseAsset: s.baseAsset,

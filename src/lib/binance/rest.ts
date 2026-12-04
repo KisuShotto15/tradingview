@@ -1,5 +1,6 @@
 import type { Candle, SymbolInfo, Ticker24h, Timeframe } from "./types";
 import { stripExchangePrefix } from "@/lib/symbols/prefix";
+import { registerTradfiBases, TRADFI_CONTRACT_TYPE } from "@/lib/symbols/tradfi";
 
 const SPOT_BASE = "https://api.binance.com/api/v3";
 const FUTURES_BASE = "https://fapi.binance.com/fapi/v1";
@@ -127,15 +128,19 @@ export async function fetchExchangeSymbols(): Promise<SymbolInfo[]> {
       (s: { status: string; quoteAsset: string; contractType?: string }) =>
         s.status === "TRADING" &&
         s.quoteAsset === "USDT" &&
-        (s.contractType === "PERPETUAL" || !s.contractType),
+        // TradFi perps (stocks, index ETFs, metals) carry their own contract
+        // type; accepting only "PERPETUAL" hid every one of them.
+        (s.contractType === "PERPETUAL" || s.contractType === TRADFI_CONTRACT_TYPE || !s.contractType),
     )
     .map(
-      (s: { symbol: string; baseAsset: string; quoteAsset: string; status: string }) => ({
+      (s: { symbol: string; baseAsset: string; quoteAsset: string; status: string; contractType?: string }) => ({
         symbol: `${s.symbol}.P`,
         baseAsset: s.baseAsset,
         quoteAsset: `${s.quoteAsset} (Perp)`,
         status: s.status,
+        ...(s.contractType === TRADFI_CONTRACT_TYPE ? { tradfi: true } : {}),
       }),
     );
+  registerTradfiBases(cachedPerp!.filter((s) => s.tradfi).map((s) => s.baseAsset));
   return [...(cachedSpot ?? []), ...(cachedPerp ?? [])];
 }

@@ -41,4 +41,6 @@ export interface SymbolInfo {
   baseAsset: string;
   quoteAsset: string;
   status: string;
+  /** A TradFi perpetual (stock, index ETF, metal…), not a coin. */
+  tradfi?: boolean;
 }
