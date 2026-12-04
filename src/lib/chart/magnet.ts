@@ -1,9 +1,8 @@
 import type { ISeriesApi } from "lightweight-charts";
 import type { Candle } from "@/lib/binance/types";
 import { snapToLevels, type SnapStrength } from "@/lib/chart/snap";
-import { indicatorLevelsAt } from "@/lib/chart/indicator-levels";
 import { useChartStore } from "@/lib/store/chart-store";
-import { useDrawingsStore, inChartScope } from "@/lib/store/drawings-store";
+import { useDrawingsStore } from "@/lib/store/drawings-store";
 
 /**
  * How far, in CSS pixels, the weak magnet reaches beyond the thing it snaps
@@ -57,42 +56,26 @@ export function magnetRadius(
 }
 
 /**
- * The magnet, as every chart interaction should call it: snaps to the OHLC of
- * the bar under the cursor *or* to any level another drawing exposes at that
- * time (fib levels, channel rails, a position's entry/stop/target, …).
+ * The magnet, as every chart interaction should call it: snaps to the open,
+ * high, low or close of the bar under the cursor — the candles and nothing
+ * else. It used to pull to other drawings' levels (fib ladders, channel
+ * rails, a position's entry/stop/target) and to the price pane's EMA/VWAP
+ * lines as well; the user asked for the candles only, so neither is offered
+ * as a candidate any more. `snapToLevels` keeps its drawing/extra parameters
+ * for its tests, and is simply handed none.
  *
- * Kept out of `snap.ts` so that module stays pure and testable — this one
- * exists only to pull the current symbol's drawings off the store, which is
- * what every call site would otherwise have to plumb through by hand.
- *
- * `excludeId` must be the drawing being dragged: a shape that can snap to its
- * own levels sticks to its starting position and never moves.
+ * `excludeId` is kept for the call sites' sake; with no drawing levels in
+ * play there is nothing for it to exclude.
  */
 export function magnetSnap(
   price: number,
   time: number,
   candles: Candle[],
-  excludeId?: string,
+  _excludeId?: string,
   maxDistance?: number,
   strength: SnapStrength = "weak",
 ): number | null {
-  const { symbol, magnetIndicators } = useChartStore.getState();
-  const drawings = useDrawingsStore
-    .getState()
-    .drawings.filter((d) => inChartScope(d, symbol));
-  // The price pane's own studies, when the user has asked for them — but not
-  // for the Ctrl magnet, which is for the candles.
-  const extra = magnetIndicators && strength !== "hold" ? indicatorLevelsAt(time) : [];
-  return snapToLevels(
-    price,
-    time,
-    candles,
-    drawings,
-    excludeId,
-    maxDistance,
-    strength,
-    extra,
-  );
+  return snapToLevels(price, time, candles, [], undefined, maxDistance, strength, []);
 }
 
 /** Convenience for drag handlers: the drawing under the drag is the selected one. */

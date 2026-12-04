@@ -186,15 +186,24 @@ describe("the Ctrl (hold) magnet", () => {
     expect(snapToLevels(-5, 100, bars, [], undefined, REACH, "hold")).toBe(8);
     expect(snapToLevels(10.4, 100, bars, [], undefined, REACH, "hold")).toBe(10);
   });
-  it("ignores the indicators", () => {
+});
+
+describe("the magnet snaps to candles only", () => {
+  it("ignores indicator lines and other drawings' levels", async () => {
     useChartStore.setState({ magnetIndicators: true, symbol: "TEST" });
-    registerIndicatorLevels(() => [11.6]);
+    const { useDrawingsStore } = await import("@/lib/store/drawings-store");
+    useDrawingsStore.setState({
+      drawings: [{ ...drawingBase, id: "h", kind: "hline", symbol: "TEST", price: 11.6 } as unknown as Drawing],
+    });
+    registerIndicatorLevels(() => [11.5]);
     try {
-      // The toolbar's strong magnet takes the EMA at 11.6; the Ctrl one the high.
-      expect(magnetSnap(11.7, 100, bars, undefined, REACH, "strong")).toBe(11.6);
-      expect(magnetSnap(11.7, 100, bars, undefined, REACH, "hold")).toBe(12);
+      // An EMA at 11.5 and a horizontal line at 11.6: both ignored, the high wins.
+      for (const s of ["strong", "hold", "weak"] as const) {
+        expect(magnetSnap(11.7, 100, bars, undefined, REACH, s)).toBe(12);
+      }
     } finally {
       registerIndicatorLevels(null);
+      useDrawingsStore.setState({ drawings: [] });
     }
   });
 });

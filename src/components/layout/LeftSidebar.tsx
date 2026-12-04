@@ -97,8 +97,6 @@ export function LeftSidebar() {
   const magnetMode = useChartStore((s) => s.magnetMode);
   const magnetStrength = useChartStore((s) => s.magnetStrength);
   const setMagnetStrength = useChartStore((s) => s.setMagnetStrength);
-  const magnetIndicators = useChartStore((s) => s.magnetIndicators);
-  const toggleMagnetIndicators = useChartStore((s) => s.toggleMagnetIndicators);
   const toggleMagnetMode = useChartStore((s) => s.toggleMagnetMode);
   const { clear: clearDrawings, update } = useDrawings();
 
@@ -309,21 +307,6 @@ export function LeftSidebar() {
                   </span>
                 </DropdownMenuItem>
               ))}
-              <DropdownMenuItem
-                onClick={toggleMagnetIndicators}
-                aria-label="Snap to indicators"
-                className={cn("flex items-start gap-2 text-xs", magnetIndicators && "bg-tv-panel-hover")}
-              >
-                <Check
-                  className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", magnetIndicators ? "text-tv-text" : "opacity-0")}
-                />
-                <span className="flex min-w-0 flex-col">
-                  <span className="font-medium">Snap to indicators</span>
-                  <span className="text-[10px] text-tv-text-muted">
-                    Also pull to EMA and VWAP lines, not just candles
-                  </span>
-                </span>
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

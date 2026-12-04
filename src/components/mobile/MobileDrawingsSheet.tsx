@@ -52,8 +52,6 @@ export function MobileDrawingsSheet() {
   const toggleMagnetMode = useChartStore((s) => s.toggleMagnetMode);
   const magnetStrength = useChartStore((s) => s.magnetStrength);
   const setMagnetStrength = useChartStore((s) => s.setMagnetStrength);
-  const magnetIndicators = useChartStore((s) => s.magnetIndicators);
-  const toggleMagnetIndicators = useChartStore((s) => s.toggleMagnetIndicators);
   const selectedId = useDrawingsStore((s) => s.selectedId);
   const drawings = useDrawingsStore((s) => s.drawings);
   const layoutId = useChartStore((s) => s.activeLayoutId);
@@ -372,18 +370,6 @@ export function MobileDrawingsSheet() {
                 Settings
               </h3>
               <div className="overflow-hidden rounded-xl bg-tv-panel-hover">
-                <button
-                  onClick={toggleMagnetIndicators}
-                  className="flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-tv-text/10"
-                >
-                  <Magnet className="h-5 w-5 text-tv-text-muted" />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-sm font-medium text-tv-text">Snap to indicators</span>
-                    <span className="text-xs text-tv-text-muted">Pull to EMA and VWAP lines too</span>
-                  </div>
-                  <Toggle on={magnetIndicators} />
-                </button>
-                <div className="mx-3.5 h-px bg-tv-border" />
                 <button
                   onClick={onClear}
                   disabled={symbolDrawings === 0}
