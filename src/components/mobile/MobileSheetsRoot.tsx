@@ -10,6 +10,7 @@ import { MobileAlertsSheet } from "./MobileAlertsSheet";
 import { MobileJournalSheet } from "./MobileJournalSheet";
 import { MobileObjectsSheet } from "./MobileObjectsSheet";
 import { MobileTimeframeSheet } from "./MobileTimeframeSheet";
+import { MobileLayoutsSheet } from "./MobileLayoutsSheet";
 import { ApiKeyDialog } from "@/components/trading/ApiKeyDialog";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 
@@ -60,6 +61,7 @@ export function MobileSheetsRoot() {
       {sheet === "journal" && <MobileJournalSheet />}
       {sheet === "objects" && <MobileObjectsSheet />}
       {sheet === "timeframe" && <MobileTimeframeSheet />}
+      {sheet === "layouts" && <MobileLayoutsSheet />}
       {/* Headless SymbolSelector — renders only its dialog, no trigger. */}
       <SymbolSelector noTrigger />
       {/* Render ApiKeyDialog at root so it's reachable from mobile menu. */}

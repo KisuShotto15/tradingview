@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { drawingInLayout } from "@/lib/chart/saved-layouts";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import type { Drawing, DrawingKind } from "@/lib/drawings/types";
 import { cn } from "@/lib/utils";
@@ -67,12 +68,16 @@ function metaFor(kind: DrawingKind) {
 export function ObjectTreePanel() {
   const symbol = useChartStore((s) => s.symbol);
   const drawings = useDrawingsStore((s) => s.drawings);
+  const layoutId = useChartStore((s) => s.activeLayoutId);
   const selectedId = useDrawingsStore((s) => s.selectedId);
   const setSelected = useDrawingsStore((s) => s.setSelected);
   const { update, remove, reorder, setOrder } = useDrawings();
 
   // Front-most (last in the array) at the top of the list, TradingView-style.
-  const items = drawings.filter((d) => d.symbol === symbol).slice().reverse();
+  const items = drawings
+    .filter((d) => d.symbol === symbol && drawingInLayout(d, layoutId))
+    .slice()
+    .reverse();
 
   const draggedId = useRef<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);

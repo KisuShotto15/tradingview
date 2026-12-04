@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, Magnet, Search, Star, Trash2, X } from "lucide-react";
 import { useChartStore, type DrawingTool } from "@/lib/store/chart-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { drawingInLayout } from "@/lib/chart/saved-layouts";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { useMobileStore } from "@/lib/store/mobile-store";
 import { useBackHandler } from "@/lib/mobile/back-stack";
@@ -55,6 +56,7 @@ export function MobileDrawingsSheet() {
   const toggleMagnetIndicators = useChartStore((s) => s.toggleMagnetIndicators);
   const selectedId = useDrawingsStore((s) => s.selectedId);
   const drawings = useDrawingsStore((s) => s.drawings);
+  const layoutId = useChartStore((s) => s.activeLayoutId);
   const { clear: clearDrawings, update } = useDrawings();
   const closeSheet = useMobileStore((s) => s.closeSheet);
 
@@ -80,7 +82,9 @@ export function MobileDrawingsSheet() {
       selected.kind === "trendline" ||
       selected.kind === "ray");
   const alertOn = canAlert ? !!selected?.alert?.enabled : false;
-  const symbolDrawings = drawings.filter((d) => d.symbol === symbol).length;
+  const symbolDrawings = drawings.filter(
+    (d) => d.symbol === symbol && drawingInLayout(d, layoutId),
+  ).length;
 
   const sections = useMemo<Section[]>(() => {
     const favorites = favoriteTools

@@ -51,11 +51,11 @@ export async function deleteDrawingCloud(id: string) {
   await supabase.from("user_drawings").delete().eq("id", id);
 }
 
-export async function clearDrawingsCloud(symbol?: string) {
+/** Delete a set of drawings by id (clearing one layout's drawings). */
+export async function deleteDrawingsCloud(ids: string[]) {
+  if (ids.length === 0) return;
   const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return;
-  let q = supabase.from("user_drawings").delete().eq("user_id", user.id);
-  if (symbol) q = q.eq("symbol", symbol);
-  await q;
+  for (let i = 0; i < ids.length; i += 100) {
+    await supabase.from("user_drawings").delete().in("id", ids.slice(i, i + 100));
+  }
 }

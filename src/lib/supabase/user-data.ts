@@ -34,6 +34,8 @@ export interface VisualSettings {
   indicatorPresets?: ChartState["indicatorPresets"];
   /** Every watchlist, not only the active one (see `lib/watchlist/sync.ts`). */
   watchlists?: WatchlistSyncState;
+  /** Saved layouts and their tombstones (see `lib/chart/saved-layouts.ts`). */
+  layouts?: { list: ChartState["savedLayouts"]; deleted: string[] };
 }
 
 export interface CloudChartSettings {

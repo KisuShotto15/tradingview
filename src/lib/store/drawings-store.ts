@@ -2,6 +2,16 @@
 
 import { create } from "zustand";
 import type { Drawing } from "@/lib/drawings/types";
+import { useChartStore } from "@/lib/store/chart-store";
+import { drawingInLayout } from "@/lib/chart/saved-layouts";
+
+/**
+ * Whether a drawing is one of the open chart's: its symbol, and the saved
+ * layout that is open. Every list of "this chart's drawings" goes through it.
+ */
+export function inChartScope(d: Drawing, symbol: string): boolean {
+  return d.symbol === symbol && drawingInLayout(d, useChartStore.getState().activeLayoutId);
+}
 
 export type PlacementPhase = "idle" | "placing";
 
@@ -72,7 +82,7 @@ export const useDrawingsStore = create<DrawingsState>()((set, get) => ({
   clearDrawings: (symbol) =>
     set((s) => ({
       drawings: symbol
-        ? s.drawings.filter((d) => d.symbol !== symbol)
+        ? s.drawings.filter((d) => !inChartScope(d, symbol))
         : [],
       selectedId: null,
     })),
@@ -81,7 +91,7 @@ export const useDrawingsStore = create<DrawingsState>()((set, get) => ({
       // Slots (array indices) occupied by this symbol's drawings, in array order.
       const slots: number[] = [];
       s.drawings.forEach((d, i) => {
-        if (d.symbol === symbol) slots.push(i);
+        if (inChartScope(d, symbol)) slots.push(i);
       });
       const byId = new Map(s.drawings.map((d) => [d.id, d] as const));
       const next = [...s.drawings];
@@ -97,7 +107,7 @@ export const useDrawingsStore = create<DrawingsState>()((set, get) => ({
     const target = s.drawings.find((d) => d.id === id);
     if (!target) return;
     // Same-symbol siblings in array order (last = front-most / on top).
-    const ids = s.drawings.filter((d) => d.symbol === target.symbol).map((d) => d.id);
+    const ids = s.drawings.filter((d) => inChartScope(d, target.symbol)).map((d) => d.id);
     const from = ids.indexOf(id);
     let to = from;
     if (direction === "forward") to = Math.min(ids.length - 1, from + 1);

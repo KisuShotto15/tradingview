@@ -15,6 +15,7 @@ import {
 import { useAuth } from "./auth-context";
 import { mergeWatchlists } from "@/lib/watchlist/sync";
 import { mergePresets } from "@/lib/indicators/presets";
+import { mergeSavedLayouts } from "@/lib/chart/saved-layouts";
 import {
   applyCandlePalette,
   CANDLE_PALETTE_VERSION,
@@ -48,6 +49,8 @@ export function useCloudSync() {
   const watchlists = useChartStore((s) => s.watchlists);
   const activeWatchlistId = useChartStore((s) => s.activeWatchlistId);
   const deletedWatchlistIds = useChartStore((s) => s.deletedWatchlistIds);
+  const savedLayouts = useChartStore((s) => s.savedLayouts);
+  const deletedLayoutIds = useChartStore((s) => s.deletedLayoutIds);
 
   const setSymbol = useChartStore((s) => s.setSymbol);
   const setTimeframe = useChartStore((s) => s.setTimeframe);
@@ -63,7 +66,16 @@ export function useCloudSync() {
         loadWatchlistItems(),
       ]);
 
-      if (settings) {
+      /*
+       * Once layouts are synced, the row's top-level symbol, studies and
+       * styles are just whichever layout the *other* device had open. Laying
+       * them over this device's open layout would overwrite it (and autosave
+       * would then store the result in it), so they are only read from a row
+       * written before layouts existed; after that the open layout comes from
+       * the merged list below.
+       */
+      const cloudLayouts = settings?.visual_settings?.layouts;
+      if (settings && !cloudLayouts) {
         setSymbol(settings.symbol);
         setTimeframe(settings.timeframe);
         useChartStore.setState({
@@ -74,6 +86,8 @@ export function useCloudSync() {
           // as `undefined` on every sign-in.
           config: { ...DEFAULT_CONFIG, ...(settings.config ?? {}) },
         });
+      }
+      if (settings) {
 
         // Ajustes visuales: colores, estilos de indicadores, EMAs, chartType
         const vs = settings.visual_settings;
@@ -90,11 +104,13 @@ export function useCloudSync() {
                   ? applyCandlePalette(vs.chartColors)
                   : vs.chartColors,
             }),
-            ...(vs.adxStyle      && { adxStyle:      vs.adxStyle }),
-            ...(vs.squeezeStyle  && { squeezeStyle:  vs.squeezeStyle }),
-            ...(vs.keyLevels     && { keyLevels:     vs.keyLevels }),
-            ...(vs.userEMAs      !== undefined && { userEMAs: vs.userEMAs }),
-            ...(vs.chartType     && { chartType:     vs.chartType }),
+            ...(!cloudLayouts && {
+              ...(vs.adxStyle      && { adxStyle:      vs.adxStyle }),
+              ...(vs.squeezeStyle  && { squeezeStyle:  vs.squeezeStyle }),
+              ...(vs.keyLevels     && { keyLevels:     vs.keyLevels }),
+              ...(vs.userEMAs      !== undefined && { userEMAs: vs.userEMAs }),
+              ...(vs.chartType     && { chartType:     vs.chartType }),
+            }),
             /*
              * Merged per kind under what this device already has, not
              * replaced: a row written before these fields were synced has
@@ -112,6 +128,31 @@ export function useCloudSync() {
               indicatorPresets: mergePresets(useChartStore.getState().indicatorPresets, vs.indicatorPresets),
             }),
           });
+        }
+      }
+
+      if (cloudLayouts && Array.isArray(cloudLayouts.list)) {
+        const st = useChartStore.getState();
+        st.ensureLayouts();
+        const local = useChartStore.getState();
+        const before = local.savedLayouts.find((l) => l.id === local.activeLayoutId);
+        const deleted = [...new Set([...local.deletedLayoutIds, ...(cloudLayouts.deleted ?? [])])];
+        const merged = mergeSavedLayouts(local.savedLayouts, cloudLayouts.list, deleted);
+        const after = merged.find((l) => l.id === local.activeLayoutId);
+        if (merged.length === 0) {
+          useChartStore.setState({ savedLayouts: [], deletedLayoutIds: deleted });
+          useChartStore.getState().ensureLayouts();
+        } else if (!after) {
+          // The open layout was deleted elsewhere: open the most recent one.
+          const next = merged.slice().sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0];
+          useChartStore.setState({ savedLayouts: merged, deletedLayoutIds: deleted, activeLayoutId: next.id });
+          useChartStore.getState().applyOpenLayout();
+        } else {
+          useChartStore.setState({ savedLayouts: merged, deletedLayoutIds: deleted });
+          // Saved more recently on another device: show that version.
+          if (!before || after.updatedAt > before.updatedAt) {
+            useChartStore.getState().applyOpenLayout();
+          }
         }
       }
 
@@ -202,6 +243,7 @@ export function useCloudSync() {
             activeId: activeWatchlistId,
             deleted: deletedWatchlistIds,
           },
+          layouts: { list: savedLayouts, deleted: deletedLayoutIds },
         },
       });
     }, DEBOUNCE_MS);
@@ -214,6 +256,7 @@ export function useCloudSync() {
     chartColors, adxStyle, squeezeStyle, keyLevels, userEMAs, chartType,
     toolDefaults, drawingTemplates, indicatorPresets,
     watchlists, activeWatchlistId, deletedWatchlistIds,
+    savedLayouts, deletedLayoutIds,
   ]);
 
   // ── Sync debounced de watchlist (items completos con labels) ─────────────

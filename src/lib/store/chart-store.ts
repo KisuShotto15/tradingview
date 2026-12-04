@@ -20,6 +20,13 @@ import { unifiedHistory, isApplyingHistory, withoutHistory } from "@/lib/history
 import type { ChartStateSnapshot } from "@/lib/history";
 import type { WatchSort } from "@/lib/watchlist/sort";
 import type { IndicatorPreset } from "@/lib/indicators/presets";
+import {
+  MAIN_LAYOUT_ID,
+  captureLayoutState,
+  uniqueLayoutName,
+  type LayoutState,
+  type SavedLayout,
+} from "@/lib/chart/saved-layouts";
 
 export type IndicatorKey =
   | "rsi"
@@ -491,6 +498,16 @@ export interface ChartState {
    * settings dialog. See `src/lib/indicators/presets.ts`.
    */
   indicatorPresets: Partial<Record<IndicatorKey, IndicatorPreset[]>>;
+  /**
+   * Named workspaces (TradingView's saved layouts). The live fields above are
+   * the open layout's; `savedLayouts` holds each layout's stored copy. See
+   * `src/lib/chart/saved-layouts.ts`.
+   */
+  savedLayouts: SavedLayout[];
+  activeLayoutId: string;
+  deletedLayoutIds: string[];
+  /** Save the open layout on every change (TradingView's "Autosave"). */
+  layoutAutosave: boolean;
   /** User watchlists with sections/labels */
   watchlists: Watchlist[];
   activeWatchlistId: string;
@@ -582,6 +599,22 @@ export interface ChartState {
   deleteDrawingTemplate: (kind: string, templateId: string) => void;
   saveIndicatorPreset: (key: IndicatorKey, name: string, values: Partial<IndicatorConfig>) => void;
   deleteIndicatorPreset: (key: IndicatorKey, presetId: string) => void;
+  /** Seed the first layout from the live state when there is none yet. */
+  ensureLayouts: () => void;
+  /** Store the live state into the open layout. */
+  saveLayout: () => void;
+  /** Replace the live state with the open layout's stored copy (after a sync). */
+  applyOpenLayout: () => void;
+  /** Open another layout: the live chart state becomes its stored copy. */
+  switchLayout: (id: string, opts?: { saveCurrent?: boolean }) => void;
+  /** New layout with default studies on the current symbol; opens it. */
+  createLayout: (name: string, opts?: { saveCurrent?: boolean }) => string;
+  /** Copy of the open layout (drawings are copied by the caller); opens it. */
+  copyLayout: (name: string) => string;
+  renameLayout: (id: string, name: string) => void;
+  deleteLayout: (id: string) => void;
+  toggleLayoutStar: (id: string) => void;
+  setLayoutAutosave: (v: boolean) => void;
   createWatchlist: (name: string) => string;
   renameWatchlist: (id: string, name: string) => void;
   /** Set (or clear, with undefined) the list's quick-switch emoji. */
@@ -641,9 +674,54 @@ function initialWatchlists(): {
   };
 }
 
+/**
+ * Lay a stored layout over the live state, filling anything the layout was
+ * saved without (a field or a study added since) from the store's defaults —
+ * the same reasoning as the persist `merge` below.
+ */
+function applyLayoutState(
+  state: LayoutState,
+  defaults: ChartState,
+): Partial<ChartState> {
+  const st = state as Partial<ChartState>;
+  const next: Partial<ChartState> = {};
+  for (const [k, v] of Object.entries(st)) {
+    if (v !== undefined) (next as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(v));
+  }
+  next.config = { ...DEFAULT_CONFIG, ...(st.config ?? {}) };
+  next.indicators = { ...defaults.indicators, ...(st.indicators ?? {}) };
+  next.hidden = { ...defaults.hidden, ...(st.hidden ?? {}) };
+  const layout: LayoutKind = st.layout ?? DEFAULT_LAYOUT;
+  const panes = reconcilePanes(
+    layout,
+    st.panes,
+    st.symbol ?? defaults.symbol,
+    st.timeframe ?? defaults.timeframe,
+  );
+  const activePaneId = resolveActivePane(panes, st.activePaneId);
+  const active = panes.find((x) => x.id === activePaneId)!;
+  return {
+    ...next,
+    layout,
+    panes,
+    activePaneId,
+    symbol: active.symbol,
+    timeframe: active.timeframe,
+  };
+}
+
+/** Every layout field missing from `state` reset to the defaults. */
+function withLayoutDefaults(state: LayoutState, defaults: ChartState): LayoutState {
+  return { ...captureLayoutState(defaults), ...state };
+}
+
 export const useChartStore = create<ChartState>()(
   persist(
     (set, get) => ({
+      savedLayouts: [],
+      activeLayoutId: MAIN_LAYOUT_ID,
+      deletedLayoutIds: [],
+      layoutAutosave: true,
       symbol: "BTCUSDT",
       chartType: "candles" as ChartType,
       timeframe: "15m" as Timeframe,
@@ -1119,6 +1197,165 @@ export const useChartStore = create<ChartState>()(
             [kind]: (s.drawingTemplates[kind] ?? []).filter((t) => t.id !== templateId),
           },
         })),
+      ensureLayouts: () => {
+        const st = get();
+        if (st.savedLayouts.some((l) => l.id === st.activeLayoutId)) return;
+        const now = Date.now();
+        // An active id with no layout behind it (first run, or the open
+        // layout deleted on another device): store the live state under it.
+        const id = st.savedLayouts.length === 0 ? MAIN_LAYOUT_ID : st.activeLayoutId;
+        set({
+          activeLayoutId: id,
+          savedLayouts: [
+            ...st.savedLayouts,
+            {
+              id,
+              name: uniqueLayoutName(st.savedLayouts.length === 0 ? "Main" : "Recovered", st.savedLayouts),
+              updatedAt: now,
+              lastUsedAt: now,
+              state: captureLayoutState(st),
+            },
+          ],
+        });
+      },
+
+      saveLayout: () => {
+        get().ensureLayouts();
+        const st = get();
+        const now = Date.now();
+        set({
+          savedLayouts: st.savedLayouts.map((l) =>
+            l.id === st.activeLayoutId
+              ? { ...l, state: captureLayoutState(st), updatedAt: now, lastUsedAt: now }
+              : l,
+          ),
+        });
+      },
+
+      applyOpenLayout: () => {
+        const st = get();
+        const open = st.savedLayouts.find((l) => l.id === st.activeLayoutId);
+        if (!open) return;
+        const defaults = useChartStore.getInitialState();
+        withoutHistory(() => {
+          set(applyLayoutState(withLayoutDefaults(open.state, defaults), defaults));
+          set((cur) => ({
+            savedLayouts: cur.savedLayouts.map((l) =>
+              l.id === cur.activeLayoutId ? { ...l, state: captureLayoutState(cur) } : l,
+            ),
+          }));
+        });
+        unifiedHistory.clear();
+      },
+
+      switchLayout: (id, opts) => {
+        get().ensureLayouts();
+        const st = get();
+        const target = st.savedLayouts.find((l) => l.id === id);
+        if (!target || id === st.activeLayoutId) return;
+        if (opts?.saveCurrent ?? st.layoutAutosave) get().saveLayout();
+        const now = Date.now();
+        withoutHistory(() => {
+          set((cur) => ({
+            ...applyLayoutState(
+              withLayoutDefaults(target.state, useChartStore.getInitialState()),
+              useChartStore.getInitialState(),
+            ),
+            activeLayoutId: id,
+          }));
+          // Store the layout as it was applied (defaults filled in, panes
+          // reconciled), or the menu would read that normalisation as an edit.
+          set((cur) => ({
+            savedLayouts: cur.savedLayouts.map((l) =>
+              l.id === id ? { ...l, lastUsedAt: now, state: captureLayoutState(cur) } : l,
+            ),
+          }));
+        });
+        // Undo across workspaces would replay one layout's edits onto another.
+        unifiedHistory.clear();
+      },
+
+      createLayout: (name, opts) => {
+        get().ensureLayouts();
+        const st = get();
+        const defaults = useChartStore.getInitialState();
+        const id = randomId();
+        const now = Date.now();
+        const state = captureLayoutState({
+          ...defaults,
+          // A blank layout, but on the chart you were looking at.
+          symbol: st.symbol,
+          timeframe: st.timeframe,
+          layout: DEFAULT_LAYOUT,
+          panes: [{ id: "p1", symbol: st.symbol, timeframe: st.timeframe }],
+          activePaneId: "p1",
+          userEMAs: defaults.userEMAs.map((e) => ({ ...e, id: randomId() })),
+        });
+        set({
+          savedLayouts: [
+            ...st.savedLayouts,
+            { id, name: uniqueLayoutName(name, st.savedLayouts), updatedAt: now, lastUsedAt: now, state },
+          ],
+        });
+        get().switchLayout(id, opts);
+        return id;
+      },
+
+      copyLayout: (name) => {
+        get().ensureLayouts();
+        const st = get();
+        const id = randomId();
+        const now = Date.now();
+        set({
+          savedLayouts: [
+            ...st.savedLayouts,
+            {
+              id,
+              name: uniqueLayoutName(name, st.savedLayouts),
+              updatedAt: now,
+              lastUsedAt: now,
+              state: captureLayoutState(st),
+            },
+          ],
+        });
+        // The copy is taken from the live state, so the open layout keeps its
+        // own unsaved edits only if autosave would have kept them anyway.
+        get().switchLayout(id);
+        return id;
+      },
+
+      renameLayout: (id, name) => {
+        const clean = name.trim();
+        if (!clean) return;
+        set((st) => ({
+          savedLayouts: st.savedLayouts.map((l) =>
+            l.id === id ? { ...l, name: clean, updatedAt: Date.now() } : l,
+          ),
+        }));
+      },
+
+      deleteLayout: (id) =>
+        set((st) => {
+          // The open layout cannot go: the chart has to be showing one.
+          if (id === st.activeLayoutId || !st.savedLayouts.some((l) => l.id === id)) return {};
+          return {
+            savedLayouts: st.savedLayouts.filter((l) => l.id !== id),
+            deletedLayoutIds: [...st.deletedLayoutIds, id],
+          };
+        }),
+
+      toggleLayoutStar: (id) =>
+        set((st) => ({
+          savedLayouts: st.savedLayouts.map((l) =>
+            l.id === id ? { ...l, starred: !l.starred, updatedAt: Date.now() } : l,
+          ),
+        })),
+
+      setLayoutAutosave: (layoutAutosave) => {
+        set({ layoutAutosave });
+        if (layoutAutosave) get().saveLayout();
+      },
+
       createWatchlist: (name) => {
         const id = randomId();
         set((state) => ({
@@ -1499,6 +1736,10 @@ export const useChartStore = create<ChartState>()(
         toolDefaults: s.toolDefaults,
         drawingTemplates: s.drawingTemplates,
         indicatorPresets: s.indicatorPresets,
+        savedLayouts: s.savedLayouts,
+        activeLayoutId: s.activeLayoutId,
+        deletedLayoutIds: s.deletedLayoutIds,
+        layoutAutosave: s.layoutAutosave,
         watchlists: s.watchlists,
         activeWatchlistId: s.activeWatchlistId,
         deletedWatchlistIds: s.deletedWatchlistIds,

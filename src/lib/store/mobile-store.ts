@@ -21,7 +21,8 @@ interface MobileState {
     | "alerts"
     | "apiKey"
     | "journal"
-    | "objects";
+    | "objects"
+    | "layouts";
   openSheet: (s: NonNullable<MobileState["sheet"]>) => void;
   closeSheet: () => void;
 }

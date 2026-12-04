@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Layers, Magnet, MoreHorizontal, Pencil, Redo2, Rewind, Undo2 } from "lucide-react";
+import { LayoutTemplate, Layers, Magnet, MoreHorizontal, Pencil, Redo2, Rewind, Undo2 } from "lucide-react";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
 import { useDrawings } from "@/lib/supabase/use-drawings";
@@ -214,6 +214,13 @@ export function ChartScreen() {
         <div className="shrink-0">
           <SnapshotButton />
         </div>
+        <button
+          onClick={() => openSheet("layouts")}
+          className="shrink-0 rounded p-1.5 text-tv-text-muted active:bg-tv-panel-hover"
+          aria-label="Layouts"
+        >
+          <LayoutTemplate className="h-4 w-4" />
+        </button>
       </footer>
     </div>
   );

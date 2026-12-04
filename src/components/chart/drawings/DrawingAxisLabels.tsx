@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import type { IPriceLine, ISeriesApi } from "lightweight-charts";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { useChartStore } from "@/lib/store/chart-store";
+import { drawingInLayout } from "@/lib/chart/saved-layouts";
 
 /**
  * Puts the price of every horizontal drawing on the price scale.
@@ -30,6 +32,7 @@ export function DrawingAxisLabels({
   symbol: string;
 }) {
   const drawings = useDrawingsStore((s) => s.drawings);
+  const layoutId = useChartStore((s) => s.activeLayoutId);
   const linesRef = useRef<Map<string, IPriceLine>>(new Map());
 
   useEffect(() => {
@@ -37,7 +40,7 @@ export function DrawingAxisLabels({
     const map = linesRef.current;
 
     const want = drawings.flatMap((d) => {
-      if (d.symbol !== symbol || d.hidden) return [];
+      if (d.symbol !== symbol || d.hidden || !drawingInLayout(d, layoutId)) return [];
       if (d.kind === "hline") return [{ id: d.id, price: d.price, color: d.color ?? "#2962ff" }];
       if (d.kind === "hray") return [{ id: d.id, price: d.anchor.price, color: d.color ?? "#2962ff" }];
       return [];

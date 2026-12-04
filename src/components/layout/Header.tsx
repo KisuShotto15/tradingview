@@ -7,6 +7,7 @@ import { ChartTypeSelector } from "@/components/chart/ChartTypeSelector";
 import { LayoutSelector } from "@/components/chart/LayoutSelector";
 import { IndicatorMenu } from "@/components/chart/IndicatorMenu";
 import { SnapshotButton } from "@/components/chart/SnapshotButton";
+import { SavedLayoutMenu } from "@/components/chart/layouts/SavedLayoutMenu";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -104,6 +105,8 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-2">
+        <SavedLayoutMenu />
+        <Separator orientation="vertical" className="h-6 bg-tv-border" />
         <SnapshotButton />
         <Tooltip>
           <TooltipTrigger

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { drawingInLayout } from "@/lib/chart/saved-layouts";
 import { useChartStore } from "@/lib/store/chart-store";
 import { logicalToX, timeToX, timeframeToSeconds } from "@/lib/chart/coords";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
@@ -53,6 +54,7 @@ export function DrawingsLayer({
   renderTick,
 }: Props) {
   const drawings = useDrawingsStore((s) => s.drawings);
+  const layoutId = useChartStore((s) => s.activeLayoutId);
   const selectedId = useDrawingsStore((s) => s.selectedId);
   const setSelected = useDrawingsStore((s) => s.setSelected);
   const setEditing = useDrawingsStore((s) => s.setEditing);
@@ -68,7 +70,9 @@ export function DrawingsLayer({
 
   if (!chart || !candleSeries) return null;
 
-  const visible = drawings.filter((d) => d.symbol === symbol && !d.hidden);
+  const visible = drawings.filter(
+    (d) => d.symbol === symbol && !d.hidden && drawingInLayout(d, layoutId),
+  );
 
   const clipH = mainPaneHeight ?? height;
   const clipW = chartAreaWidth && chartAreaWidth > 0 ? chartAreaWidth : width;

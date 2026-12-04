@@ -9,8 +9,7 @@ import {
   Palette,
   Settings,
   ShieldCheck,
-  User,
-} from "lucide-react";
+  User, LayoutTemplate } from "lucide-react";
 import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
@@ -27,6 +26,9 @@ export function MenuScreen() {
   const testnet = useTradingStore((s) => s.testnet);
   const exchange = useTradingStore((s) => s.exchange);
   const openSheet = useMobileStore((s) => s.openSheet);
+  const layoutName = useChartStore(
+    (s) => s.savedLayouts.find((l) => l.id === s.activeLayoutId)?.name,
+  );
   const exLabel = exchange === "bybit" ? "Bybit" : "Binance";
   const activeAlerts = useAlertsStore((s) => s.alerts.filter((a) => a.enabled).length);
   const activeDrawingAlerts = useDrawingsStore(
@@ -79,6 +81,12 @@ export function MenuScreen() {
       </Section>
 
       <Section title="Chart">
+        <Row
+          icon={LayoutTemplate}
+          label="Layouts"
+          hint={layoutName}
+          onClick={() => openSheet("layouts")}
+        />
         <Row
           icon={Activity}
           label="Indicators"

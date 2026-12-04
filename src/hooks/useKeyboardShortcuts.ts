@@ -69,6 +69,14 @@ export function useKeyboardShortcuts() {
         return;
       }
 
+      // Ctrl/Cmd+S saves the open layout, as in TradingView (and keeps the
+      // browser's "Save page" dialog out of the way).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        useChartStore.getState().saveLayout();
+        return;
+      }
+
       const isUndo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z";
       const isRedo =
         ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "z") ||

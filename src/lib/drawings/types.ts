@@ -47,6 +47,8 @@ interface BaseDrawing {
    *  object-tree ordering survives a reload; higher = painted on top. */
   z?: number;
   alert?: AlertConfig | null;
+  /** Saved layout the drawing belongs to (unset = the first one, "main"). */
+  layoutId?: string;
 }
 
 export interface HLineDrawing extends BaseDrawing {

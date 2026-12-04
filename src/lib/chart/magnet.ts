@@ -3,7 +3,7 @@ import type { Candle } from "@/lib/binance/types";
 import { snapToLevels, type SnapStrength } from "@/lib/chart/snap";
 import { indicatorLevelsAt } from "@/lib/chart/indicator-levels";
 import { useChartStore } from "@/lib/store/chart-store";
-import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { useDrawingsStore, inChartScope } from "@/lib/store/drawings-store";
 
 /**
  * How far, in CSS pixels, the weak magnet reaches beyond the thing it snaps
@@ -79,7 +79,7 @@ export function magnetSnap(
   const { symbol, magnetIndicators } = useChartStore.getState();
   const drawings = useDrawingsStore
     .getState()
-    .drawings.filter((d) => d.symbol === symbol);
+    .drawings.filter((d) => inChartScope(d, symbol));
   // The price pane's own studies, when the user has asked for them — but not
   // for the Ctrl magnet, which is for the candles.
   const extra = magnetIndicators && strength !== "hold" ? indicatorLevelsAt(time) : [];
