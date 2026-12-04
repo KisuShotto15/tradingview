@@ -117,13 +117,29 @@ export interface MagnetModifiers {
  * Every snap call site asks this, so the rule lives in one place; a handler
  * that reimplements `ctrlKey || magnetMode` loses the "off" half of it.
  */
-export function magnetFor(ev?: MagnetModifiers | null): {
+export function magnetFor(
+  ev?: MagnetModifiers | null,
+  opts: { release?: boolean } = {},
+): {
   on: boolean;
   strength: SnapStrength;
 } {
   const held = Boolean(ev?.ctrlKey || ev?.metaKey);
   const { magnetMode, magnetStrength } = useChartStore.getState();
-  if (magnetMode) return { on: !held, strength: magnetStrength };
+  if (magnetMode) {
+    /*
+     * The strong magnet *placing* a point (or dragging one anchor) holds on to
+     * the bar's column however far above the high or below the low the aim
+     * is — "regardless of the distance", as TradingView words it. Its release
+     * at the outermost level (`snapToLevels`) belongs only to moving a whole
+     * line by its body, where pinning it to the high made the pane above
+     * unreachable; applied to placement as well, aiming a phone's cursor above
+     * or below a candle left the point loose, reported as "the magnet does not
+     * work on mobile".
+     */
+    const strength = magnetStrength === "strong" && !opts.release ? "hold" : magnetStrength;
+    return { on: !held, strength };
+  }
   // Summoned with the key: candles only, no release (`SnapStrength`).
   return { on: held, strength: "hold" };
 }

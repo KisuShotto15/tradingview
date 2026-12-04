@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { IChartApi, ISeriesApi } from "lightweight-charts";
+import type { IChartApi, IPriceLine, ISeriesApi } from "lightweight-charts";
 import { candlesRef } from "@/lib/chart/candles-ref";
 import { formatCountdown, secondsToBarClose } from "@/lib/chart/countdown";
 import { readableTextOn } from "@/lib/chart/contrast";
@@ -9,40 +9,38 @@ import { formatPrice } from "@/lib/format";
 import { useChartStore } from "@/lib/store/chart-store";
 import type { Timeframe } from "@/lib/binance/types";
 
-/** Line height inside the block. */
+/** Height of the plate's first line: exactly lightweight-charts' own axis
+ *  label at the chart's 12px font (12 + 2 × 2.5 padding), because that label
+ *  sits under it and is what the axis aligns every other label against. */
+const FIRST_H = 17;
+/** Height of each further line (change, countdown). */
 const LINE_H = 15;
 
 /**
  * The plate is as tall as the lines it carries: price, change and — only when
  * the countdown is switched on in chart settings — the time to the bar's
- * close. It used to be mounted only while the countdown was on, which left
- * lightweight-charts' own last-value label to be covered by the crosshair's
- * label with nothing able to move either one. The plate now always stands in
- * for that label, and turning the countdown off removes the countdown rather
- * than the price.
+ * close.
  */
 function blockH(lines: number): number {
-  return LINE_H * lines;
+  return FIRST_H + LINE_H * (lines - 1);
 }
 
-/**
- * How far the plate reaches left of the price axis, into the plot.
- *
- * The axis is only ever as wide as its own labels, and the plate carries a
- * price of the same length plus padding — so sized to the axis it clipped the
- * last digits of its own number. Overhanging is also what the venues do: the
- * block is the one readout you look for, so it is allowed to sit proud of the
- * scale. Kept small enough that it covers only the last bar or two.
- */
-const OVERHANG = 16;
+/** Font size that fits `chars` characters across the axis, up to 12px. */
+function fitFont(axisW: number, chars: number): number {
+  return Math.max(8, Math.min(12, Math.floor((axisW - 6) / (chars * 0.62))));
+}
 
 /** Half the height of lightweight-charts' own crosshair price label. */
 const CROSSHAIR_LABEL_HALF = 11;
 
-/** Where the plate's top edge lands, clamped inside the pane. */
+/**
+ * Where the plate's top edge lands: its first line centred on the price, the
+ * way the native label under it is, and the rest hanging below — clamped
+ * inside the pane, where the native label clamps too.
+ */
 function plateTop(y: number, paneHeight: number, lines: number): number {
   const h = blockH(lines);
-  let top = y - h / 2;
+  let top = y - FIRST_H / 2;
   if (top + h > paneHeight) top = paneHeight - h;
   if (top < 0) top = 0;
   return top;
@@ -59,6 +57,16 @@ function plateCentre(
   if (y === null) return null;
   return plateTop(y as number, paneHeight, lines) + blockH(lines) / 2;
 }
+
+/** Transparent label options for the room reserved under the price. */
+const RESERVED = {
+  color: "rgba(0,0,0,0)",
+  axisLabelColor: "rgba(0,0,0,0)",
+  axisLabelTextColor: "rgba(0,0,0,0)",
+  lineVisible: false,
+  axisLabelVisible: true,
+  title: "",
+} as const;
 
 interface Props {
   chart: IChartApi | null;
@@ -137,7 +145,13 @@ export function BarCountdown({
    * alternative — writing the computed position during render — is the thing
    * that makes a render depend on the previous one.
    */
-  const placeRef = useRef({ lastPrice, mainPaneHeight, lines });
+  const placeRef = useRef<{ lastPrice: number | null; mainPaneHeight: number; lines: number }>({
+    lastPrice,
+    mainPaneHeight,
+    lines,
+  });
+  /** The invisible labels holding the plate's extra lines' room on the axis. */
+  const reservedRef = useRef<IPriceLine[]>([]);
 
   useEffect(() => {
     if (!showCountdown) return;
@@ -146,8 +160,63 @@ export function BarCountdown({
   }, [showCountdown]);
 
   useEffect(() => {
-    placeRef.current = { lastPrice, mainPaneHeight, lines };
+    const close = candlesRef.current[candlesRef.current.length - 1]?.close ?? null;
+    placeRef.current = { lastPrice: lastPrice === null ? null : close, mainPaneHeight, lines };
   });
+
+  /*
+   * Room on the axis for the plate's second and third lines.
+   *
+   * lightweight-charts stacks its axis labels so they never overlap, anchored
+   * on the main series' own last-value label, which never moves and wins a
+   * tie with any label at the same price. That label is kept on under the
+   * plate's first line (see PriceChart), so the first line is safe; the lines
+   * below it are HTML the library knows nothing about, and a drawing's label
+   * or the Low tag just under the last price slid beneath them. So each extra
+   * line gets a transparent price line a hair below the last price: in the
+   * library's stacking they come straight after the anchor and are pushed down
+   * one label height each, and every real label below is pushed past them.
+   */
+  useEffect(() => {
+    const series = candleSeries;
+    if (!series) return;
+    const want = lastPrice === null ? 0 : lines - 1;
+    const list = reservedRef.current;
+    while (list.length > want) {
+      const line = list.pop()!;
+      try {
+        series.removePriceLine(line);
+      } catch {
+        // Series already gone.
+      }
+    }
+    if (want === 0) return;
+    const close = candlesRef.current[candlesRef.current.length - 1]?.close;
+    if (close === undefined) return;
+    const y = series.priceToCoordinate(close);
+    if (y === null) return;
+    const below = series.coordinateToPrice((y as number) + 0.05);
+    if (below === null) return;
+    const price = below as number;
+    for (const line of list) {
+      if (line.options().price !== price) line.applyOptions({ price });
+    }
+    while (list.length < want) list.push(series.createPriceLine({ ...RESERVED, price }));
+  });
+
+  useEffect(() => {
+    const series = candleSeries;
+    const list = reservedRef.current;
+    return () => {
+      for (const line of list.splice(0)) {
+        try {
+          series?.removePriceLine(line);
+        } catch {
+          // Series already gone.
+        }
+      }
+    };
+  }, [candleSeries]);
 
   useEffect(() => {
     if (!chart || !candleSeries) return;
@@ -189,7 +258,11 @@ export function BarCountdown({
   // No room for the chip (price scale hidden or chart not laid out yet).
   if (axisW < 24) return null;
 
-  const y = candleSeries.priceToCoordinate(lastPrice);
+  // Positioned on the series' own last close — where the native label under
+  // it sits — rather than the separately throttled `lastPrice`, so the two
+  // can never part.
+  const price = last.close;
+  const y = candleSeries.priceToCoordinate(price);
   if (y === null) return null;
 
   // Centred on the price, clamped so it never hangs off either edge of the
@@ -204,6 +277,14 @@ export function BarCountdown({
   const bg = up ? chartColors.borderUp : chartColors.borderDown;
   const fg = readableTextOn(bg);
 
+  const priceText = formatPrice(price);
+  const pctText = lastPct === null ? null : `${lastPct >= 0 ? "+" : ""}${lastPct.toFixed(2)}%`;
+  const countdownText = showCountdown ? formatCountdown(remaining) : "";
+  const fontSize = fitFont(
+    axisW,
+    Math.max(priceText.length, pctText?.length ?? 0, countdownText.length),
+  );
+
   const crossTop =
     cross === null
       ? 0
@@ -212,12 +293,15 @@ export function BarCountdown({
   return (
     <>
     <div
-      className="pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-sm text-[10px] font-semibold tabular-nums leading-none"
+      className="pointer-events-none absolute z-10 flex flex-col items-stretch rounded-sm font-semibold tabular-nums leading-none"
       style={{
-        left: plotW + 1 - OVERHANG,
+        // Inside the price scale, never over the plot: as wide as the axis,
+        // with the text sized down to fit it rather than spilling out.
+        left: plotW,
         top,
-        width: axisW - 2 + OVERHANG,
+        width: axisW,
         height: BLOCK_H,
+        fontSize,
         backgroundColor: bg,
         color: fg,
       }}
@@ -227,15 +311,17 @@ export function BarCountdown({
           : "Last price and change"
       }
     >
-      <span className="w-full truncate text-center">{formatPrice(lastPrice)}</span>
-      {lastPct !== null && (
-        <span className="w-full truncate text-center opacity-80">
-          {lastPct >= 0 ? "+" : ""}{lastPct.toFixed(2)}%
+      <span className="flex w-full items-center justify-center overflow-hidden" style={{ height: FIRST_H }}>
+        {priceText}
+      </span>
+      {pctText !== null && (
+        <span className="flex w-full items-center justify-center overflow-hidden opacity-80" style={{ height: LINE_H }}>
+          {pctText}
         </span>
       )}
       {showCountdown && (
-        <span className="w-full truncate text-center opacity-80">
-          {formatCountdown(remaining)}
+        <span className="flex w-full items-center justify-center overflow-hidden opacity-80" style={{ height: LINE_H }}>
+          {countdownText}
         </span>
       )}
     </div>
@@ -243,9 +329,9 @@ export function BarCountdown({
       <div
         className="pointer-events-none absolute z-20 flex items-center justify-center rounded-sm text-[11px] tabular-nums leading-none"
         style={{
-          left: plotW + 1,
+          left: plotW,
           top: crossTop,
-          width: axisW - 2,
+          width: axisW,
           height: 2 * CROSSHAIR_LABEL_HALF,
           backgroundColor: "var(--color-tv-panel)",
           color: "var(--color-tv-text)",

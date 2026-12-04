@@ -157,7 +157,10 @@ describe("magnetFor — the modifier inverts the setting", () => {
     set(true, "weak");
     expect(magnetFor({})).toEqual({ on: true, strength: "weak" });
     set(true, "strong");
-    expect(magnetFor({})).toEqual({ on: true, strength: "strong" });
+    // Placing a point, the strong magnet holds the column past the high and
+    // the low; only a whole-line drag keeps the release.
+    expect(magnetFor({})).toEqual({ on: true, strength: "hold" });
+    expect(magnetFor({}, { release: true })).toEqual({ on: true, strength: "strong" });
   });
 
   it("on, Ctrl held: the magnet is off for that gesture", () => {

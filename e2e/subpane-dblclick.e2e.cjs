@@ -57,12 +57,17 @@ test("sub-pane double-click: line opens settings, elsewhere maximizes and restor
     const before = await panes(page);
     assert.equal(before.length, 2, "price pane + RSI pane");
     const rsi = before[1];
-    const x = Math.round(rsi.left + rsi.width * 0.7);
-
-    await page.mouse.move(x, rsi.top + rsi.height / 2);
-    await page.waitForTimeout(200);
-    const lineY = await whiteYAt(page, rsi, x);
+    // A column where the line is crisp: on a steep stretch its antialiased
+    // pixels never get bright enough to tell it from the background.
+    let x = 0;
+    let lineY = null;
+    for (let f = 0.7; f > 0.4 && lineY === null; f -= 0.02) {
+      x = Math.round(rsi.left + rsi.width * f);
+      lineY = await whiteYAt(page, rsi, x);
+    }
     assert.ok(lineY !== null, "found the RSI line");
+    await page.mouse.move(x, lineY);
+    await page.waitForTimeout(200);
 
     // On the line → the RSI's settings.
     await page.mouse.dblclick(x, lineY);

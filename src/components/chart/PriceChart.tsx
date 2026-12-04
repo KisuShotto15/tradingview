@@ -352,11 +352,14 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
    * `magnetFor` applies TradingView's rule that the modifier *inverts* the
    * toolbar setting rather than adding to it.
    */
-  const magnetNow = (e?: { ctrlKey?: boolean; metaKey?: boolean } | null) =>
-    magnetFor({
-      ctrlKey: ctrlHeldRef.current || Boolean(e?.ctrlKey),
-      metaKey: Boolean(e?.metaKey),
-    });
+  const magnetNow = (e?: { ctrlKey?: boolean; metaKey?: boolean } | null, release = false) =>
+    magnetFor(
+      {
+        ctrlKey: ctrlHeldRef.current || Boolean(e?.ctrlKey),
+        metaKey: Boolean(e?.metaKey),
+      },
+      { release },
+    );
   const chartColorsRef = useRef(DEFAULT_CHART_COLORS);
 
   const indicators = useChartStore((s) => s.indicators);
@@ -1581,7 +1584,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
        * it *was* going.
        */
       const bars = candlesRef.current;
-      const magnet = magnetNow();
+      // A drag (a drawing is named) may be a whole line moving by its body,
+      // which keeps the strong magnet's release; placing a point does not.
+      const magnet = magnetNow(null, excludeId !== undefined);
       let aimPrice = price as number;
       let aimTime: number = time;
       if (magnet.on) {
@@ -4371,17 +4376,19 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (!replayActive) futureAxisRef.current?.setData([]);
   }, [replayActive]);
 
-  // The last-price block replaces lightweight-charts' own last-value label.
+  // The native last-value label stays on, under the last-price block.
   //
-  // `BarCountdown` draws price, change and countdown as one plate in the
-  // candle's colour; leaving the native label on stacked a second, grey box
-  // against it for the same number. The native label comes back only in bar
-  // replay, where the plate is not mounted — the price it carries comes from
-  // the live feed, which is not what a replayed chart is showing.
+  // `BarCountdown` draws price, change and countdown as one plate over it, so
+  // it is never seen — but it is what lightweight-charts' label alignment
+  // treats as the anchor: it never moves, wins a tie with any other label at
+  // the same price, and every other label on the axis is stacked away from it.
+  // With it off, a drawing's label or the High/Low tag at the last price slid
+  // under the plate. The plate's extra lines get their room the same way
+  // (`BarCountdown`'s reserved labels). In bar replay the plate is not mounted
+  // and this label is simply the last price.
   useEffect(() => {
-    const show = replayActive;
     for (const ref of [candleSeriesRef, lineSeriesRef, areaSeriesRef]) {
-      ref.current?.applyOptions({ lastValueVisible: show });
+      ref.current?.applyOptions({ lastValueVisible: true });
     }
   }, [replayActive, chartType]);
 

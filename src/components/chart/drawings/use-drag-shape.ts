@@ -103,7 +103,7 @@ export function useDragShape<T>(
            * (`use-drag-point`, and the long/short's entry/stop/target), all of
            * which resolve to an absolute snapped price rather than a delta.
            */
-          const magnet = magnetFor(ev);
+          const magnet = magnetFor(ev, { release: true });
           if (grabIsOnLevel && magnet.on) {
             const snapped = magnetSnapDragging(
               p,
