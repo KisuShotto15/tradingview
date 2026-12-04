@@ -428,7 +428,7 @@ export function Watchlist() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col bg-tv-bg">
       <div className="flex items-center justify-between gap-1 border-b border-tv-border px-2 py-2">
         <DropdownMenu>
           <DropdownMenuTrigger className="flex min-w-0 flex-1 items-center gap-1 rounded px-2 py-1 text-xs font-semibold uppercase tracking-wider text-tv-text hover:bg-tv-panel-hover">
@@ -671,7 +671,7 @@ export function Watchlist() {
                   }}
                   onDoubleClick={() => startRename(item.id, item.value)}
                   className={cn(
-                    "group flex items-center gap-1 border-y border-tv-border bg-tv-bg/50 px-1 py-1",
+                    "group flex items-center gap-1 border-b border-tv-border px-1 py-1",
                     !isSorted && "cursor-grab active:cursor-grabbing",
                     isDragTarget && "border-t-2 border-t-tv-blue",
                   )}
@@ -742,7 +742,8 @@ export function Watchlist() {
                 // No drag handle: `draggable` is on the row itself, so a
                 // grip column would only take space from the ticker.
                 className={cn(
-                  "group relative grid cursor-pointer grid-cols-[12px_1fr_auto_auto] items-center gap-1 py-1.5 pr-1 text-xs transition-colors",
+                  // A hairline under every row, TradingView's separator.
+                  "group relative grid cursor-pointer grid-cols-[12px_1fr_auto_auto] items-center gap-1 border-b border-tv-border py-1.5 pr-1 text-xs transition-colors",
                   "hover:bg-tv-panel-hover",
                   isActive && !isMultiSelected && "bg-tv-panel-hover",
                   isMultiSelected && "bg-tv-blue/15",

@@ -52,7 +52,7 @@ export function RightSidebar() {
 
   return (
     <aside
-      className="relative flex shrink-0 flex-col border-l border-tv-border bg-tv-panel"
+      className="relative flex shrink-0 flex-col border-l border-tv-border bg-tv-bg"
       style={{ width }}
     >
       {/* Resize handle — drag the left edge to resize */}
