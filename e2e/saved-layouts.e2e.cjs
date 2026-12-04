@@ -52,6 +52,19 @@ test("saved layouts: each keeps its own studies, timeframe and drawings", async 
     const swing = st.savedLayouts.find((l) => l.name === "Swing");
     assert.equal(swing.state.timeframe, "4h", "Swing kept its 4h");
     assert.equal(await page.getByTestId("layout-status").textContent(), "Saved");
+
+    // The round quick-switch buttons beside the name, as in the watchlist.
+    await page.getByRole("tab", { name: "Layout Swing" }).click();
+    await page.waitForTimeout(1000);
+    assert.equal(await page.getByTestId("layout-name").textContent(), "Swing");
+    assert.equal(await lines(page), 0, "Swing has no line");
+    assert.equal(
+      await page.getByRole("tab", { name: "Layout Swing" }).getAttribute("aria-selected"),
+      "true",
+    );
+    await page.getByRole("tab", { name: "Layout Main" }).click();
+    await page.waitForTimeout(1000);
+    assert.equal(await lines(page), 1, "and back to Main's line");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

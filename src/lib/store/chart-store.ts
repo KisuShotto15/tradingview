@@ -614,6 +614,8 @@ export interface ChartState {
   renameLayout: (id: string, name: string) => void;
   deleteLayout: (id: string) => void;
   toggleLayoutStar: (id: string) => void;
+  /** Set (or clear, with undefined) the layout's quick-switch emoji. */
+  setLayoutIcon: (id: string, icon: string | undefined) => void;
   setLayoutAutosave: (v: boolean) => void;
   createWatchlist: (name: string) => string;
   renameWatchlist: (id: string, name: string) => void;
@@ -1343,6 +1345,13 @@ export const useChartStore = create<ChartState>()(
             deletedLayoutIds: [...st.deletedLayoutIds, id],
           };
         }),
+
+      setLayoutIcon: (id, icon) =>
+        set((st) => ({
+          savedLayouts: st.savedLayouts.map((l) =>
+            l.id === id ? { ...l, icon, updatedAt: Date.now() } : l,
+          ),
+        })),
 
       toggleLayoutStar: (id) =>
         set((st) => ({

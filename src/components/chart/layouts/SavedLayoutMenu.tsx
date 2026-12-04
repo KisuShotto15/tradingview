@@ -21,6 +21,87 @@ import {
 } from "@/lib/chart/saved-layouts";
 import { cn } from "@/lib/utils";
 import { useLayoutActions } from "./use-layout-actions";
+import { WatchlistIconGrid } from "@/components/watchlist/WatchlistIcons";
+
+/** What a layout's round button shows: its emoji, or its name's first letter. */
+function LayoutGlyph({ layout }: { layout: SavedLayout }) {
+  if (layout.icon) return <span className="text-[14px] leading-none">{layout.icon}</span>;
+  return (
+    <span className="text-[11px] font-semibold uppercase leading-none">
+      {layout.name.trim().charAt(0) || "?"}
+    </span>
+  );
+}
+
+/**
+ * One round button per layout, beside the layout name — the same quick switch
+ * the watchlist panel has for its lists. In creation order, so a layout's
+ * button stays where it was however recently it was opened.
+ */
+export function LayoutQuickSwitch({ size = "sm" }: { size?: "sm" | "lg" }) {
+  const savedLayouts = useChartStore((s) => s.savedLayouts);
+  const activeLayoutId = useChartStore((s) => s.activeLayoutId);
+  const actions = useLayoutActions();
+  if (savedLayouts.length < 2) return null;
+  return (
+    <div
+      className="no-scrollbar flex items-center gap-1 overflow-x-auto"
+      role="tablist"
+      aria-label="Layouts"
+    >
+      {savedLayouts.map((l) => {
+        const on = l.id === activeLayoutId;
+        return (
+          <button
+            key={l.id}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-label={`Layout ${l.name}`}
+            title={`${l.name} — ${layoutSummary(l.state)}`}
+            onClick={() => actions.open(l.id)}
+            className={cn(
+              "flex shrink-0 items-center justify-center rounded-full border transition-colors",
+              size === "lg" ? "h-9 w-9" : "h-6 w-6",
+              on
+                ? l.icon
+                  ? "border-tv-text bg-tv-panel-hover"
+                  : "border-tv-text bg-tv-text text-tv-bg"
+                : "border-tv-border text-tv-text-muted hover:border-tv-text-muted hover:text-tv-text",
+            )}
+          >
+            <LayoutGlyph layout={l} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Emoji picker for the open layout's quick-switch button. */
+export function LayoutIconDialog({ onClose }: { onClose: () => void }) {
+  const activeLayoutId = useChartStore((s) => s.activeLayoutId);
+  const current = useChartStore(
+    (s) => s.savedLayouts.find((l) => l.id === s.activeLayoutId)?.icon,
+  );
+  const setIcon = useChartStore((s) => s.setLayoutIcon);
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xs bg-tv-panel">
+        <DialogHeader>
+          <DialogTitle className="text-sm font-semibold">Layout icon</DialogTitle>
+        </DialogHeader>
+        <WatchlistIconGrid
+          current={current}
+          onPick={(icon) => {
+            setIcon(activeLayoutId, icon);
+            onClose();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 const dirtyCheck = makeOpenLayoutDirtyCheck();
 
@@ -216,7 +297,7 @@ function OpenLayoutDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-type Prompt = null | "create" | "rename" | "copy";
+type Prompt = null | "create" | "rename" | "copy" | "icon";
 
 /**
  * The header's layout control, after TradingView's: the open layout's name
@@ -301,6 +382,9 @@ export function SavedLayoutMenu() {
             <DropdownMenuItem onClick={() => setPrompt("rename")} className="text-xs">
               Rename…
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setPrompt("icon")} className="text-xs">
+              Change icon…
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setPrompt("create")} className="text-xs">
               Create new layout…
             </DropdownMenuItem>
@@ -341,6 +425,7 @@ export function SavedLayoutMenu() {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <LayoutQuickSwitch />
 
       {prompt === "create" && (
         <LayoutNameDialog
@@ -369,6 +454,7 @@ export function SavedLayoutMenu() {
           onClose={() => setPrompt(null)}
         />
       )}
+      {prompt === "icon" && <LayoutIconDialog onClose={() => setPrompt(null)} />}
       {openDialog && <OpenLayoutDialog onClose={() => setOpenDialog(false)} />}
     </>
   );

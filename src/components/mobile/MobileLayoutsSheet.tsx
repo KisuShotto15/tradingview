@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, FilePlus2, Pencil, Save } from "lucide-react";
+import { Copy, FilePlus2, Pencil, Save, Smile } from "lucide-react";
 import { MobileSheet } from "./MobileSheet";
 import { useMobileStore } from "@/lib/store/mobile-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import {
+  LayoutIconDialog,
   LayoutNameDialog,
+  LayoutQuickSwitch,
   LayoutRow,
   sortedLayouts,
   useOpenLayout,
@@ -23,7 +25,7 @@ export function MobileLayoutsSheet() {
   const renameLayout = useChartStore((s) => s.renameLayout);
   const toggleStar = useChartStore((s) => s.toggleLayoutStar);
   const actions = useLayoutActions();
-  const [prompt, setPrompt] = useState<null | "create" | "rename" | "copy">(null);
+  const [prompt, setPrompt] = useState<null | "create" | "rename" | "copy" | "icon">(null);
   const name = open?.name ?? "Layout";
 
   const row = "flex w-full items-center gap-3 px-4 py-3 text-left text-sm active:bg-tv-panel-hover";
@@ -33,6 +35,9 @@ export function MobileLayoutsSheet() {
       <div className="border-b border-tv-border px-4 py-3">
         <div className="text-sm font-semibold text-tv-text">{name}</div>
         <div className="text-xs text-tv-text-muted">{dirty ? "Unsaved changes" : "Saved"}</div>
+        <div className="mt-2">
+          <LayoutQuickSwitch size="lg" />
+        </div>
       </div>
       <button className={cn(row, !dirty && "opacity-50")} onClick={() => saveLayout()}>
         <Save className="h-4 w-4 text-tv-text-muted" /> Save layout
@@ -54,6 +59,9 @@ export function MobileLayoutsSheet() {
       </button>
       <button className={row} onClick={() => setPrompt("rename")}>
         <Pencil className="h-4 w-4 text-tv-text-muted" /> Rename…
+      </button>
+      <button className={row} onClick={() => setPrompt("icon")}>
+        <Smile className="h-4 w-4 text-tv-text-muted" /> Change icon…
       </button>
       <button className={row} onClick={() => setPrompt("create")}>
         <FilePlus2 className="h-4 w-4 text-tv-text-muted" /> Create new layout…
@@ -78,6 +86,7 @@ export function MobileLayoutsSheet() {
         ))}
       </div>
 
+      {prompt === "icon" && <LayoutIconDialog onClose={() => setPrompt(null)} />}
       {prompt === "create" && (
         <LayoutNameDialog
           title="Create new layout"

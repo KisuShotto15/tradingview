@@ -47,6 +47,8 @@ export interface SavedLayout {
   id: string;
   name: string;
   starred?: boolean;
+  /** Emoji on the layout's quick-switch button (first letter of the name when unset). */
+  icon?: string;
   /** Last time the stored state changed (sync: the newer copy wins). */
   updatedAt: number;
   /** Last time it was opened (the "Recently used" order). */
