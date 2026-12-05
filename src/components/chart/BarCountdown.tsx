@@ -8,7 +8,7 @@ import { readableTextOn } from "@/lib/chart/contrast";
 import { formatPrice } from "@/lib/format";
 import { useChartStore } from "@/lib/store/chart-store";
 import type { Timeframe } from "@/lib/binance/types";
-import { PLATE_FIRST_H, PLATE_LINE_H, RESERVED_OFFSET_PX, plateHeight } from "@/lib/chart/plate-order";
+import { PLATE_FIRST_H, PLATE_LINE_H, RESERVED_OFFSET_PX, plateHeight, plateTop } from "@/lib/chart/plate-order";
 
 /** Height of the plate's first line: exactly lightweight-charts' own axis
  *  label at the chart's 12px font (12 + 2 × 2.5 padding), because that label
@@ -43,19 +43,6 @@ function fitFont(axisW: number, chars: number): number {
 
 /** Half the height of lightweight-charts' own crosshair price label. */
 const CROSSHAIR_LABEL_HALF = 11;
-
-/**
- * Where the plate's top edge lands: its first line centred on the price, the
- * way the native label under it is, and the rest hanging below — clamped
- * inside the pane, where the native label clamps too.
- */
-function plateTop(y: number, paneHeight: number, lines: number): number {
-  const h = blockH(lines);
-  let top = y - FIRST_H / 2;
-  if (top + h > paneHeight) top = paneHeight - h;
-  if (top < 0) top = 0;
-  return top;
-}
 
 /** The plate's centre, measured after clamping. */
 function plateCentre(

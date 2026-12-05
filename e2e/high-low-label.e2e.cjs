@@ -2,7 +2,8 @@
 // When the live bar was making the low, with the close on it or a hair above,
 // lightweight-charts' label stacking threw the Low label above the plate on
 // one tick and under it on the next. Now a label that would overlap the plate
-// is hidden (the plate reads that price), and one clear of it is drawn below.
+// is drawn by the chart as a tag right under the plate, and one clear of it is
+// left to the library, drawn below the plate.
 const { test } = require("node:test");
 const assert = require("node:assert");
 const { openApp, mainPlot, JSON_HEADERS } = require("./lib.cjs");
@@ -83,7 +84,17 @@ for (const c of CASES) {
       const onPlate = near.filter((y) => y > plate.top + 1 && y < plate.bottom - 1);
       assert.deepEqual(onPlate, [], `no Low label on the plate (${plate.top}..${plate.bottom}): ${near[0]}..${near[near.length - 1]}`);
       if (c.shown) assert.ok(near.length > 5 && near[0] >= plate.bottom - 1, `Low label drawn below the plate (${near.length} rows from ${near[0]})`);
-      else assert.ok(near.every((y) => y >= plate.bottom - 1), "and not above it either");
+      else {
+        assert.ok(near.every((y) => y >= plate.bottom - 1), "and not above it either");
+        const tag = await page.evaluate(() => {
+          const t = document.querySelector('[data-testid="low-tag"]');
+          return t && getComputedStyle(t).display !== "none" ? { ...t.getBoundingClientRect().toJSON(), text: t.textContent } : null;
+        });
+        assert.ok(tag, "the Low tag is shown instead");
+        assert.ok(Math.abs(tag.top - plate.bottom) <= 1, `tag right under the plate (${tag.top} vs ${plate.bottom})`);
+        assert.ok(tag.left >= plot.x + plot.width - 1, "tag inside the price axis");
+        assert.match(tag.text, /^2\.9/, "tag reads the low");
+      }
       assert.deepEqual(app.errors, []);
     } finally {
       await app.close();

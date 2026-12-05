@@ -24,7 +24,7 @@ import {
   type IPriceLine,
 } from "lightweight-charts";
 import { visibleHighLow } from "@/lib/chart/high-low";
-import { overlapsPlate } from "@/lib/chart/plate-order";
+import { TAG_H, overlapsPlate, tagTopBeside } from "@/lib/chart/plate-order";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
 import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
@@ -299,6 +299,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const crosshairAimerRef = useRef<((x: number, y: number) => boolean) | null>(null);
   /** The touch cursor puck (see `movePuck`), moved imperatively. */
   const puckRef = useRef<HTMLDivElement>(null);
+  /** High/Low tags drawn against the plate when their native label would sit on it. */
+  const hiTagRef = useRef<HTMLDivElement>(null);
+  const loTagRef = useRef<HTMLDivElement>(null);
   const hidePuckRef = useRef<(() => void) | null>(null);
   /*
    * Touch placement: aim first, confirm second.
@@ -545,9 +548,12 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // then jumped below it. The series can be replaced under us (chart type,
   // symbol), so the lines are recreated whenever it changes.
   //
-  // A label that would land on the last-price plate is hidden, not stacked:
-  // see `plate-order`. The plate's height follows the countdown setting and
-  // the plate is not mounted in replay, so both are read on every frame.
+  // A label that would land on the last-price plate is not left to the
+  // library's stacking, which flips it from one side of the plate to the
+  // other: its native label goes off and the same tag is drawn here, under the
+  // plate for the Low and over it for the High (see `plate-order`). The
+  // plate's height follows the countdown setting and the plate is not mounted
+  // in replay, so both are read on every frame.
   useEffect(() => {
     if (!showHighLowLines) return;
     let series: ISeriesApi<SeriesType> | null = null;
@@ -601,7 +607,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       const closeY = s.priceToCoordinate(last.close);
       const st = useChartStore.getState();
       const plateLines = useReplayStore.getState().active ? 0 : st.showBarCountdown ? 3 : 2;
-      const k = `${range.from}|${range.to}|${candles.length}|${last.high}|${last.low}|${last.close}|${closeY}|${plateLines}`;
+      const plotW = chart.timeScale().width();
+      const paneH = chart.paneSize(0)?.height ?? 0;
+      const k = `${range.from}|${range.to}|${candles.length}|${last.high}|${last.low}|${last.close}|${closeY}|${plateLines}|${plotW}|${paneH}`;
       if (k === key) return;
       key = k;
       const hl = visibleHighLow(candles, range.from, range.to);
@@ -615,16 +623,47 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       else if (lo.options().price !== hl.low) lo.applyOptions({ price: hl.low });
       const under = (price: number) => {
         const y = s.priceToCoordinate(price);
-        return y !== null && closeY !== null && overlapsPlate(y as number, closeY as number, plateLines);
+        return y !== null && closeY !== null && overlapsPlate(y as number, closeY as number, plateLines, paneH);
       };
-      setLabel(hi, !under(hl.high));
-      setLabel(lo, !under(hl.low));
+      const hiUnder = under(hl.high);
+      const loUnder = under(hl.low);
+      setLabel(hi, !hiUnder);
+      setLabel(lo, !loUnder);
+      const fmt = s.priceFormatter();
+      showTag(hiTagRef.current, hiUnder, hl.high, "above", closeY as number, plateLines, paneH, plotW, fmt);
+      showTag(loTagRef.current, loUnder, hl.low, "below", closeY as number, plateLines, paneH, plotW, fmt);
+    };
+    /** The tag drawn in place of a native label that would sit on the plate. */
+    const showTag = (
+      el: HTMLDivElement | null,
+      on: boolean,
+      price: number,
+      side: "above" | "below",
+      closeY: number,
+      lines: number,
+      paneH: number,
+      plotW: number,
+      fmt: { format(p: number): string },
+    ) => {
+      if (!el) return;
+      if (!on) {
+        if (el.style.display !== "none") el.style.display = "none";
+        return;
+      }
+      const box = el.parentElement;
+      const axisW = (box?.clientWidth ?? 0) - plotW;
+      el.style.display = "flex";
+      el.style.left = `${plotW}px`;
+      el.style.width = `${Math.max(0, axisW)}px`;
+      el.style.top = `${tagTopBeside(side, closeY, lines, paneH, box?.clientHeight ?? paneH)}px`;
+      el.textContent = fmt.format(price);
     };
 
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       drop();
+      for (const el of [hiTagRef.current, loTagRef.current]) if (el) el.style.display = "none";
     };
   }, [showHighLowLines]);
 
@@ -5498,6 +5537,17 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         the other, with no API to move either. Turning the countdown off in
         chart settings now drops the countdown line and keeps the plate.
       */}
+      {/* High/Low tags beside the plate (see the High/Low effect). Moved
+          imperatively from that effect's frame loop, never by a render. */}
+      {(["hi", "lo"] as const).map((k) => (
+        <div
+          key={k}
+          ref={k === "hi" ? hiTagRef : loTagRef}
+          data-testid={k === "hi" ? "high-tag" : "low-tag"}
+          className="pointer-events-none absolute z-10 items-center justify-center rounded-sm tabular-nums leading-none"
+          style={{ display: "none", height: TAG_H, fontSize: 12, backgroundColor: "#2a3550", color: "#d1d4dc" }}
+        />
+      ))}
       {!replayActive && (
         <BarCountdown
           chart={chartRef.current}
