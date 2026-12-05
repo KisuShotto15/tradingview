@@ -180,7 +180,7 @@ export function PlacementPreview({
     const saved = useChartStore.getState().toolDefaults["fib-retracement"]?.levels;
     const ladder = Array.isArray(saved) ? (saved as number[]) : FIB_LEVELS_DEFAULT;
     const lines = ladder.map((lv) => ({
-      y: aY + span * lv,
+      y: bY - span * lv,
       label: lv.toFixed(3),
     }));
     return (

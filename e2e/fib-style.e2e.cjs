@@ -16,6 +16,7 @@ const fibLabels = (page) =>
         x: Number(t.getAttribute("x")),
         lineRight: Math.max(Number(line.getAttribute("x1")), Number(line.getAttribute("x2"))),
         fill: t.getAttribute("fill"),
+        y: line.getBoundingClientRect().top,
       };
     }),
   );
@@ -35,6 +36,9 @@ test("fib retracement takes a TradingView-style ladder and labels", async () => 
     const before = await fibLabels(page);
     assert.equal(before.length, 7, "the default ladder");
     assert.match(before[0].text, /%/, "labelled in percent by default");
+    // TradingView's orientation: 1 on the first point placed, 0 on the second.
+    const at = (lv) => before.find((l) => l.level === lv).y;
+    assert.ok(Math.abs(at(1) - y1) < 2 && Math.abs(at(0) - y2) < 2, `1 at the first point (${at(1)} vs ${y1}), 0 at the second (${at(0)} vs ${y2})`);
 
     // Select, then open its settings.
     const mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };

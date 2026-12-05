@@ -38,6 +38,11 @@ export function PaneScaleButtons({
   return (
     <>
       {paneOffsets.map((p, paneIdx) => {
+        // A pane collapsed to nothing (sub-panes hidden by a double-click, or
+        // another pane maximised) has no scale to set. Its buttons used to stay,
+        // stacked at the main pane's bottom edge on top of the main pane's own
+        // A and L, which then looked like they had vanished.
+        if (p.height < 24) return null;
         // Resolve which indicator owns this pane (for log scale state)
         let key: "main" | IndicatorKey = "main";
         if (paneIdx > 0) {

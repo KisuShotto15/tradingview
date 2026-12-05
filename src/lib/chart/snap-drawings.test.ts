@@ -69,7 +69,7 @@ describe("drawingPriceLevels", () => {
       b: { time: 200, price: 200 },
       levels: [0, 0.5, 1],
     };
-    expect(drawingPriceLevels([d], 150)).toEqual([100, 150, 200]);
+    expect(drawingPriceLevels([d], 150)).toEqual([200, 150, 100]);
   });
 
   it("projects fib extension levels from C", () => {

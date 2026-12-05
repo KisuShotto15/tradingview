@@ -89,7 +89,7 @@ export interface FibRetracementDrawing extends BaseDrawing {
   kind: "fib-retracement";
   a: Point;
   b: Point;
-  /** The levels drawn, as ratios of the a→b move (0 at a, 1 at b). */
+  /** The levels drawn, as ratios of the move: 1 at a (the first point), 0 at b. */
   levels: number[];
   /** Per-level colour, keyed by `String(ratio)`; unset falls back to `fibLevelColor`. */
   levelColors?: Record<string, string>;

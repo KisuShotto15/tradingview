@@ -42,8 +42,16 @@ describe("fib retracement levels", () => {
     expect(parseFibLevel("")).toBe(null);
     expect(parseFibLevel("abc")).toBe(null);
   });
-  it("puts 0 at a and 1 at b", () => {
-    expect(fibPrice(100, 200, 0)).toBe(100);
-    expect(fibPrice(100, 200, 0.75)).toBe(175);
+  it("puts 1 at a and 0 at b, as TradingView does", () => {
+    expect(fibPrice(100, 200, 1)).toBe(100);
+    expect(fibPrice(100, 200, 0)).toBe(200);
+    expect(fibPrice(100, 200, 0.75)).toBe(125);
+  });
+  it("spaces the levels in log price on a log chart", () => {
+    expect(Math.round(fibPrice(100, 10000, 0.5, true))).toBe(1000);
+    expect(Math.round(fibPrice(100, 10000, 1, true))).toBe(100);
+    expect(Math.round(fibPrice(100, 10000, 0, true))).toBe(10000);
+    // Non-positive prices cannot be logged: linear instead.
+    expect(fibPrice(-100, 100, 0.5, true)).toBe(0);
   });
 });

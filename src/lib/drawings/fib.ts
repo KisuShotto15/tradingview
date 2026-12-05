@@ -27,9 +27,20 @@ export function fibLevelColor(level: number, colors?: Record<string, string>): s
   return colors?.[k] ?? LEVEL_COLORS[k] ?? "#787b86";
 }
 
-/** Price of a level: 0 at a, 1 at b. */
-export function fibPrice(aPrice: number, bPrice: number, level: number): number {
-  return aPrice + (bPrice - aPrice) * level;
+/**
+ * Price of a level: 1 at a (the first point placed), 0 at b, as TradingView
+ * draws its retracement.
+ */
+export function fibPrice(aPrice: number, bPrice: number, level: number, log = false): number {
+  // On a log chart the levels are spaced in log price, as TradingView's are
+  // there: otherwise 0.75 of a 15k → 126k move lands near the middle of the
+  // drawing instead of three quarters of the way down it, and the fib no
+  // longer looks like the preview that placed it. Log needs positive prices.
+  if (log && aPrice > 0 && bPrice > 0) {
+    const la = Math.log(aPrice), lb = Math.log(bPrice);
+    return Math.exp(lb + (la - lb) * level);
+  }
+  return bPrice + (aPrice - bPrice) * level;
 }
 
 /**

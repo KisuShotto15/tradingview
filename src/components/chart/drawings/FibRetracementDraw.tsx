@@ -10,7 +10,8 @@ import { useDragShape } from "./use-drag-shape";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { formatPrice } from "@/lib/format";
 import { translateDrawing } from "@/lib/drawings/translate";
-import { fibLabel, fibLevelColor } from "@/lib/drawings/fib";
+import { fibLabel, fibLevelColor, fibPrice } from "@/lib/drawings/fib";
+import { useChartStore } from "@/lib/store/chart-store";
 
 interface Props {
   drawing: FibRetracementDrawing;
@@ -76,9 +77,9 @@ export function FibRetracementDraw({
 
   const left = Math.min(ax, bx);
   const right = Math.max(ax, bx);
-  const startPrice = drawing.a.price;
-  const endPrice = drawing.b.price;
-  const range = endPrice - startPrice;
+  // TradingView's orientation: 1 at the first point, 0 at the second, and on
+  // a log chart the levels are spaced in log price (`fibPrice`).
+  const logChart = useChartStore((s) => s.logScale && s.mainPriceScaleMode === "normal");
 
   return (
     <g>
@@ -102,7 +103,7 @@ export function FibRetracementDraw({
         onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
       />
       {drawing.levels.map((level) => {
-        const price = startPrice + range * level;
+        const price = fibPrice(drawing.a.price, drawing.b.price, level, logChart);
         const y = candleSeries?.priceToCoordinate(price) ?? null;
         if (y === null) return null;
         const color = fibLevelColor(level, drawing.levelColors);

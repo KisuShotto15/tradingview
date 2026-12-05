@@ -182,8 +182,9 @@ export function drawingPriceLevels(
         break;
       }
       case "fib-retracement": {
-        const range = d.b.price - d.a.price;
-        for (const level of d.levels) push(out, d.a.price + range * level);
+        // 1 at a, 0 at b, as the renderer draws it.
+        const range = d.a.price - d.b.price;
+        for (const level of d.levels) push(out, d.b.price + range * level);
         break;
       }
       case "fib-extension": {
