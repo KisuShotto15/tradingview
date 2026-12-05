@@ -47,6 +47,7 @@ const ENTRIES: Entry[] = [
   },
   { key: "obv", group: "Volume", label: () => "On-Balance Volume (OBV)" },
   { key: "vwap", group: "Volume", label: () => "VWAP + bands (1σ, 2σ, 3σ)" },
+  { key: "vrvp", group: "Volume", label: () => "Visible Range Volume Profile" },
   { key: "keylevels", group: "Levels", label: () => "Key Levels (W,M,Q,Y)" },
 ];
 

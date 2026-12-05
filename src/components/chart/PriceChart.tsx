@@ -76,6 +76,7 @@ import { AxisPlusButton } from "./AxisPlusButton";
 import { AlertPriceLines } from "@/components/alerts/AlertPriceLines";
 import { DrawingAxisLabels } from "./drawings/DrawingAxisLabels";
 import { KeyLevelsOverlay } from "./KeyLevelsOverlay";
+import { VolumeProfileOverlay } from "./VolumeProfileOverlay";
 import { computeKeyLevels } from "@/lib/indicators/keylevels";
 import type { SqueezePoint } from "@/lib/indicators/squeeze";
 import { xToTime, timeToX, timeframeToSeconds, timeframeLabel } from "@/lib/chart/coords";
@@ -388,6 +389,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // ("1M" is a month, hence the lowercase test). Toggling it on elsewhere
   // keeps the setting but draws nothing, and it returns on a minute chart.
   const vwapShown = indicators.vwap && timeframe.endsWith("m");
+  const vrvpStyle = useChartStore((s) => s.vrvpStyle);
   const keyLevelsCfg = useChartStore((s) => s.keyLevels);
   const chartColors = useChartStore((s) => s.chartColors);
   chartColorsRef.current = chartColors;
@@ -4957,6 +4959,23 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           },
         ]
       : []),
+    ...(indicators.vrvp
+      ? [
+          {
+            key: "vrvp",
+            node: (
+              <IndicatorPill
+                name={`VRVP ${vrvpStyle.rows} ${vrvpStyle.valueAreaPct}`}
+                color={vrvpStyle.upColor || chartColors.borderUp}
+                hidden={hidden.vrvp}
+                onToggleHide={() => toggleHidden("vrvp")}
+                onSettings={() => setSettingsTarget("vrvp")}
+                onRemove={() => removeIndicator("vrvp")}
+              />
+            ),
+          },
+        ]
+      : []),
     ...(indicators.keylevels
       ? [
           {
@@ -5270,6 +5289,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         mainPaneHeight={paneOffsets[0]?.height ?? containerSize.height}
         renderTick={renderTick}
       />
+
+      {indicators.vrvp && (
+        <VolumeProfileOverlay
+          chart={chartRef.current}
+          series={candleSeriesRef.current}
+          candlesRef={candlesRef}
+          style={vrvpStyle}
+          upFallback={chartColors.borderUp}
+          downFallback={chartColors.borderDown}
+          hidden={hidden.vrvp}
+        />
+      )}
 
       {indicators.keylevels && !hidden.keylevels && (
         <KeyLevelsOverlay
@@ -5629,7 +5660,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               ))}
             </>
           )}
-          {(userEMAs.length > 0 || indicators.volume || indicators.keylevels || ownedSubPanes.length > 0) && (
+          {(userEMAs.length > 0 || indicators.volume || indicators.keylevels || indicators.vrvp || ownedSubPanes.length > 0) && (
             <button
               onClick={() =>
                 useChartStore.getState().setPillsCollapsed(!pillsCollapsed)

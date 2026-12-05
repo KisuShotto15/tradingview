@@ -30,6 +30,7 @@ export const LAYOUT_STATE_KEYS = [
   "keyLevels",
   "squeezeStyle",
   "vwapStyle",
+  "vrvpStyle",
   "logScale",
   "indicatorLogScale",
   "mainPriceScaleMode",

@@ -38,7 +38,8 @@ export type IndicatorKey =
   | "vumanchu"
   | "obv"
   | "keylevels"
-  | "vwap";
+  | "vwap"
+  | "vrvp";
 
 export type DrawingTool =
   | "cursor"
@@ -191,6 +192,46 @@ export const DEFAULT_VWAP_STYLE: VwapStyle = {
   lineWidth: 1,
 };
 
+/**
+ * Visible Range Volume Profile styling. Empty colours follow the candle
+ * palette's borders (up / down), so the profile matches the candles after a
+ * recolour, as the volume bars do.
+ */
+export interface VrvpStyle {
+  /** Number of price rows the visible range is split into. */
+  rows: number;
+  /** Width of the longest row, as a percentage of the plot width. */
+  widthPct: number;
+  placement: "right" | "left";
+  /** Share of the volume the value area holds (TradingView's 70%). */
+  valueAreaPct: number;
+  /** Up/down stacked, or one bar per row. */
+  volume: "updown" | "total";
+  upColor: string;
+  downColor: string;
+  /** Opacity of the rows inside / outside the value area. */
+  vaOpacity: number;
+  outsideOpacity: number;
+  showPoc: boolean;
+  pocColor: string;
+  pocWidth: 1 | 2 | 3 | 4;
+}
+
+export const DEFAULT_VRVP_STYLE: VrvpStyle = {
+  rows: 150,
+  widthPct: 30,
+  placement: "right",
+  valueAreaPct: 70,
+  volume: "updown",
+  upColor: "",
+  downColor: "",
+  vaOpacity: 0.75,
+  outsideOpacity: 0.45,
+  showPoc: true,
+  pocColor: "#ffffff",
+  pocWidth: 2,
+};
+
 export const DEFAULT_ADX_STYLE: AdxStyle = {
   adxColor: "#787b86",
   plusDiColor: "#26a69a",
@@ -216,6 +257,7 @@ export const INDICATOR_COLORS: Record<IndicatorKey, string> = {
   obv: "#ffb74d",
   keylevels: "#08bcd4",
   vwap: DEFAULT_VWAP_STYLE.color,
+  vrvp: "#b39ed7",
 };
 
 /** A user-added EMA instance. Multiple can coexist. */
@@ -405,6 +447,7 @@ export interface ChartState {
   squeezeStyle: SqueezeStyle;
   /** Anchored VWAP style overrides */
   vwapStyle: VwapStyle;
+  vrvpStyle: VrvpStyle;
   /** Logarithmic price scale (main pane only) */
   logScale: boolean;
   /** Per-indicator log scale toggle (sub-panes) */
@@ -566,6 +609,7 @@ export interface ChartState {
   setKeyLevels: (patch: Partial<KeyLevelsConfig>) => void;
   setSqueezeStyle: (patch: Partial<SqueezeStyle>) => void;
   setVwapStyle: (patch: Partial<VwapStyle>) => void;
+  setVrvpStyle: (patch: Partial<VrvpStyle>) => void;
   setLogScale: (v: boolean) => void;
   setIndicatorLogScale: (key: IndicatorKey, v: boolean) => void;
   setMainPriceScaleMode: (mode: "normal" | "percentage" | "indexed100") => void;
@@ -693,6 +737,7 @@ function applyLayoutState(
   next.config = { ...DEFAULT_CONFIG, ...(st.config ?? {}) };
   next.indicators = { ...defaults.indicators, ...(st.indicators ?? {}) };
   next.hidden = { ...defaults.hidden, ...(st.hidden ?? {}) };
+  next.vrvpStyle = { ...DEFAULT_VRVP_STYLE, ...(st.vrvpStyle ?? {}) };
   const layout: LayoutKind = st.layout ?? DEFAULT_LAYOUT;
   const panes = reconcilePanes(
     layout,
@@ -741,6 +786,7 @@ export const useChartStore = create<ChartState>()(
         obv: false,
         keylevels: false,
         vwap: false,
+        vrvp: false,
       },
       hidden: {
         rsi: false,
@@ -753,6 +799,7 @@ export const useChartStore = create<ChartState>()(
         obv: false,
         keylevels: false,
         vwap: false,
+        vrvp: false,
       },
       config: { ...DEFAULT_CONFIG },
       userEMAs: [
@@ -763,6 +810,7 @@ export const useChartStore = create<ChartState>()(
       keyLevels: { ...DEFAULT_KEY_LEVELS },
       squeezeStyle: { ...DEFAULT_SQUEEZE_STYLE },
       vwapStyle: { ...DEFAULT_VWAP_STYLE },
+      vrvpStyle: { ...DEFAULT_VRVP_STYLE },
       logScale: false,
       mainPriceScaleMode: "normal",
       mainPriceScaleInverted: false,
@@ -1042,6 +1090,20 @@ export const useChartStore = create<ChartState>()(
         }
       },
 
+      setVrvpStyle: (patch) => {
+        if (!isApplyingHistory) {
+          const before: ChartStateSnapshot = { vrvpStyle: { ...get().vrvpStyle } };
+          set((st) => ({ vrvpStyle: { ...st.vrvpStyle, ...patch } }));
+          unifiedHistory.push({
+            kind: "chartState",
+            before,
+            after: { vrvpStyle: { ...get().vrvpStyle } },
+          });
+        } else {
+          set((st) => ({ vrvpStyle: { ...st.vrvpStyle, ...patch } }));
+        }
+      },
+
       setLogScale: (logScale) => {
         // Log and percentage/indexed-to-100 are mutually exclusive price-scale
         // modes in lightweight-charts, so enabling one clears the other.
@@ -1149,6 +1211,7 @@ export const useChartStore = create<ChartState>()(
           if (snap.adxStyle !== undefined) patch.adxStyle = snap.adxStyle;
           if (snap.squeezeStyle !== undefined) patch.squeezeStyle = snap.squeezeStyle;
           if (snap.vwapStyle !== undefined) patch.vwapStyle = snap.vwapStyle;
+          if (snap.vrvpStyle !== undefined) patch.vrvpStyle = snap.vrvpStyle;
           if (snap.logScale !== undefined) patch.logScale = snap.logScale;
           if (snap.indicatorLogScale !== undefined) patch.indicatorLogScale = snap.indicatorLogScale;
           if (snap.indicatorOverlays !== undefined) patch.indicatorOverlays = snap.indicatorOverlays;
@@ -1682,6 +1745,8 @@ export const useChartStore = create<ChartState>()(
           ...current,
           ...p,
           config: { ...DEFAULT_CONFIG, ...(p.config ?? {}) },
+          // A nested style added later must not arrive as a partial object.
+          vrvpStyle: { ...DEFAULT_VRVP_STYLE, ...(p.vrvpStyle ?? {}) },
         };
         /*
          * Panes are reconciled against the layout rather than trusted, and
@@ -1722,6 +1787,7 @@ export const useChartStore = create<ChartState>()(
         keyLevels: s.keyLevels,
         squeezeStyle: s.squeezeStyle,
         vwapStyle: s.vwapStyle,
+        vrvpStyle: s.vrvpStyle,
         logScale: s.logScale,
         indicatorLogScale: s.indicatorLogScale,
         mainPriceScaleMode: s.mainPriceScaleMode,

@@ -5,6 +5,7 @@ import type {
   AdxStyle,
   SqueezeStyle,
   VwapStyle,
+  VrvpStyle,
   UserEMA,
 } from "@/lib/store/chart-store";
 
@@ -23,6 +24,7 @@ export interface ChartStateSnapshot {
   adxStyle?: AdxStyle;
   squeezeStyle?: SqueezeStyle;
   vwapStyle?: VwapStyle;
+  vrvpStyle?: VrvpStyle;
   logScale?: boolean;
   indicatorLogScale?: Partial<Record<IndicatorKey, boolean>>;
   mainPriceScaleMode?: "normal" | "percentage" | "indexed100";

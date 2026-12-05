@@ -25,6 +25,7 @@ import {
   DEFAULT_SQUEEZE_STYLE,
   DEFAULT_KEY_LEVELS,
   DEFAULT_VWAP_STYLE,
+  DEFAULT_VRVP_STYLE,
   type IndicatorKey,
   type IndicatorConfig,
   type AdxStyle,
@@ -44,6 +45,7 @@ const TITLES: Record<IndicatorKey, string> = {
   obv: "On-Balance Volume",
   keylevels: "Key Levels (W,M,Q,Y)",
   vwap: "Anchored VWAP",
+  vrvp: "Visible Range Volume Profile",
 };
 
 export function IndicatorSettingsDialog() {
@@ -440,6 +442,7 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         </p>
       )}
       {target === "vwap" && <VwapSettings />}
+      {target === "vrvp" && <VrvpSettings />}
       {target === "keylevels" && <KeyLevelsSettings />}
 
       <div className="mt-2 flex items-center justify-between">
@@ -899,6 +902,108 @@ function VwapSettings() {
       <button
         type="button"
         onClick={() => set(DEFAULT_VWAP_STYLE)}
+        className="mt-1 self-end text-[10px] text-tv-text-muted underline hover:text-tv-text"
+      >
+        Reset to defaults
+      </button>
+    </div>
+  );
+}
+
+function VrvpSettings() {
+  const st = useChartStore((s) => s.vrvpStyle);
+  const set = useChartStore((s) => s.setVrvpStyle);
+  const colors = useChartStore((s) => s.chartColors);
+
+  const seg = <T extends string | number>(
+    value: T,
+    options: readonly (readonly [T, string])[],
+    onPick: (v: T) => void,
+  ) => (
+    <div className="flex gap-1">
+      {options.map(([v, label]) => (
+        <button
+          key={String(v)}
+          onClick={() => onPick(v)}
+          className={cn(
+            "rounded px-2 py-1 text-[11px] font-medium transition-colors",
+            value === v ? "bg-tv-text/15 text-tv-text" : "bg-tv-bg text-tv-text-muted hover:text-tv-text",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const num = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    onChange: (v: number) => void,
+  ) => (
+    <label className="flex items-center justify-between gap-3">
+      <span className="text-xs text-tv-text">{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, Math.round(v))));
+        }}
+        className="w-20 rounded border border-tv-border bg-tv-bg px-2 py-1 text-right text-xs text-tv-text outline-none focus:border-tv-text/40"
+      />
+    </label>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {num("Number of rows", st.rows, 10, 1000, (rows) => set({ rows }))}
+      {num("Value area volume (%)", st.valueAreaPct, 1, 100, (valueAreaPct) => set({ valueAreaPct }))}
+      {num("Width (% of the chart)", st.widthPct, 5, 100, (widthPct) => set({ widthPct }))}
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-tv-text">Volume</span>
+        {seg(st.volume, [["updown", "Up/Down"], ["total", "Total"]] as const, (volume) => set({ volume }))}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-tv-text">Placement</span>
+        {seg(st.placement, [["right", "Right"], ["left", "Left"]] as const, (placement) => set({ placement }))}
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-tv-text">Up volume</span>
+        <ColorPicker value={st.upColor || colors.borderUp} onChange={(c) => set({ upColor: c })} />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-tv-text">Down volume</span>
+        <ColorPicker value={st.downColor || colors.borderDown} onChange={(c) => set({ downColor: c })} />
+      </div>
+      {num("Value area opacity (%)", Math.round(st.vaOpacity * 100), 0, 100, (v) => set({ vaOpacity: v / 100 }))}
+      {num("Outside opacity (%)", Math.round(st.outsideOpacity * 100), 0, 100, (v) => set({ outsideOpacity: v / 100 }))}
+
+      <div className="flex items-center justify-between gap-3">
+        <label className="flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            checked={st.showPoc}
+            onChange={(e) => set({ showPoc: e.target.checked })}
+            className="h-3.5 w-3.5 accent-tv-blue"
+          />
+          <span className="text-xs text-tv-text">POC</span>
+        </label>
+        <div className="flex items-center gap-2">
+          {seg(st.pocWidth, [[1, "1"], [2, "2"], [3, "3"], [4, "4"]] as const, (pocWidth) => set({ pocWidth }))}
+          <ColorPicker value={st.pocColor} onChange={(c) => set({ pocColor: c })} />
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => set(DEFAULT_VRVP_STYLE)}
         className="mt-1 self-end text-[10px] text-tv-text-muted underline hover:text-tv-text"
       >
         Reset to defaults
