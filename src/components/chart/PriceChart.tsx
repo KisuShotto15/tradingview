@@ -24,6 +24,7 @@ import {
   type IPriceLine,
 } from "lightweight-charts";
 import { visibleHighLow } from "@/lib/chart/high-low";
+import { overlapsPlate } from "@/lib/chart/plate-order";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
 import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
@@ -536,18 +537,24 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   }, [active, renderTick]);
 
   // TradingView's "High and low price lines": dotted levels at the highest
-  // high and lowest low of the bars on screen. Re-read on every pan/zoom (a
-  // frame later, so a drag costs one scan per frame) and on a short interval,
-  // which covers ticks, a new bar and a symbol load without hooking each of
-  // them. The series can be replaced under us (chart type, symbol), so the
-  // lines are recreated whenever it changes.
+  // high and lowest low of the bars on screen. Read from a frame loop that
+  // rescans only when the view, the live bar or the scale moved, so a tick
+  // that makes a new low moves the Low line in the same frame as the candle:
+  // on the old 500ms interval the line lagged the price, stood above the
+  // close for up to half a second and its label was stacked above the plate,
+  // then jumped below it. The series can be replaced under us (chart type,
+  // symbol), so the lines are recreated whenever it changes.
+  //
+  // A label that would land on the last-price plate is hidden, not stacked:
+  // see `plate-order`. The plate's height follows the countdown setting and
+  // the plate is not mounted in replay, so both are read on every frame.
   useEffect(() => {
     if (!showHighLowLines) return;
     let series: ISeriesApi<SeriesType> | null = null;
     let hi: IPriceLine | null = null;
     let lo: IPriceLine | null = null;
-    let subscribed: IChartApi | null = null;
     let raf = 0;
+    let key = "";
 
     const drop = () => {
       try {
@@ -568,24 +575,36 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       axisLabelColor: "#2a3550",
       axisLabelTextColor: "#d1d4dc",
     });
+    /** Show or hide a line's axis label, touching the line only on a change. */
+    const setLabel = (l: IPriceLine, visible: boolean) => {
+      if (l.options().axisLabelVisible !== visible) l.applyOptions({ axisLabelVisible: visible });
+    };
 
-    const refresh = () => {
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
       const chart = chartRef.current;
       const s = candleSeriesRef.current;
-      if (chart !== subscribed) {
-        try {
-          subscribed?.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
-        } catch {}
-        subscribed = chart;
-        chart?.timeScale().subscribeVisibleLogicalRangeChange(onRange);
-      }
       if (!chart || !s) return;
       if (s !== series) {
         drop();
         series = s;
+        key = "";
       }
+      const candles = candlesRef.current;
+      const last = candles[candles.length - 1];
       const range = chart.timeScale().getVisibleLogicalRange();
-      const hl = range ? visibleHighLow(candlesRef.current, range.from, range.to) : null;
+      if (!range || !last) {
+        if (hi || lo) drop();
+        key = "";
+        return;
+      }
+      const closeY = s.priceToCoordinate(last.close);
+      const st = useChartStore.getState();
+      const plateLines = useReplayStore.getState().active ? 0 : st.showBarCountdown ? 3 : 2;
+      const k = `${range.from}|${range.to}|${candles.length}|${last.high}|${last.low}|${last.close}|${closeY}|${plateLines}`;
+      if (k === key) return;
+      key = k;
+      const hl = visibleHighLow(candles, range.from, range.to);
       if (!hl) {
         drop();
         return;
@@ -594,23 +613,17 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       else if (hi.options().price !== hl.high) hi.applyOptions({ price: hl.high });
       if (!lo) lo = s.createPriceLine(line(hl.low, "Low"));
       else if (lo.options().price !== hl.low) lo.applyOptions({ price: hl.low });
+      const under = (price: number) => {
+        const y = s.priceToCoordinate(price);
+        return y !== null && closeY !== null && overlapsPlate(y as number, closeY as number, plateLines);
+      };
+      setLabel(hi, !under(hl.high));
+      setLabel(lo, !under(hl.low));
     };
-    function onRange() {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        refresh();
-      });
-    }
 
-    refresh();
-    const id = setInterval(refresh, 500);
+    raf = requestAnimationFrame(frame);
     return () => {
-      clearInterval(id);
-      if (raf) cancelAnimationFrame(raf);
-      try {
-        subscribed?.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
-      } catch {}
+      cancelAnimationFrame(raf);
       drop();
     };
   }, [showHighLowLines]);

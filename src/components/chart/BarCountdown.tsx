@@ -8,13 +8,14 @@ import { readableTextOn } from "@/lib/chart/contrast";
 import { formatPrice } from "@/lib/format";
 import { useChartStore } from "@/lib/store/chart-store";
 import type { Timeframe } from "@/lib/binance/types";
+import { PLATE_FIRST_H, PLATE_LINE_H, RESERVED_OFFSET_PX, plateHeight } from "@/lib/chart/plate-order";
 
 /** Height of the plate's first line: exactly lightweight-charts' own axis
  *  label at the chart's 12px font (12 + 2 × 2.5 padding), because that label
- *  sits under it and is what the axis aligns every other label against. */
-const FIRST_H = 17;
+ *  sits under it. Shared with the High/Low lines through `plate-order`. */
+const FIRST_H = PLATE_FIRST_H;
 /** Height of each further line (change, countdown). */
-const LINE_H = 15;
+const LINE_H = PLATE_LINE_H;
 
 /**
  * The plate is as tall as the lines it carries: price, change and — only when
@@ -22,7 +23,17 @@ const LINE_H = 15;
  * close.
  */
 function blockH(lines: number): number {
-  return FIRST_H + LINE_H * (lines - 1);
+  return plateHeight(lines);
+}
+
+/** The reserved labels' price: a hair (`RESERVED_OFFSET_PX`) below the last close. */
+function reservedPrice(series: ISeriesApi<"Candlestick">): number | null {
+  const close = candlesRef.current[candlesRef.current.length - 1]?.close;
+  if (close === undefined) return null;
+  const y = series.priceToCoordinate(close);
+  if (y === null) return null;
+  const below = series.coordinateToPrice((y as number) + RESERVED_OFFSET_PX);
+  return below === null ? null : (below as number);
 }
 
 /** Font size that fits `chars` characters across the axis, up to 12px. */
@@ -191,18 +202,43 @@ export function BarCountdown({
       }
     }
     if (want === 0) return;
-    const close = candlesRef.current[candlesRef.current.length - 1]?.close;
-    if (close === undefined) return;
-    const y = series.priceToCoordinate(close);
-    if (y === null) return;
-    const below = series.coordinateToPrice((y as number) + 0.05);
-    if (below === null) return;
-    const price = below as number;
+    const price = reservedPrice(series);
+    if (price === null) return;
     for (const line of list) {
       if (line.options().price !== price) line.applyOptions({ price });
     }
     while (list.length < want) list.push(series.createPriceLine({ ...RESERVED, price }));
   });
+
+  /*
+   * The reserved labels follow the close on every tick, not on this
+   * component's renders, which are throttled. Left a render behind on a
+   * falling price they sat *above* the new close, were stacked above the
+   * plate instead of under it, and the label they were holding room for —
+   * typically the Low, when the live bar is making the low — slid under the
+   * plate until the next render, then jumped back out.
+   */
+  useEffect(() => {
+    const series = candleSeries;
+    if (!series) return;
+    let raf = 0;
+    let lastClose: number | undefined;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const list = reservedRef.current;
+      if (list.length === 0) return;
+      const close = candlesRef.current[candlesRef.current.length - 1]?.close;
+      if (close === undefined || close === lastClose) return;
+      const price = reservedPrice(series);
+      if (price === null) return;
+      lastClose = close;
+      for (const line of list) {
+        if (line.options().price !== price) line.applyOptions({ price });
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [candleSeries]);
 
   useEffect(() => {
     const series = candleSeries;
