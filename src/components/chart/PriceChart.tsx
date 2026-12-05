@@ -2678,12 +2678,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
        */
       const c = chartRef.current;
       const quiet = { priceLineVisible: false, lastValueVisible: false } as const;
-      const area = (rgba: string, line: string) =>
+      const area = (rgba: string, line: string, labelled: boolean) =>
         c.addSeries(
           BaselineSeries,
           {
             ...quiet,
-            lastValueVisible: true, // the original labels its values on the scale
+            // Only the two waves carry an axis label. The original labels
+            // every plot, but six labels in one short pane do not fit: the
+            // library stacks them past the pane's bottom, under the A/L
+            // buttons, and re-sorts the whole stack whenever two values
+            // cross — on a phone that read as the scale's labels jumping
+            // about on every tick.
+            lastValueVisible: labelled,
             baseValue: { type: "price", price: 0 },
             topFillColor1: rgba, topFillColor2: rgba,
             bottomFillColor1: rgba, bottomFillColor2: rgba,
@@ -2705,14 +2711,13 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         { ...quiet, lineWidth: 3, crosshairMarkerVisible: false },
         paneIndex,
       );
-      vmcWt1Ref.current = area("#90caf9", "#90caf9");
-      vmcWt2Ref.current = area("rgba(13, 71, 161, 0.8)", "rgba(13, 71, 161, 0.8)");
-      vmcVwapRef.current = area("rgba(255, 229, 0, 0.55)", "rgba(255, 229, 0, 0.55)");
+      vmcWt1Ref.current = area("#90caf9", "#90caf9", true);
+      vmcWt2Ref.current = area("rgba(13, 71, 161, 0.8)", "rgba(13, 71, 161, 0.8)", true);
+      vmcVwapRef.current = area("rgba(255, 229, 0, 0.55)", "rgba(255, 229, 0, 0.55)", false);
       vmcMfiRef.current = c.addSeries(
         BaselineSeries,
         {
           ...quiet,
-          lastValueVisible: true,
           baseValue: { type: "price", price: 0 },
           topFillColor1: "rgba(62, 225, 69, 0.6)", topFillColor2: "rgba(62, 225, 69, 0.6)",
           bottomFillColor1: "rgba(255, 61, 46, 0.6)", bottomFillColor2: "rgba(255, 61, 46, 0.6)",
@@ -2722,11 +2727,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         paneIndex,
       );
       // Stochastic RSI, on by default in the original: K #21baf3, D #673ab7.
-      vmcStochKRef.current = c.addSeries(LineSeries, { ...quiet, lastValueVisible: true, color: "#21baf3", lineWidth: 2 }, paneIndex);
+      vmcStochKRef.current = c.addSeries(LineSeries, { ...quiet, color: "#21baf3", lineWidth: 2 }, paneIndex);
       vmcStochDRef.current = c.addSeries(LineSeries, { ...quiet, color: "#673ab7", lineWidth: 1 }, paneIndex);
       // RSI (off by default), raw 0..100, coloured green at or under 30 and
       // red at or over 60 per point; purple between.
-      vmcRsiRef.current = c.addSeries(LineSeries, { ...quiet, lastValueVisible: true, color: "#e600e6", lineWidth: 2 }, paneIndex);
+      vmcRsiRef.current = c.addSeries(LineSeries, { ...quiet, color: "#e600e6", lineWidth: 2 }, paneIndex);
       // Levels: 60 / -60 solid, 53 / -53 dotted, on a carrier at 0.
       vmcZeroRef.current = c.addSeries(
         LineSeries,
@@ -5318,6 +5323,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     }
   }
   void renderTick;
+  // The legend's room: the plot, not the axis beside it (see the legend).
+  const legendPlotW = chartRef.current?.timeScale().width() ?? 0;
+  const legendMaxW = legendPlotW > 48 ? legendPlotW - 24 : 0;
 
   return (
     <div ref={outerRef} className="relative h-full w-full">
@@ -5591,13 +5599,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       >
         {/* Row 1: symbol · timeframe · Binance + live price inline; OHLC on hover */}
         <div
+          // Never past the plot into the price axis. A fixed share of the
+          // viewport (it was 88vw) ignores how wide the axis is, and a symbol
+          // whose labels need four decimals gets a wide one: the change
+          // figure ran over the axis labels. 12px of inset each side.
+          style={legendMaxW ? { maxWidth: legendMaxW } : undefined}
           className={
             // On a phone the whole line — symbol, timeframe, venue, then four
             // OHLC figures and a volume — is far wider than the screen, and
             // `nowrap` + `overflow-hidden` silently cut it off mid-number.
             // Wrapping is better than truncating a price.
             isMobile
-              ? "flex max-w-[88vw] flex-wrap items-center gap-x-2 text-[12px]"
+              ? "flex flex-wrap items-center gap-x-2 text-[12px]"
               : "flex flex-nowrap items-center gap-x-2 overflow-hidden whitespace-nowrap text-[12px]"
           }
         >
