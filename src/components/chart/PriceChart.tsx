@@ -102,6 +102,7 @@ import { unifiedHistory, registerViewportApplier, isApplyingHistory } from "@/li
 import { registerPricePerPixel } from "@/lib/chart/nudge";
 import { registerChartCapture, composeChartPng } from "@/lib/chart/snapshot";
 import { captureViewport, restoreViewport, sameCandles } from "@/lib/chart/viewport-memory";
+import { PAGE_BARS, keepOlderHistory, prependOlder, shouldPage } from "@/lib/chart/history-paging";
 import { loadViewport, saveViewport } from "@/lib/chart/viewport-store";
 import { generateId, FIB_LEVELS_DEFAULT } from "@/lib/drawings/types";
 import { FIB_EXT_RATIOS_DEFAULT } from "@/lib/drawings/fib";
@@ -4308,7 +4309,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
    * and re-setting every series and recomputing every indicator for that is
    * pure churn.
    */
-  function applyCandlesKeepingView(arr: Candle[]) {
+  function applyCandlesKeepingView(fetched: Candle[]) {
+    // A refetch of the newest bars must not drop the older pages loaded by
+    // panning left (`history-paging.ts`).
+    const arr = useReplayStore.getState().active ? fetched : keepOlderHistory(candlesRef.current, fetched);
     if (sameCandles(candlesRef.current, arr)) return;
     const ts = chartRef.current?.timeScale();
     const before = ts
@@ -4320,6 +4324,65 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       if (next) ts.setVisibleLogicalRange(next);
     }
   }
+
+  /*
+   * Older history, a page at a time, as the view nears the first bar — the
+   * way TradingView loads it. The first load is one request of 1000 bars;
+   * without this a daily chart ended about three years back with nothing to
+   * scroll into. Klines go browser → exchange, so a page costs no Vercel
+   * invocation. Prepending shifts every logical index by the bars added, so
+   * the visible range is shifted by the same amount and the view does not
+   * move. Not in replay, which runs on its own slices, and not for sources
+   * that cannot page (`fetchOlderCandles` returns [] for them, which also
+   * marks this symbol exhausted).
+   */
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const ts = chart.timeScale();
+    const key = `${symbol}|${timeframe}`;
+    let loading = false;
+    let exhausted = false;
+    let cancelled = false;
+
+    const maybePage = async () => {
+      if (loading || exhausted || cancelled) return;
+      if (useReplayStore.getState().active) return;
+      const range = ts.getVisibleLogicalRange();
+      const candles = candlesRef.current;
+      if (!range || !shouldPage(range.from, candles.length)) return;
+      if (loadedKeyRef.current !== key) return;
+      const first = candles[0].time;
+      loading = true;
+      try {
+        const older = await fetchOlderCandles(symbol, timeframe, first, PAGE_BARS);
+        if (cancelled || loadedKeyRef.current !== key || useReplayStore.getState().active) return;
+        const now = candlesRef.current;
+        if (!now.length || now[0].time !== first) return;
+        const next = prependOlder(now, older);
+        const added = next.length - now.length;
+        if (added <= 0) {
+          exhausted = true;
+          return;
+        }
+        if (older.length < PAGE_BARS) exhausted = true;
+        const before = ts.getVisibleLogicalRange();
+        applyReplayCandles(next);
+        if (before) ts.setVisibleLogicalRange({ from: before.from + added, to: before.to + added });
+      } catch {
+        // A failed page is retried on the next pan.
+      } finally {
+        loading = false;
+      }
+    };
+
+    const onRange = () => void maybePage();
+    ts.subscribeVisibleLogicalRangeChange(onRange);
+    return () => {
+      cancelled = true;
+      ts.unsubscribeVisibleLogicalRangeChange(onRange);
+    };
+  }, [symbol, timeframe]);
 
   function applyReplayCandles(arr: Candle[]) {
     publishCandles(arr);
