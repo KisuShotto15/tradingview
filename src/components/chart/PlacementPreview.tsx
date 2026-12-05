@@ -1,7 +1,8 @@
 "use client";
 
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
-import type { DrawingTool } from "@/lib/store/chart-store";
+import { useChartStore, type DrawingTool } from "@/lib/store/chart-store";
+import { FIB_LEVELS_DEFAULT } from "@/lib/drawings/types";
 import type { Candle } from "@/lib/binance/types";
 import { timeToX } from "@/lib/chart/coords";
 import { extendRay } from "@/lib/drawings/geometry";
@@ -175,7 +176,10 @@ export function PlacementPreview({
     const left = Math.min(aX, bX);
     const right = Math.max(aX, bX);
     const span = bY - aY;
-    const lines = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].map((lv) => ({
+    // The levels the fib will be drawn with: the remembered style's, if any.
+    const saved = useChartStore.getState().toolDefaults["fib-retracement"]?.levels;
+    const ladder = Array.isArray(saved) ? (saved as number[]) : FIB_LEVELS_DEFAULT;
+    const lines = ladder.map((lv) => ({
       y: aY + span * lv,
       label: lv.toFixed(3),
     }));

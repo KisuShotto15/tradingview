@@ -1,3 +1,63 @@
+/**
+ * The fib retracement ladder offered in the settings dialog: TradingView's own
+ * list, so a ladder configured there can be ticked off here level by level.
+ */
+export const FIB_LADDER = [
+  0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236,
+  1.272, 1.414, 1.65, 2, 2.272, 2.414, 3, 3.272, 3.414, 4, 4.272, 4.414, 4.618,
+];
+
+const LEVEL_COLORS: Record<string, string> = {
+  "0": "#787b86",
+  "0.236": "#ef5350",
+  "0.382": "#ffb74d",
+  "0.5": "#26a69a",
+  "0.618": "#2962ff",
+  "0.786": "#ab47bc",
+  "1": "#787b86",
+  "1.618": "#2962ff",
+  "2.618": "#ef5350",
+  "3.618": "#ab47bc",
+  "4.236": "#e91e63",
+};
+
+/** A level's colour: the drawing's own choice, else the ladder's default. */
+export function fibLevelColor(level: number, colors?: Record<string, string>): string {
+  const k = String(level);
+  return colors?.[k] ?? LEVEL_COLORS[k] ?? "#787b86";
+}
+
+/** Price of a level: 0 at a, 1 at b. */
+export function fibPrice(aPrice: number, bPrice: number, level: number): number {
+  return aPrice + (bPrice - aPrice) * level;
+}
+
+/**
+ * A level's label. `0.75` reads "75.0%" as a percentage or "0.75" as a ratio,
+ * and the price follows after two spaces when shown.
+ */
+export function fibLabel(
+  level: number,
+  price: string,
+  opts: { asPercent?: boolean; showPrice?: boolean } = {},
+): string {
+  const asPercent = opts.asPercent ?? true;
+  const showPrice = opts.showPrice ?? true;
+  const lv = asPercent ? `${(level * 100).toFixed(1)}%` : String(level);
+  return showPrice ? `${lv}  ${price}` : lv;
+}
+
+/**
+ * Parse a level typed in the dialog. Commas count as decimal points, and
+ * anything that is not a finite number is refused.
+ */
+export function parseFibLevel(text: string): number | null {
+  const t = text.trim().replace(",", ".");
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+
 export interface FibLevel {
   ratio: number;
   price: number;

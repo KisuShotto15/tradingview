@@ -26,6 +26,10 @@ export const STYLE_FIELDS = [
   "fillOpacity",
   "fontSize",
   "levels",
+  "levelColors",
+  "labelSide",
+  "showPrices",
+  "levelsAsPercent",
 ] as const;
 
 export type StyleField = (typeof STYLE_FIELDS)[number];

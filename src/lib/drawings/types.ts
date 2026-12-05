@@ -89,7 +89,16 @@ export interface FibRetracementDrawing extends BaseDrawing {
   kind: "fib-retracement";
   a: Point;
   b: Point;
+  /** The levels drawn, as ratios of the a→b move (0 at a, 1 at b). */
   levels: number[];
+  /** Per-level colour, keyed by `String(ratio)`; unset falls back to `fibLevelColor`. */
+  levelColors?: Record<string, string>;
+  /** Where each level's label sits: at the line's left end (default) or past its right end. */
+  labelSide?: "left" | "right";
+  /** Show the price beside the level (default true). */
+  showPrices?: boolean;
+  /** Show the level as a percentage (default true) or as the bare ratio (0.75). */
+  levelsAsPercent?: boolean;
 }
 
 export interface PriceRangeDrawing extends BaseDrawing {

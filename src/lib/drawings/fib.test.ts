@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
-import { fibExtensionLevels, FIB_EXT_RATIOS_DEFAULT } from "./fib";
+import { fibExtensionLevels, FIB_EXT_RATIOS_DEFAULT, fibLabel, fibLevelColor, fibPrice, parseFibLevel } from "./fib";
 
 describe("fibExtensionLevels", () => {
   it("projects levels from C by the A→B move (up move)", () => {
@@ -20,5 +20,30 @@ describe("fibExtensionLevels", () => {
     expect(out.map((l) => l.ratio)).toEqual(FIB_EXT_RATIOS_DEFAULT);
     // move = 10, C = 0 → price == ratio*10
     expect(out.map((l) => l.price)).toEqual(FIB_EXT_RATIOS_DEFAULT.map((r) => r * 10));
+  });
+});
+
+describe("fib retracement levels", () => {
+  it("labels a level as a percentage with its price by default", () => {
+    expect(fibLabel(0.75, "3.10")).toBe("75.0%  3.10");
+  });
+  it("labels the bare ratio with no price when asked", () => {
+    expect(fibLabel(0.75, "3.10", { asPercent: false, showPrice: false })).toBe("0.75");
+    expect(fibLabel(0, "3.10", { asPercent: false, showPrice: false })).toBe("0");
+  });
+  it("takes a level's own colour over the ladder's", () => {
+    expect(fibLevelColor(0.75, { "0.75": "#ff1744" })).toBe("#ff1744");
+    expect(fibLevelColor(0.5)).toBe("#26a69a");
+    expect(fibLevelColor(0.75)).toBe("#787b86");
+  });
+  it("parses typed levels, commas included", () => {
+    expect(parseFibLevel("0,75")).toBe(0.75);
+    expect(parseFibLevel(" 1.272 ")).toBe(1.272);
+    expect(parseFibLevel("")).toBe(null);
+    expect(parseFibLevel("abc")).toBe(null);
+  });
+  it("puts 0 at a and 1 at b", () => {
+    expect(fibPrice(100, 200, 0)).toBe(100);
+    expect(fibPrice(100, 200, 0.75)).toBe(175);
   });
 });

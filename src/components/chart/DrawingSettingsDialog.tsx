@@ -14,7 +14,8 @@ import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { pickStyle } from "@/lib/drawings/style";
-import type { Drawing } from "@/lib/drawings/types";
+import type { Drawing, FibRetracementDrawing } from "@/lib/drawings/types";
+import { FIB_LADDER, fibLevelColor, parseFibLevel } from "@/lib/drawings/fib";
 import { cn } from "@/lib/utils";
 
 const KIND_TITLE: Record<string, string> = {
@@ -95,6 +96,8 @@ function Form({
   const [lineStyle, setLineStyle] = useState<0 | 1 | 2>(drawing.lineStyle ?? 0);
   const isPosition = drawing.kind === "long" || drawing.kind === "short";
   const isRect = drawing.kind === "rectangle";
+  const isFib = drawing.kind === "fib-retracement";
+  const [fib, setFib] = useState<FibForm>(() => fibForm(drawing));
   const [stopColor, setStopColor] = useState<string>(
     isPosition ? ((drawing as { stopColor?: string }).stopColor ?? "#ef5350") : "#ef5350",
   );
@@ -124,6 +127,7 @@ function Form({
       setTextColor(drawing.textColor ?? "#d1d4dc");
       setShowLabels(drawing.showLabels ?? false);
     }
+    if (drawing.kind === "fib-retracement") setFib(fibForm(drawing));
     if (drawing.kind === "rectangle") {
       setFillColor(drawing.fillColor ?? "#2962ff");
       setFillOpacity(drawing.fillOpacity ?? 0.1);
@@ -141,6 +145,7 @@ function Form({
       (patch as Record<string, unknown>).textColor = textColor;
       (patch as Record<string, unknown>).showLabels = showLabels;
     }
+    if (isFib) Object.assign(patch, fibPatch(fib));
     if (isRect) {
       (patch as Record<string, unknown>).fillColor = fillColor;
       (patch as Record<string, unknown>).fillOpacity = fillOpacity;
@@ -189,7 +194,7 @@ function Form({
             </>
           ) : (
             <>
-              <ColorRow label={isRect ? "Border color" : "Color"} value={color} onChange={setColor} />
+              {!isFib && <ColorRow label={isRect ? "Border color" : "Color"} value={color} onChange={setColor} />}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-tv-text">Line width</span>
                 <div className="flex items-center gap-1">
@@ -235,6 +240,7 @@ function Form({
                   ))}
                 </div>
               </div>
+              {isFib && <FibLevels form={fib} onChange={setFib} />}
               {isRect && (
                 <>
                   <ColorRow label="Fill color" value={fillColor} onChange={setFillColor} />
@@ -291,6 +297,107 @@ function Form({
         </div>
       </div>
     </div>
+  );
+}
+
+interface FibRow {
+  text: string;
+  on: boolean;
+  color: string;
+}
+interface FibForm {
+  rows: FibRow[];
+  labelSide: "left" | "right";
+  showPrices: boolean;
+  levelsAsPercent: boolean;
+}
+
+/** TradingView's ladder, then any level of the drawing's own that it lacks. */
+function fibForm(d: Drawing): FibForm {
+  const f = d.kind === "fib-retracement" ? d : null;
+  const levels = f?.levels ?? [];
+  const all = [...FIB_LADDER, ...levels.filter((l) => !FIB_LADDER.includes(l))];
+  return {
+    rows: all.map((l) => ({ text: String(l), on: levels.includes(l), color: fibLevelColor(l, f?.levelColors) })),
+    labelSide: f?.labelSide ?? "left",
+    showPrices: f?.showPrices ?? true,
+    levelsAsPercent: f?.levelsAsPercent ?? true,
+  };
+}
+
+function fibPatch(form: FibForm): Partial<FibRetracementDrawing> {
+  const levels: number[] = [];
+  const levelColors: Record<string, string> = {};
+  for (const r of form.rows) {
+    const v = parseFibLevel(r.text);
+    if (v === null) continue;
+    if (r.on && !levels.includes(v)) levels.push(v);
+    // Only colours that differ from the default are stored, so the defaults
+    // can still change under a level nobody recoloured.
+    if (r.color !== fibLevelColor(v)) levelColors[String(v)] = r.color;
+  }
+  return {
+    levels: levels.sort((a, b) => a - b),
+    levelColors,
+    labelSide: form.labelSide,
+    showPrices: form.showPrices,
+    levelsAsPercent: form.levelsAsPercent,
+  };
+}
+
+function FibLevels({ form, onChange }: { form: FibForm; onChange: (f: FibForm) => void }) {
+  const setRow = (i: number, patch: Partial<FibRow>) =>
+    onChange({ ...form, rows: form.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  const check = (label: string, value: boolean, set: (v: boolean) => void) => (
+    <label className="flex cursor-pointer items-center justify-between gap-3">
+      <span className="text-xs text-tv-text">{label}</span>
+      <input type="checkbox" checked={value} onChange={(e) => set(e.target.checked)} className="h-3.5 w-3.5 accent-tv-blue" />
+    </label>
+  );
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-tv-text">Labels</span>
+        <div className="flex items-center gap-1">
+          {(["left", "right"] as const).map((side) => (
+            <button
+              key={side}
+              onClick={() => onChange({ ...form, labelSide: side })}
+              className={cn(
+                "h-7 rounded border px-2 text-xs capitalize",
+                form.labelSide === side
+                  ? "border-tv-blue bg-tv-blue/15 text-tv-text"
+                  : "border-tv-border text-tv-text-muted hover:bg-tv-panel-hover",
+              )}
+            >
+              {side}
+            </button>
+          ))}
+        </div>
+      </div>
+      {check("Prices", form.showPrices, (v) => onChange({ ...form, showPrices: v }))}
+      {check("Levels as percent", form.levelsAsPercent, (v) => onChange({ ...form, levelsAsPercent: v }))}
+      <div className="grid max-h-[40vh] grid-cols-2 gap-x-3 gap-y-1.5 overflow-y-auto pr-1" data-testid="fib-levels">
+        {form.rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={r.on}
+              onChange={(e) => setRow(i, { on: e.target.checked })}
+              aria-label={`Show level ${r.text}`}
+              className="h-3.5 w-3.5 shrink-0 accent-tv-blue"
+            />
+            <Input
+              value={r.text}
+              inputMode="decimal"
+              onChange={(e) => setRow(i, { text: e.target.value })}
+              className={cn("h-7 w-full min-w-0 bg-tv-bg px-1.5 text-xs tabular-nums", !r.on && "opacity-50")}
+            />
+            <ColorPicker value={r.color} onChange={(c) => setRow(i, { color: c })} />
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

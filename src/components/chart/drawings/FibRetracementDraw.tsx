@@ -10,6 +10,7 @@ import { useDragShape } from "./use-drag-shape";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { formatPrice } from "@/lib/format";
 import { translateDrawing } from "@/lib/drawings/translate";
+import { fibLabel, fibLevelColor } from "@/lib/drawings/fib";
 
 interface Props {
   drawing: FibRetracementDrawing;
@@ -25,15 +26,7 @@ interface Props {
   container: HTMLElement | null;
 }
 
-const LEVEL_COLORS: Record<string, string> = {
-  "0": "#787b86",
-  "0.236": "#ef5350",
-  "0.382": "#ffb74d",
-  "0.5": "#26a69a",
-  "0.618": "#2962ff",
-  "0.786": "#ab47bc",
-  "1": "#787b86",
-};
+const DASH: Record<0 | 1 | 2, string | undefined> = { 0: undefined, 1: "6,4", 2: "2,3" };
 
 export function FibRetracementDraw({
   drawing,
@@ -112,8 +105,20 @@ export function FibRetracementDraw({
         const price = startPrice + range * level;
         const y = candleSeries?.priceToCoordinate(price) ?? null;
         if (y === null) return null;
-        const label = level === 0 ? "0" : level === 1 ? "1" : String(level);
-        const color = LEVEL_COLORS[label] ?? "#787b86";
+        const color = fibLevelColor(level, drawing.levelColors);
+        const ends = level === 0 || level === 1;
+        // With a line style set (the dialog always sets one) every level takes
+        // it, as TradingView's "Levels line" does; unset keeps the old look of
+        // solid ends and dashed inner levels.
+        const dash =
+          drawing.lineStyle === undefined
+            ? ends ? undefined : "3,3"
+            : DASH[drawing.lineStyle];
+        const onRight = drawing.labelSide === "right";
+        const text = fibLabel(level, formatPrice(price), {
+          asPercent: drawing.levelsAsPercent,
+          showPrice: drawing.showPrices,
+        });
         return (
           <g key={level}>
             <line
@@ -122,20 +127,22 @@ export function FibRetracementDraw({
               y1={y}
               y2={y}
               stroke={color}
-              strokeWidth={1}
-              strokeDasharray={level === 0 || level === 1 ? undefined : "3,3"}
+              strokeWidth={drawing.lineWidth ?? 1}
+              strokeDasharray={dash}
               opacity={selected ? 1 : 0.85}
               style={{ pointerEvents: "none" }}
             />
             <text
-              x={left + 4}
-              y={y - 3}
+              x={onRight ? right + 6 : left + 4}
+              y={onRight ? y : y - 3}
+              dominantBaseline={onRight ? "central" : undefined}
               fill={color}
-              fontSize={10}
+              fontSize={onRight ? 12 : 10}
               fontFamily="var(--font-mono), monospace"
+              data-fib-level={level}
               style={{ pointerEvents: "none" }}
             >
-              {`${(level * 100).toFixed(1)}%  ${formatPrice(price)}`}
+              {text}
             </text>
           </g>
         );
