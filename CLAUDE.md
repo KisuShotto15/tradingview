@@ -429,6 +429,16 @@ A few mobile-only behaviours live inside otherwise-shared components, keyed off 
 
 Known remaining gap: the mobile shell has no equivalent of the desktop status bar (`BottomPanel`); the feed indicator it carries is mirrored as a dot in the chart legend, but the 24h statistics are not surfaced anywhere on a phone.
 
+### Gesture performance (mobile)
+
+A pan or pinch re-renders the chart on every frame, so anything run per render or per axis label is paid dozens of times a second. Measured on the production build (Pixel 7 emulation, 4x CPU throttle, a 40-move pan plus a 40-move pinch), main-thread busy time went from ~8.0s to ~4.7s with default studies and ~15.1s to ~9.5s with six studies on, from three changes:
+
+- **Never `toLocaleString(..., options)` in a formatter.** Each call builds a new `Intl.NumberFormat`; the price-axis formatter runs per label per frame and was a sixth of all CPU. `src/lib/format.ts` caches one formatter per precision.
+- **`PriceChart`'s overlay re-render (`bumpRenderTick`) runs at most once per animation frame.** The library fires range and size events several times a frame during a gesture, and each flushed a synchronous React render of every SVG overlay.
+- **No `backdrop-blur` over the chart.** A blurred element above a canvas that repaints every frame forces the blur to be recomputed every frame.
+
+`perf.cjs`/`busy.cjs` in the scratchpad measure it; profile the production build, since the dev build is dominated by `jsxDEV`.
+
 ### Typography
 
 The app leans heavily on very small arbitrary text sizes (`text-[9px]`…`text-[12px]`). [src/app/globals.css](src/app/globals.css) overrides these **globally**, enforcing an 11px floor, and also raises Tailwind's `--text-xs`/`--text-sm` tokens. The overrides are declared *unlayered* (outside `@layer`) so they beat Tailwind's generated utilities regardless of source order. So a `text-[10px]` in a component does not render at 10px — change the sizing scale there, not per-component, and verify against the compiled CSS.

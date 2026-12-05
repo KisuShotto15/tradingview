@@ -61,7 +61,7 @@ export function IndicatorPill({
       ref={ref}
       onClick={isMobile ? () => setOpen((o) => !o) : undefined}
       className={cn(
-        "group/pill pointer-events-auto flex items-center rounded bg-tv-panel/95 shadow-sm ring-1 ring-tv-border backdrop-blur",
+        "group/pill pointer-events-auto flex items-center rounded bg-tv-panel/95 shadow-sm ring-1 ring-tv-border",
         // Tighter on a phone: the chip is a label there, not a toolbar.
         isMobile ? "gap-1 px-1 py-0 text-[11px]" : "gap-1.5 px-1.5 py-0.5 text-[11px]",
         hidden && "opacity-50",

@@ -21,9 +21,30 @@ export function priceFormatFor(price: number): { precision: number; minMove: num
   return { precision, minMove: Math.pow(10, -precision) };
 }
 
+/*
+ * `Number.prototype.toLocaleString` with options builds a new
+ * `Intl.NumberFormat` on every call, and the chart formats every axis label,
+ * price line and crosshair price on every frame of a pan or a pinch: measured
+ * on a throttled phone it was the single largest cost of the gesture. One
+ * formatter per option set, built once, gives the same strings.
+ */
+const GROUPED_2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const fixedFormatters = new Map<number, Intl.NumberFormat>();
+function fixedGrouped(precision: number): Intl.NumberFormat {
+  let f = fixedFormatters.get(precision);
+  if (!f) {
+    f = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: precision,
+      maximumFractionDigits: precision,
+    });
+    fixedFormatters.set(precision, f);
+  }
+  return f;
+}
+
 export function formatPrice(n: number): string {
   if (!isFinite(n)) return "—";
-  if (n >= 1000) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (n >= 1000) return GROUPED_2.format(n);
   if (n >= 1) return n.toFixed(2);
   if (n >= 0.01) return n.toFixed(4);
   return n.toFixed(6);
@@ -94,13 +115,8 @@ export function formatChange(n: number): string {
  * occur.
  */
 export function axisPriceFormatter(precision: number): (p: number) => string {
-  return (p: number) => {
-    if (!isFinite(p)) return "—";
-    return p.toLocaleString("en-US", {
-      minimumFractionDigits: precision,
-      maximumFractionDigits: precision,
-    });
-  };
+  const f = fixedGrouped(precision);
+  return (p: number) => (isFinite(p) ? f.format(p) : "—");
 }
 
 export function formatVolume(n: number): string {

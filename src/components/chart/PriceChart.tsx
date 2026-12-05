@@ -1309,7 +1309,21 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     // pointer event, while a normal React state update is flushed on a later
     // tick. flushSync forces the overlay's re-render (and DOM commit) to
     // happen in the same tick as the chart's own update, eliminating the lag.
-    const bumpRenderTick = () => flushSync(() => setRenderTick((t) => t + 1));
+    //
+    // At most once per frame, though. A pinch or a fast drag on a phone can
+    // move the range several times between two paints, and each flushSync
+    // re-rendered the whole chart component and every overlay inside the
+    // touch handler, for positions nobody ever saw. The render now runs in
+    // the next animation frame — which lightweight-charts paints in as well,
+    // so the overlays still land in the same frame as the canvas.
+    let tickRaf = 0;
+    const bumpRenderTick = () => {
+      if (tickRaf) return;
+      tickRaf = requestAnimationFrame(() => {
+        tickRaf = 0;
+        flushSync(() => setRenderTick((t) => t + 1));
+      });
+    };
     const tsRangeHandler = () => bumpRenderTick();
     chart.timeScale().subscribeVisibleTimeRangeChange(tsRangeHandler);
     /*
@@ -1897,6 +1911,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
     return () => {
       chart.timeScale().unsubscribeVisibleTimeRangeChange(tsRangeHandler);
+      if (tickRaf) cancelAnimationFrame(tickRaf);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(logicalRangeHandler);
       ro.disconnect();
       containerRef.current?.removeEventListener("mouseup", onPaneMouseUp);
