@@ -75,7 +75,7 @@ export function IndicatorSettingsDialog() {
         if (!v) setTarget(null);
       }}
     >
-      <DialogContent className="max-w-sm bg-tv-panel">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto bg-tv-panel">
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold">
             {titleText} — Settings
@@ -263,7 +263,12 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         wallsProfile: draft.wallsProfile,
         wallsLabels: draft.wallsLabels,
       });
-    } else if (target === "volume") onSave({});
+    } else {
+      // Studies whose settings apply as they are edited (volume, OBV, VWAP,
+      // VRVP, key levels) have no draft to commit, but Apply must still close
+      // the dialog: with no branch here it did nothing at all.
+      onSave({});
+    }
   }
 
   return (
