@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { OrderWallsOverlay, type WallsOptions } from "./OrderWallsOverlay";
+import { cleanSym } from "@/lib/binance/rest";
 import { flushSync } from "react-dom";
 import {
   createChartEx,
@@ -371,6 +373,21 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const indicators = useChartStore((s) => s.indicators);
   const hidden = useChartStore((s) => s.hidden);
   const config = useChartStore((s) => s.config);
+  /** Order walls: the spot book behind this chart, BTC only for now. */
+  const wallsBook = cleanSym(symbol) === "BTCUSDT" ? "BTCUSDT" : null;
+  const [wallsStatus, setWallsStatus] = useState<"connecting" | "live" | "down">("connecting");
+  const wallsOptions = useMemo<WallsOptions>(
+    () => ({
+      minQty: config.wallsMinQty,
+      maxQty: config.wallsMaxQty,
+      history: config.wallsHistory,
+      profile: config.wallsProfile,
+      labels: config.wallsLabels,
+      // Hidden still records: the feed stays subscribed, it just draws nothing.
+      hidden: hidden.walls,
+    }),
+    [config.wallsMinQty, config.wallsMaxQty, config.wallsHistory, config.wallsProfile, config.wallsLabels, hidden.walls],
+  );
   const userEMAs = useChartStore((s) => s.userEMAs);
   const removeUserEMA = useChartStore((s) => s.removeUserEMA);
   const toggleUserEMAHidden = useChartStore((s) => s.toggleUserEMAHidden);
@@ -5116,6 +5133,24 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           },
         ]
       : []),
+    ...(indicators.walls
+      ? [
+          {
+            key: "walls",
+            node: (
+              <IndicatorPill
+                name={`Walls ${config.wallsMinQty}`}
+                value={!wallsBook ? "BTC only" : wallsStatus === "live" ? undefined : wallsStatus === "down" ? "no feed" : "connecting…"}
+                color="#28eb82"
+                hidden={hidden.walls}
+                onToggleHide={() => toggleHidden("walls")}
+                onSettings={() => setSettingsTarget("walls")}
+                onRemove={() => removeIndicator("walls")}
+              />
+            ),
+          },
+        ]
+      : []),
     ...(indicators.keylevels
       ? [
           {
@@ -5442,6 +5477,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           upFallback={chartColors.borderUp}
           downFallback={chartColors.borderDown}
           hidden={hidden.vrvp}
+        />
+      )}
+
+      {indicators.walls && wallsBook && (
+        <OrderWallsOverlay
+          series={candleSeriesRef.current}
+          candlesRef={candlesRef}
+          bookSymbol={wallsBook}
+          tfSec={timeframeToSeconds(timeframe)}
+          minAgeSec={config.wallsMinAge}
+          options={wallsOptions}
+          onStatus={setWallsStatus}
         />
       )}
 
@@ -5819,7 +5866,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               ))}
             </>
           )}
-          {(userEMAs.length > 0 || indicators.volume || indicators.keylevels || indicators.vrvp || ownedSubPanes.length > 0) && (
+          {(userEMAs.length > 0 || indicators.volume || indicators.keylevels || indicators.vrvp || indicators.walls || ownedSubPanes.length > 0) && (
             <button
               onClick={() =>
                 useChartStore.getState().setPillsCollapsed(!pillsCollapsed)

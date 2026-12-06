@@ -1,0 +1,296 @@
+/**
+ * The live feed behind the order-walls indicator: Binance spot's order book
+ * for one symbol, kept locally from the REST snapshot plus the diff stream,
+ * straight from the browser (no Vercel Function in between), sampled once a
+ * second through the anti-spoof filter and recorded every `COLUMN_MS` into
+ * IndexedDB, so the history survives a reload.
+ *
+ * The history only exists for the time the app had the indicator on: nothing
+ * records while it is closed.
+ */
+import { LocalBook, type DepthDiff, type DepthSnapshot } from "./book";
+import { StableTracker, bucketize, pruneColumns, toColumn, type Buckets, type WallColumn } from "./walls";
+
+const REST = "https://api.binance.com/api/v3/depth";
+const WS = "wss://stream.binance.com:9443/ws";
+
+/** Base bucket in quote currency. BTC only for now: $10. */
+export const BASE_STEP = 10;
+/** A column is recorded this often. */
+export const COLUMN_MS = 10_000;
+/** History kept, locally. */
+export const KEEP_MS = 24 * 3600_000;
+/** Buckets under this are not recorded (the threshold can go no lower). */
+export const STORE_FLOOR = 10;
+const SAMPLE_MS = 1000;
+const STALE_MS = 20_000;
+const RESYNC_MIN_GAP_MS = 5000;
+
+export type WallsStatus = "connecting" | "live" | "down";
+
+export interface WallsState {
+  status: WallsStatus;
+  /** Resting quantity per base bucket now, after the anti-spoof filter. */
+  bids: Buckets;
+  asks: Buckets;
+  mid: number | null;
+  history: WallColumn[];
+  /** Bumped on every change, for cheap redraw checks. */
+  version: number;
+}
+
+type Listener = (s: WallsState) => void;
+
+class WallsFeed {
+  private book = new LocalBook();
+  private bidTracker: StableTracker;
+  private askTracker: StableTracker;
+  private ws: WebSocket | null = null;
+  private buffer: DepthDiff[] = [];
+  private listeners = new Set<Listener>();
+  private timers: ReturnType<typeof setInterval>[] = [];
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastMsgAt = 0;
+  private lastResyncAt = 0;
+  private syncing = false;
+  private backoff = 1000;
+  private running = false;
+  private lastColumnAt = 0;
+  private state: WallsState;
+
+  readonly symbol: string;
+
+  constructor(symbol: string, minAgeMs: number) {
+    this.symbol = symbol;
+    this.bidTracker = new StableTracker(minAgeMs);
+    this.askTracker = new StableTracker(minAgeMs);
+    this.state = { status: "connecting", bids: new Map(), asks: new Map(), mid: null, history: [], version: 0 };
+  }
+
+  setMinAge(ms: number): void {
+    this.bidTracker.setWindow(ms);
+    this.askTracker.setWindow(ms);
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+    if (!this.running) this.start();
+    fn(this.state);
+    return () => {
+      this.listeners.delete(fn);
+      // A remount (a layout switch, a timeframe change) should not tear the
+      // book down and lose a minute of anti-spoof history.
+      if (this.listeners.size === 0 && !this.stopTimer) {
+        this.stopTimer = setTimeout(() => {
+          this.stopTimer = null;
+          if (this.listeners.size === 0) this.stop();
+        }, 10_000);
+      }
+    };
+  }
+
+  get current(): WallsState {
+    return this.state;
+  }
+
+  private emit(patch: Partial<WallsState>): void {
+    this.state = { ...this.state, ...patch, version: this.state.version + 1 };
+    for (const fn of this.listeners) fn(this.state);
+  }
+
+  private start(): void {
+    this.running = true;
+    void loadHistory(this.symbol).then((cols) => {
+      if (!this.running) return;
+      const merged = [...cols, ...this.state.history].sort((a, b) => a.t - b.t);
+      this.emit({ history: pruneColumns(merged, Date.now(), KEEP_MS) });
+    });
+    this.connect();
+    this.timers.push(setInterval(() => this.sample(), SAMPLE_MS));
+    this.timers.push(
+      setInterval(() => {
+        if (this.ws && Date.now() - this.lastMsgAt > STALE_MS) this.ws.close();
+      }, 5000),
+    );
+  }
+
+  private stop(): void {
+    this.running = false;
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
+    this.book.reset();
+    this.buffer = [];
+  }
+
+  private connect(): void {
+    if (!this.running) return;
+    this.emit({ status: "connecting" });
+    const ws = new WebSocket(`${WS}/${this.symbol.toLowerCase()}@depth@1000ms`);
+    this.ws = ws;
+    this.lastMsgAt = Date.now();
+    ws.onopen = () => {
+      this.backoff = 1000;
+      void this.resync();
+    };
+    ws.onmessage = (ev) => {
+      this.lastMsgAt = Date.now();
+      let d: DepthDiff;
+      try {
+        d = JSON.parse(typeof ev.data === "string" ? ev.data : "");
+      } catch {
+        return;
+      }
+      if (typeof d?.U !== "number" || typeof d?.u !== "number") return;
+      if (!this.book.ready || this.syncing) {
+        this.buffer.push(d);
+        if (this.buffer.length > 500) this.buffer.shift();
+        return;
+      }
+      if (this.book.apply(d) === "gap") void this.resync();
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.book.reset();
+      this.buffer = [];
+      if (!this.running) return;
+      this.emit({ status: "down" });
+      this.reconnectTimer = setTimeout(() => this.connect(), this.backoff);
+      this.backoff = Math.min(this.backoff * 2, 30_000);
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  /** Fetch a snapshot and replay the buffered events over it. */
+  private async resync(): Promise<void> {
+    if (this.syncing) return;
+    const wait = this.lastResyncAt + RESYNC_MIN_GAP_MS - Date.now();
+    this.syncing = true;
+    this.book.reset();
+    try {
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      this.lastResyncAt = Date.now();
+      const res = await fetch(`${REST}?symbol=${this.symbol}&limit=5000`);
+      if (!res.ok) throw new Error(`depth ${res.status}`);
+      const snap = (await res.json()) as DepthSnapshot;
+      if (!this.running) return;
+      this.book.loadSnapshot(snap);
+      const pending = this.buffer;
+      this.buffer = [];
+      for (const d of pending) {
+        if (this.book.apply(d) === "gap") {
+          // The snapshot is older than the stream we hold: try again.
+          this.syncing = false;
+          void this.resync();
+          return;
+        }
+      }
+      this.emit({ status: "live" });
+    } catch {
+      this.book.reset();
+      if (this.running) this.emit({ status: "down" });
+      // Retried through a reconnect.
+      this.ws?.close();
+    } finally {
+      this.syncing = false;
+    }
+  }
+
+  private sample(): void {
+    const now = Date.now();
+    if (!this.book.ready || this.syncing) return;
+    this.bidTracker.sample(now, bucketize(this.book.bids, BASE_STEP));
+    this.askTracker.sample(now, bucketize(this.book.asks, BASE_STEP));
+    const bids = this.bidTracker.stable(now);
+    const asks = this.askTracker.stable(now);
+    const bb = this.book.bestBid();
+    const ba = this.book.bestAsk();
+    const mid = bb !== null && ba !== null ? (bb + ba) / 2 : null;
+    let history = this.state.history;
+    if (now - this.lastColumnAt >= COLUMN_MS) {
+      this.lastColumnAt = now;
+      const col = toColumn(now, bids, asks, STORE_FLOOR);
+      history = pruneColumns([...history, col], now, KEEP_MS);
+      void saveColumn(this.symbol, col, now - KEEP_MS);
+    }
+    this.emit({ bids, asks, mid, history, status: "live" });
+  }
+}
+
+const feeds = new Map<string, WallsFeed>();
+
+/** The shared feed for a symbol's spot book. */
+export function wallsFeed(symbol: string, minAgeMs: number): WallsFeed {
+  let f = feeds.get(symbol);
+  if (!f) {
+    f = new WallsFeed(symbol, minAgeMs);
+    feeds.set(symbol, f);
+  } else {
+    f.setMinAge(minAgeMs);
+  }
+  return f;
+}
+
+// --- IndexedDB -------------------------------------------------------------
+
+const DB = "kisu-order-walls";
+const STORE = "columns";
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(DB, 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore(STORE, { keyPath: ["s", "t"] });
+        store.createIndex("t", "t");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+const db = () => (dbPromise ??= openDb());
+
+async function loadHistory(symbol: string): Promise<WallColumn[]> {
+  const d = await db();
+  if (!d) return [];
+  return new Promise((resolve) => {
+    try {
+      const range = IDBKeyRange.bound([symbol, Date.now() - KEEP_MS], [symbol, Infinity]);
+      const req = d.transaction(STORE).objectStore(STORE).getAll(range);
+      req.onsuccess = () =>
+        resolve((req.result as Array<WallColumn & { s: string }>).map(({ t, bids, asks }) => ({ t, bids, asks })));
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+async function saveColumn(symbol: string, col: WallColumn, cutoff: number): Promise<void> {
+  const d = await db();
+  if (!d) return;
+  try {
+    const tx = d.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    store.put({ s: symbol, ...col });
+    store.delete(IDBKeyRange.bound([symbol, 0], [symbol, cutoff]));
+  } catch {
+    /* storage full or unavailable: the history stays in memory */
+  }
+}

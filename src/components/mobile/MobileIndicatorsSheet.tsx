@@ -32,6 +32,7 @@ const ENTRIES: Entry[] = [
   { key: "squeeze",   group: "Momentum",    label: () => "Squeeze Momentum [LazyBear]" },
   { key: "vumanchu",  group: "Momentum",    label: () => "VuManChu Cipher B + Div" },
   { key: "keylevels", group: "Levels",      label: () => "Key Levels (W,M,Q,Y)" },
+  { key: "walls",     group: "Order book",  label: () => "Order Walls (Binance spot, BTC)" },
 ];
 
 export function MobileIndicatorsSheet() {

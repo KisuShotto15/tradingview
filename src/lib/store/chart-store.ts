@@ -39,7 +39,8 @@ export type IndicatorKey =
   | "obv"
   | "keylevels"
   | "vwap"
-  | "vrvp";
+  | "vrvp"
+  | "walls";
 
 export type DrawingTool =
   | "cursor"
@@ -100,6 +101,18 @@ export interface IndicatorConfig {
   vumanchuShowRsi: boolean;
   /** The Cipher's Stochastic RSI (on by default, as in the original). */
   vumanchuShowStoch: boolean;
+  /** Order walls: a bucket of the spot book counts as a wall from this size (base asset). */
+  wallsMinQty: number;
+  /** Size at which the colour scale tops out. */
+  wallsMaxQty: number;
+  /** Seconds an order must have rested before it counts (anti-spoof). */
+  wallsMinAge: number;
+  /** Heatmap of where walls stood over time. */
+  wallsHistory: boolean;
+  /** The book as it is now, pinned to the plot's right edge. */
+  wallsProfile: boolean;
+  /** Sizes written in the cells and bars. */
+  wallsLabels: boolean;
 }
 
 export const DEFAULT_CONFIG: IndicatorConfig = {
@@ -129,6 +142,12 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   vumanchuMfiPosY: 2.5,
   vumanchuShowRsi: false,
   vumanchuShowStoch: true,
+  wallsMinQty: 50,
+  wallsMaxQty: 500,
+  wallsMinAge: 20,
+  wallsHistory: true,
+  wallsProfile: true,
+  wallsLabels: true,
 };
 
 export interface KeyLevelsConfig {
@@ -264,6 +283,7 @@ export const INDICATOR_COLORS: Record<IndicatorKey, string> = {
   keylevels: "#08bcd4",
   vwap: DEFAULT_VWAP_STYLE.color,
   vrvp: "#b39ed7",
+  walls: "#28eb82",
 };
 
 /** A user-added EMA instance. Multiple can coexist. */
@@ -793,6 +813,7 @@ export const useChartStore = create<ChartState>()(
         keylevels: false,
         vwap: false,
         vrvp: false,
+        walls: false,
       },
       hidden: {
         rsi: false,
@@ -806,6 +827,7 @@ export const useChartStore = create<ChartState>()(
         keylevels: false,
         vwap: false,
         vrvp: false,
+        walls: false,
       },
       config: { ...DEFAULT_CONFIG },
       userEMAs: [

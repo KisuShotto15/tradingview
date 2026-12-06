@@ -1,0 +1,124 @@
+// Order walls: Binance spot's book for BTC, kept from a REST snapshot plus the
+// diff stream (both stubbed here), drawn as a heatmap of where walls stood
+// (recorded in IndexedDB, so it survives a reload) and the current book as a
+// histogram on the plot's right edge.
+const { test } = require("node:test");
+const assert = require("node:assert");
+const { openApp, JSON_HEADERS } = require("./lib.cjs");
+
+const SNAP = {
+  lastUpdateId: 1000,
+  bids: [["59995", "2"], ["59500", "300"], ["59000", "40"]],
+  asks: [["60005", "2"], ["60600", "800"]],
+};
+
+async function routes(page) {
+  await page.route(/api\.binance\.com\/api\/v3\/depth/, (r) =>
+    r.fulfill({ status: 200, headers: JSON_HEADERS, body: JSON.stringify(SNAP) }),
+  );
+  await page.routeWebSocket(/stream\.binance\.com:9443\/ws\/btcusdt@depth/, (ws) => {
+    let id = 1001;
+    const timer = setInterval(() => {
+      try {
+        ws.send(JSON.stringify({ e: "depthUpdate", U: id, u: id, b: [["59995", String(2 + (id % 3))]], a: [] }));
+      } catch {
+        clearInterval(timer);
+      }
+      id++;
+    }, 500);
+    // Unref'd: the browser closing does not always close the mock, and a live
+    // interval would keep the test process from exiting.
+    timer.unref();
+    ws.onClose(() => clearInterval(timer));
+  });
+}
+
+/** Pixels per region of the chart's canvases, kept for a later diff. */
+const grab = (page, name) =>
+  page.evaluate((name) => {
+    const out = [];
+    for (const cv of document.querySelectorAll(".tv-lightweight-charts canvas")) {
+      if (cv.width < 400) continue;
+      out.push({ w: cv.width, h: cv.height, d: cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data });
+    }
+    window[name] = out;
+  }, name);
+
+/** Changed pixels between two grabs, in the left 70% and the right 6% of the plot. */
+const diff = (page, a, b) =>
+  page.evaluate(([a, b]) => {
+    let left = 0, right = 0;
+    window[a].forEach((A, k) => {
+      const B = window[b][k];
+      if (!B || B.w !== A.w) return;
+      for (let y = 0; y < A.h; y++)
+        for (let x = 0; x < A.w; x++) {
+          const i = (y * A.w + x) * 4;
+          if (Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]) < 30) continue;
+          if (x < A.w * 0.7) left++;
+          else if (x > A.w * 0.8) right++;
+        }
+    });
+    return { left, right };
+  }, [a, b]);
+
+test("order walls: heatmap from recorded history and the live book on the right", async () => {
+  const app = await openApp({
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2 } },
+    price: () => 60000,
+    routes,
+  });
+  try {
+    const { page } = app;
+    // Ten hours of recorded walls at 59500 (bid) and 60600 (ask).
+    await page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const req = indexedDB.open("kisu-order-walls", 1);
+          req.onupgradeneeded = () => req.result.createObjectStore("columns", { keyPath: ["s", "t"] }).createIndex("t", "t");
+          req.onsuccess = () => {
+            const tx = req.result.transaction("columns", "readwrite");
+            const st = tx.objectStore("columns");
+            const now = Date.now();
+            for (let t = now - 10 * 3600_000; t < now - 20_000; t += 60_000)
+              st.put({ s: "BTCUSDT", t, bids: [59500, 300], asks: [60600, 800] });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          };
+          req.onerror = () => reject(req.error);
+        }),
+    );
+    await page.reload();
+    await page.waitForTimeout(9000);
+
+    assert.ok(await page.getByText("Walls 50").first().isVisible(), "legend pill");
+    await grab(page, "__shown");
+    await page.getByText("Walls 50").first().hover();
+    await page.locator('[aria-label="Hide"], [title="Hide"]').last().click();
+    await page.waitForTimeout(600);
+    await grab(page, "__hidden");
+    const d = await diff(page, "__shown", "__hidden");
+    assert.ok(d.left > 2000, `heatmap drawn across the past (${d.left} px)`);
+    assert.ok(d.right > 200, `current book drawn on the right (${d.right} px)`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("order walls are BTC only", async () => {
+  const app = await openApp({
+    state: {
+      symbol: "ETHUSDT",
+      panes: [{ id: "p1", symbol: "ETHUSDT", timeframe: "5m" }],
+      indicators: { walls: true, volume: false, rsi: false },
+    },
+    price: () => 3000,
+    routes,
+  });
+  try {
+    assert.ok(await app.page.getByText("BTC only").first().isVisible());
+  } finally {
+    await app.close();
+  }
+});

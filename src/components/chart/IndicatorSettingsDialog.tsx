@@ -46,6 +46,7 @@ const TITLES: Record<IndicatorKey, string> = {
   keylevels: "Key Levels (W,M,Q,Y)",
   vwap: "Anchored VWAP",
   vrvp: "Visible Range Volume Profile",
+  walls: "Order Walls",
 };
 
 export function IndicatorSettingsDialog() {
@@ -252,7 +253,17 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         vumanchuShowRsi: draft.vumanchuShowRsi,
         vumanchuShowStoch: draft.vumanchuShowStoch,
       });
-    else if (target === "volume") onSave({});
+    else if (target === "walls") {
+      const minQty = clamp(draft.wallsMinQty, 10, 100000);
+      onSave({
+        wallsMinQty: minQty,
+        wallsMaxQty: Math.max(minQty + 1, clamp(draft.wallsMaxQty, 11, 1000000)),
+        wallsMinAge: clamp(draft.wallsMinAge, 0, 300),
+        wallsHistory: draft.wallsHistory,
+        wallsProfile: draft.wallsProfile,
+        wallsLabels: draft.wallsLabels,
+      });
+    } else if (target === "volume") onSave({});
   }
 
   return (
@@ -310,6 +321,53 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
             onChange={(v) => setDraft((d) => ({ ...d, vumanchuShowStoch: v }))}
           />
           <OverlaySection target="vumanchu" />
+        </>
+      )}
+      {target === "walls" && (
+        <>
+          <p className="text-xs text-tv-text-muted">
+            Resting limit orders in Binance&apos;s BTCUSDT spot book. Sizes are in BTC per $10 bucket; the
+            history is recorded on this device only while the indicator is on.
+          </p>
+          <SectionLabel>Inputs</SectionLabel>
+          <div className="grid grid-cols-2 gap-2">
+            <Field
+              label="Min wall (BTC)"
+              value={draft.wallsMinQty}
+              min={10}
+              max={100000}
+              onChange={(n) => setDraft((d) => ({ ...d, wallsMinQty: n }))}
+            />
+            <Field
+              label="Brightest at (BTC)"
+              value={draft.wallsMaxQty}
+              min={11}
+              max={1000000}
+              onChange={(n) => setDraft((d) => ({ ...d, wallsMaxQty: n }))}
+            />
+            <Field
+              label="Min resting time (s)"
+              value={draft.wallsMinAge}
+              min={0}
+              max={300}
+              onChange={(n) => setDraft((d) => ({ ...d, wallsMinAge: n }))}
+            />
+          </div>
+          <Toggle
+            label="History heatmap"
+            value={draft.wallsHistory}
+            onChange={(v) => setDraft((d) => ({ ...d, wallsHistory: v }))}
+          />
+          <Toggle
+            label="Current book on the right"
+            value={draft.wallsProfile}
+            onChange={(v) => setDraft((d) => ({ ...d, wallsProfile: v }))}
+          />
+          <Toggle
+            label="Show sizes"
+            value={draft.wallsLabels}
+            onChange={(v) => setDraft((d) => ({ ...d, wallsLabels: v }))}
+          />
         </>
       )}
       {target === "rsi" && (

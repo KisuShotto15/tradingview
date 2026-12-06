@@ -22,6 +22,7 @@ export const PRESET_FIELDS: Partial<Record<IndicatorKey, (keyof IndicatorConfig)
   adx: ["adx", "adxDiLen", "adxKeyLevel"],
   squeeze: ["squeezeBB", "squeezeBBMult", "squeezeKC", "squeezeKCMult"],
   vumanchu: ["vumanchuChannelLen", "vumanchuAvgLen", "vumanchuMaLen", "vumanchuMfiPeriod", "vumanchuMfiMult", "vumanchuMfiPosY", "vumanchuShowRsi", "vumanchuShowStoch"],
+  walls: ["wallsMinQty", "wallsMaxQty", "wallsMinAge", "wallsHistory", "wallsProfile", "wallsLabels"],
 };
 
 export function hasPresets(key: IndicatorKey): boolean {
