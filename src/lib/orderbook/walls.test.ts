@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { expect } from "@/test-utils/expect";
 import {
   StableTracker,
+  joinRuns,
   bucketOf,
   bucketize,
   columnCells,
@@ -94,3 +95,29 @@ test("a time maps into its bar, and past the last bar extrapolates", () => {
   // A hole in the bars: stays at the end of its bar.
   expect(logicalAt([0, 600], 60, 300_000)).toBe(0.5);
 });
+
+  const col = (t: number, cells: Array<[number, number]>) => ({ t, x0: t / 10, x1: t / 10 + 1, cells });
+
+  test("joinRuns: keeps one block while the size moves and across short absences", () => {
+    const runs = joinRuns(
+      [col(0, [[100, 200]]), col(10, [[100, 320]]), col(20, []), col(30, [[100, 210]]), col(40, [[100, 400]])],
+      30,
+    );
+    expect(runs.length).toBe(1);
+    expect(runs[0].x0).toBe(0);
+    expect(runs[0].x1).toBe(5);
+    expect(runs[0].qLast).toBe(400);
+    expect(runs[0].q).toBeCloseTo((200 + 320 + 210 + 400) / 4, 6);
+  });
+
+  test("joinRuns: ends the block after a longer absence", () => {
+    const runs = joinRuns([col(0, [[100, 200]]), col(10, []), col(20, []), col(30, [[100, 200]])], 15);
+    expect(runs.length).toBe(2);
+    expect(runs[0].x1).toBe(1);
+    expect(runs[1].x0).toBe(3);
+  });
+
+  test("joinRuns: keeps each bucket apart", () => {
+    const runs = joinRuns([col(0, [[100, 200], [110, 90]]), col(10, [[100, 200]])], 15);
+    expect(runs.map((r) => r.b).sort()).toEqual([100, 110]);
+  });

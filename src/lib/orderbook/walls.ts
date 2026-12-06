@@ -202,3 +202,68 @@ export function logicalAt(barTimes: ArrayLike<number>, tfSec: number, tMs: numbe
   // Inside a hole in the bars (an exchange outage) a time stays in its bar.
   return lo - 0.5 + (lo < n - 1 ? Math.min(1, frac) : frac);
 }
+
+/** One column of the heatmap as placed on screen: its time, its x span and its cells. */
+export interface PlacedColumn {
+  t: number;
+  x0: number;
+  x1: number;
+  cells: Iterable<[number, number]>;
+}
+
+/** A wall drawn as one block: a price bucket held from x0 to x1. */
+export interface WallRun {
+  b: number;
+  x0: number;
+  x1: number;
+  /** Width-weighted average size over the run: the block's colour. */
+  q: number;
+  /** Size in the last column of the run: the number written on it. */
+  qLast: number;
+}
+
+/**
+ * Joins a bucket's cells across columns into one run for as long as the wall
+ * stands, **whatever its size does**, bridging absences of up to `gapMs`.
+ *
+ * A real wall is never steady: orders are added and partly filled, and a 200
+ * BTC wall that dips under the minimum for one 10s column comes back on the
+ * next. Breaking the run on a size change of more than 15%, or on any missing
+ * column, cut a live wall into dozens of slivers a pixel or two wide, each
+ * with its own shade, which on a 5m chart read as a barcode, not a block.
+ * A gap longer than `gapMs` (the wall was pulled, or nothing was recorded)
+ * still ends the run.
+ */
+export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number): WallRun[] {
+  interface Open { r: WallRun; lastT: number; sum: number; width: number }
+  const open = new Map<number, Open>();
+  const done: WallRun[] = [];
+  const close = (o: Open) => {
+    o.r.q = o.width > 0 ? o.sum / o.width : o.r.qLast;
+    done.push(o.r);
+  };
+  for (const col of cols) {
+    const w = Math.max(0, col.x1 - col.x0);
+    for (const [b, q] of col.cells) {
+      const o = open.get(b);
+      if (o && col.t - o.lastT <= gapMs) {
+        o.r.x1 = col.x1;
+        o.r.qLast = q;
+        o.lastT = col.t;
+        o.sum += q * w;
+        o.width += w;
+        continue;
+      }
+      if (o) close(o);
+      open.set(b, { r: { b, x0: col.x0, x1: col.x1, q, qLast: q }, lastT: col.t, sum: q * w, width: w });
+    }
+    for (const [b, o] of open) {
+      if (col.t - o.lastT > gapMs) {
+        close(o);
+        open.delete(b);
+      }
+    }
+  }
+  for (const o of open.values()) close(o);
+  return done;
+}

@@ -19,9 +19,11 @@ import {
   columnCells,
   displayStep,
   intensity,
+  joinRuns,
   logicalAt,
   qtyLabel,
   rampColor,
+  type PlacedColumn,
   type WallColumn,
 } from "@/lib/orderbook/walls";
 
@@ -39,6 +41,8 @@ type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 const FONT = "JetBrains Mono, ui-monospace, monospace";
 /** Minimum height of a heatmap row, in CSS pixels: room for a size label. */
 const ROW_PX = 14;
+/** A wall absent for up to this long is still the same wall. */
+const RUN_GAP_MS = 90_000;
 const ASK = [229, 72, 77];
 const BID = [38, 166, 154];
 
@@ -181,16 +185,10 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     const pMin = priceBot === null ? -Infinity : Math.min(priceBot, priceTop ?? Infinity);
     const { minQty, maxQty, labels } = this.opts;
 
-    // A wall usually sits at the same price for many columns, each a pixel or
-    // two wide. Its cells are joined into runs while the size holds (within
-    // 15%), and each run is painted as ONE block in one colour, with the size
-    // written inside: painting per column shaded every 10s slice a little
-    // differently and striped the wall, and a single column could never carry
-    // a number.
-    interface Run { x0: number; x1: number; q0: number; q: number; top: number; ch: number }
-    const open = new Map<number, Run>();
-    const done: Run[] = [];
-
+    // Each wall is joined into one block, labelled with its latest size, for as long as it stands (see
+    // joinRuns): painting per 10s column, or breaking on every size change,
+    // turned a live wall into a barcode of slivers.
+    const placed: PlacedColumn[] = [];
     let drawnUntil = -Infinity;
     for (let i = 0; i < cols.length; i++) {
       const col = cols[i];
@@ -210,56 +208,40 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const right = Math.min(x1, w);
       drawnUntil = x1;
       if (right - left <= 0) continue;
-      const seen = new Set<number>();
+      const cells: Array<[number, number]> = [];
       for (const [b, q] of columnCells(col, step, minQty)) {
         if (b > pMax || b + step < pMin) continue;
-        seen.add(b);
-        const run = open.get(b);
-        if (run && run.x1 >= left - 1 && Math.abs(q - run.q0) <= run.q0 * 0.15) {
-          run.x1 = right;
-          if (q > run.q) run.q = q;
-          continue;
-        }
-        if (run) done.push(run);
-        const yTop = series.priceToCoordinate(b + step);
-        const yBot = series.priceToCoordinate(b);
-        if (yTop === null || yBot === null) {
-          open.delete(b);
-          continue;
-        }
-        open.set(b, { x0: left, x1: right, q0: q, q, top: Math.min(yTop, yBot), ch: Math.max(1, Math.abs(yBot - yTop)) });
+        cells.push([b, q]);
       }
-      for (const [b, run] of open) {
-        if (!seen.has(b)) {
-          done.push(run);
-          open.delete(b);
-        }
-      }
+      placed.push({ t: col.t, x0: left, x1: right, cells });
     }
-    for (const run of open.values()) done.push(run);
+    const done = joinRuns(placed, RUN_GAP_MS);
 
     ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     for (const r of done) {
+      const yTop = series.priceToCoordinate(r.b + step);
+      const yBot = series.priceToCoordinate(r.b);
+      if (yTop === null || yBot === null) continue;
+      const top = Math.min(yTop, yBot);
+      const ch = Math.max(1, Math.abs(yBot - yTop));
       const k = intensity(r.q, minQty, maxQty);
       const px0 = Math.round(r.x0 * hpr);
       const pxW = Math.max(1, Math.round(r.x1 * hpr) - px0);
       // A one-pixel gap between stacked rows keeps neighbouring walls apart.
-      const gap = r.ch >= 6 ? 1 : 0;
-      const py0 = Math.round((r.top + gap / 2) * vpr);
-      const pyH = Math.max(1, Math.round((r.top + r.ch - gap / 2) * vpr) - py0);
+      const gap = ch >= 6 ? 1 : 0;
+      const py0 = Math.round((top + gap / 2) * vpr);
+      const pyH = Math.max(1, Math.round((top + ch - gap / 2) * vpr) - py0);
       ctx.fillStyle = rampColor(k, 0.3 + 0.45 * k);
       ctx.fillRect(px0, py0, pxW, pyH);
-      // Solid edge where the wall appeared.
-      ctx.fillStyle = rampColor(k, 0.95);
-      ctx.fillRect(px0, py0, Math.min(pxW, Math.max(1, Math.round(2 * hpr))), pyH);
-      if (!labels || r.ch < 11) continue;
-      const text = qtyLabel(r.q);
+      if (!labels || ch < 11) continue;
+      const text = qtyLabel(r.qLast);
       const tw = ctx.measureText(text).width / hpr;
       if (r.x1 - r.x0 < tw + 8) continue;
       ctx.fillStyle = k > 0.75 ? "rgba(16, 16, 16, 0.9)" : "rgba(255, 255, 255, 0.92)";
-      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (r.top + r.ch / 2) * vpr);
+      // Centred: at the right end it ran into the current book's labels.
+      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (top + ch / 2) * vpr);
     }
   }
 
