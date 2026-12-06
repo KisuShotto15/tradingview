@@ -37,6 +37,8 @@ export interface WallsOptions {
 type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
 const FONT = "JetBrains Mono, ui-monospace, monospace";
+/** Minimum height of a heatmap row, in CSS pixels: room for a size label. */
+const ROW_PX = 14;
 const ASK = [229, 72, 77];
 const BID = [38, 166, 154];
 
@@ -124,7 +126,9 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     const y0 = series.priceToCoordinate(ref);
     const y1 = series.priceToCoordinate(ref + span);
     if (y0 === null || y1 === null) return BASE_STEP;
-    return displayStep(BASE_STEP, Math.abs(y0 - y1) / span, 3);
+    // Rows tall enough to carry their size: a zone grows as the chart zooms
+    // out rather than shrinking to a hairline with no number on it.
+    return displayStep(BASE_STEP, Math.abs(y0 - y1) / span, ROW_PX);
   }
 
   private drawHeat(target: Target): void {
@@ -180,6 +184,22 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
+    // A wall usually sits at the same price for many columns, each a pixel or
+    // two wide: labelling a column would never fit a number. So a row's cells
+    // are joined into runs while the size holds (within 15%), and each run
+    // gets one label, centred, once it is wide enough to carry it.
+    interface Run { x0: number; x1: number; q0: number; q: number; top: number; ch: number }
+    const runs = new Map<number, Run>();
+    const flush = (r: Run) => {
+      if (!labels || r.ch < 11) return;
+      const text = qtyLabel(r.q);
+      const tw = ctx.measureText(text).width / hpr;
+      if (r.x1 - r.x0 < tw + 6) return;
+      const k = intensity(r.q, minQty, maxQty);
+      ctx.fillStyle = k > 0.6 ? "rgba(0, 0, 0, 0.8)" : "rgba(255, 255, 255, 0.85)";
+      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (r.top + r.ch / 2) * vpr);
+    };
+
     let drawnUntil = -Infinity;
     for (let i = 0; i < cols.length; i++) {
       const col = cols[i];
@@ -199,11 +219,11 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const right = Math.min(x1, w);
       drawnUntil = x1;
       if (right - left <= 0) continue;
-      const cellW = right - left;
       // Whole device pixels from shared edges, so neighbouring columns meet
       // exactly instead of leaving hairline gaps that stripe the row.
       const px0 = Math.round(left * hpr);
       const pxW = Math.max(1, Math.round(right * hpr) - px0);
+      const seen = new Set<number>();
       for (const [b, q] of columnCells(col, step, minQty)) {
         if (b > pMax || b + step < pMin) continue;
         const yTop = series.priceToCoordinate(b + step);
@@ -215,12 +235,24 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         ctx.fillStyle = rampColor(k, 0.35 + 0.5 * k);
         const py0 = Math.round(top * vpr);
         ctx.fillRect(px0, py0, pxW, Math.max(1, Math.round((top + ch) * vpr) - py0));
-        if (labels && cellW >= 26 && ch >= 11) {
-          ctx.fillStyle = k > 0.6 ? "rgba(0, 0, 0, 0.75)" : "rgba(255, 255, 255, 0.8)";
-          ctx.fillText(qtyLabel(q), (left + cellW / 2) * hpr, (top + ch / 2) * vpr);
+        seen.add(b);
+        const run = runs.get(b);
+        if (run && run.x1 >= left - 1 && Math.abs(q - run.q0) <= run.q0 * 0.15) {
+          run.x1 = right;
+          run.q = q;
+        } else {
+          if (run) flush(run);
+          runs.set(b, { x0: left, x1: right, q0: q, q, top, ch });
+        }
+      }
+      for (const [b, run] of runs) {
+        if (!seen.has(b)) {
+          flush(run);
+          runs.delete(b);
         }
       }
     }
+    for (const run of runs.values()) flush(run);
   }
 
   private drawProfile(target: Target): void {
