@@ -464,6 +464,13 @@ Centralized in `src/hooks/useKeyboardShortcuts.ts`. The chart-level handler is g
 | `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
 | `Del` / `Backspace` | Delete selected drawing |
 | `←` `→` `↑` `↓` | Nudge selected drawing (`Shift` = 10x) |
+| `Alt+T` / `Alt+H` / `Alt+J` / `Alt+V` | Trend line / horizontal line / horizontal ray / vertical line |
+| `Alt+F` / `Alt+Shift+R` | Fib retracement / rectangle |
+| `Alt+A` | Create alert |
+| `Alt+L` / `Alt+P` / `Alt+I` | Log scale / percent scale / invert scale |
+| `Alt+W` | Add the charted symbol to the active watchlist |
+
+The `Alt` ones are TradingView's defaults, listed in [src/lib/chart/shortcuts.ts](src/lib/chart/shortcuts.ts) (tested) and shown in the tool tooltips. They match `KeyboardEvent.code`, not `key`: on a Mac Option+F types "ƒ", so a match on `key` never fires there. `e2e/shortcuts.e2e.cjs` covers them.
 
 Mouse gestures on the chart live in `PriceChart.tsx`'s own `dblclick` handler rather than that hook. Double-click resolves in priority order: an EMA or key-level line within a few pixels opens its settings; in a sub-pane, one of the study's drawn lines within 8px (a `LineSeries` or a `BaselineSeries` with a visible edge, at the bar under the cursor) opens that study's settings, and anywhere else in the pane **maximizes it over the whole chart** (`maximizedPane`, per chart and not persisted: every other pane, the price pane included, goes to stretch 0, and a second double-click restores the saved factors) — flat series are skipped, or the 30/50/70 rails alone would claim half a short pane; `e2e/subpane-dblclick.e2e.cjs` covers both; otherwise, on **empty main-pane background with nothing selected and no placement in flight**, it collapses/restores the indicator sub-panes (`subPanesHidden`), the way TradingView maximizes the price pane. The "nothing selected" guard is what keeps a double-click that was really a deselect from silently hiding every study, and the handler ignores clicks past `timeScale().width()` so lightweight-charts keeps its own double-click-to-reset behaviour on the price scale.
 

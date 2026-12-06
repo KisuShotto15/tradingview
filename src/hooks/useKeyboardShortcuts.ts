@@ -10,6 +10,7 @@ import { timeframeToSeconds } from "@/lib/chart/coords";
 import { getPricePerPixel } from "@/lib/chart/nudge";
 import type { Drawing } from "@/lib/drawings/types";
 import type { Timeframe } from "@/lib/binance/types";
+import { shortcutFor } from "@/lib/chart/shortcuts";
 
 /** Idle time after the last arrow press before the move becomes one undo step. */
 const NUDGE_COMMIT_MS = 500;
@@ -36,6 +37,7 @@ const TF_UNITS = new Set(["m", "h", "d", "w", "M"]);
  * - Ctrl+D / Cmd+D: duplicate selected drawing
  * - Arrows: nudge the selected drawing (Shift = 10x)
  * - Digits + unit letter (m/h/d/w/M): quick timeframe command, e.g. "5" "d" → 5D
+ * - Alt + letter: TradingView's tool and scale shortcuts (`src/lib/chart/shortcuts.ts`)
  */
 export function useKeyboardShortcuts() {
   const setTool = useChartStore((s) => s.setTool);
@@ -74,6 +76,35 @@ export function useKeyboardShortcuts() {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         useChartStore.getState().saveLayout();
+        return;
+      }
+
+      // Alt + letter: TradingView's drawing-tool and scale shortcuts.
+      const shortcut = shortcutFor(e);
+      if (shortcut) {
+        e.preventDefault();
+        const st = useChartStore.getState();
+        switch (shortcut.kind) {
+          case "tool":
+            resetPlacement();
+            setTool(shortcut.tool);
+            break;
+          case "alert":
+            openAlertDialog(st.currentLivePrice ?? undefined);
+            break;
+          case "log":
+            st.setLogScale(!st.logScale);
+            break;
+          case "percent":
+            st.setMainPriceScaleMode(st.mainPriceScaleMode === "percentage" ? "normal" : "percentage");
+            break;
+          case "invert":
+            st.toggleMainPriceScaleInverted();
+            break;
+          case "watchlist":
+            st.addSymbolToWatchlist(st.activeWatchlistId, st.symbol);
+            break;
+        }
         return;
       }
 
@@ -156,14 +187,6 @@ export function useKeyboardShortcuts() {
           nudgeTimerRef.current = null;
           if (before) void commit(before.id, before);
         }, NUDGE_COMMIT_MS);
-        return;
-      }
-
-      // Alt+A — open Create Alert dialog
-      if (e.altKey && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        const { currentLivePrice } = useChartStore.getState();
-        openAlertDialog(currentLivePrice ?? undefined);
         return;
       }
 

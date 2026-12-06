@@ -21,6 +21,7 @@ import {
   CURSOR_TOOLS,
   LABELED_GROUPS,
 } from "./drawing-tools";
+import { toolShortcutLabel } from "@/lib/chart/shortcuts";
 
 /**
  * TradingView's two magnet settings, in its own words: strong "pulls the
@@ -76,7 +77,10 @@ function ToolButton({
         {favorite && <Star className="absolute right-0.5 top-0.5 h-2 w-2 fill-tv-yellow text-tv-yellow" />}
       </TooltipTrigger>
       <TooltipContent side="right" className="text-xs">
-        <div className="font-medium">{t.label}</div>
+        <div className="font-medium">
+          {t.label}
+          {toolShortcutLabel(t.key) && <span className="ml-2 text-tv-text-muted">{toolShortcutLabel(t.key)}</span>}
+        </div>
         {t.hint && <div className="mt-0.5 text-[10px] text-tv-text-muted">{t.hint}</div>}
         <div className="mt-0.5 text-[10px] text-tv-text-dim">
           {favorite ? "Right-click to unfavorite" : "Right-click to favorite"}
@@ -179,7 +183,12 @@ export function LeftSidebar() {
                 )}
               </TooltipTrigger>
               <TooltipContent side="right" className="text-xs">
-                <div className="font-medium">{activeTool.label}</div>
+                <div className="font-medium">
+                  {activeTool.label}
+                  {toolShortcutLabel(activeTool.key) && (
+                    <span className="ml-2 text-tv-text-muted">{toolShortcutLabel(activeTool.key)}</span>
+                  )}
+                </div>
                 {activeTool.hint && <div className="mt-0.5 text-[10px] text-tv-text-muted">{activeTool.hint}</div>}
               </TooltipContent>
             </Tooltip>
@@ -212,6 +221,9 @@ export function LeftSidebar() {
                           {/* `size-7` (not h-7 w-7) so it beats the menu's default svg size-4 rule */}
                           <Icon className="size-7" />
                           <span>{t.label}</span>
+                          {toolShortcutLabel(t.key) && (
+                            <span className="ml-auto text-[10px] text-tv-text-muted">{toolShortcutLabel(t.key)}</span>
+                          )}
                           <span
                             role="button"
                             aria-label={isFav ? "Remove from favorites" : "Add to favorites"}
