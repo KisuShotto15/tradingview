@@ -2725,7 +2725,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
        * Its `plot.style_area` fills to zero, so the waves are BaselineSeries
        * on a 0 base with the same colour both sides; an AreaSeries fills to
        * the bottom of the pane, which is what turned the pane into one red
-       * wash. Colours are the script's own (colorWT1/colorWT2/colorYellow and
+       * wash. Colours are the script's own (colorWT1/colorWT2, the white VWAP and
        * the RSI+MFI #3ee145 / #ff3d2e).
        */
       const c = chartRef.current;
@@ -2765,7 +2765,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       );
       vmcWt1Ref.current = area("#90caf9", "#90caf9", true);
       vmcWt2Ref.current = area("rgba(13, 71, 161, 0.8)", "rgba(13, 71, 161, 0.8)", true);
-      vmcVwapRef.current = area("rgba(255, 229, 0, 0.55)", "rgba(255, 229, 0, 0.55)", false);
+      // White, as the script's vwapColor, at its transp 45.
+      vmcVwapRef.current = area("rgba(255, 255, 255, 0.55)", "rgba(255, 255, 255, 0.55)", false);
       vmcMfiRef.current = c.addSeries(
         BaselineSeries,
         {
@@ -3188,6 +3189,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     config.vumanchuAvgLen,
     config.vumanchuMaLen,
     config.vumanchuMfiPeriod,
+    config.vumanchuMfiMult,
+    config.vumanchuMfiPosY,
   ]);
 
   // Reset selection when symbol changes
@@ -3634,6 +3637,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       wtAverageLen: cfg.vumanchuAvgLen,
       wtMALen: cfg.vumanchuMaLen,
       mfiPeriod: cfg.vumanchuMfiPeriod,
+      mfiMult: cfg.vumanchuMfiMult,
+      mfiPosY: cfg.vumanchuMfiPosY,
     });
     if (pts.length === 0) return;
     const t0 = pts[0].time as UTCTimestamp;

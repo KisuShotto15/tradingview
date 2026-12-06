@@ -21,7 +21,7 @@ export const PRESET_FIELDS: Partial<Record<IndicatorKey, (keyof IndicatorConfig)
   macd: ["macdFast", "macdSlow", "macdSignal"],
   adx: ["adx", "adxDiLen", "adxKeyLevel"],
   squeeze: ["squeezeBB", "squeezeBBMult", "squeezeKC", "squeezeKCMult"],
-  vumanchu: ["vumanchuChannelLen", "vumanchuAvgLen", "vumanchuMaLen", "vumanchuMfiPeriod", "vumanchuShowRsi", "vumanchuShowStoch"],
+  vumanchu: ["vumanchuChannelLen", "vumanchuAvgLen", "vumanchuMaLen", "vumanchuMfiPeriod", "vumanchuMfiMult", "vumanchuMfiPosY", "vumanchuShowRsi", "vumanchuShowStoch"],
 };
 
 export function hasPresets(key: IndicatorKey): boolean {

@@ -92,6 +92,10 @@ export interface IndicatorConfig {
   vumanchuAvgLen: number;
   vumanchuMaLen: number;
   vumanchuMfiPeriod: number;
+  /** MFI area multiplier (the script's "MFI Area multiplier"; 150 in the original). */
+  vumanchuMfiMult: number;
+  /** MFI area Y offset ("MFI Area Y Pos"), subtracted from the area. */
+  vumanchuMfiPosY: number;
   /** The Cipher's own RSI line (off by default, as in the original). */
   vumanchuShowRsi: boolean;
   /** The Cipher's Stochastic RSI (on by default, as in the original). */
@@ -121,6 +125,8 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   vumanchuAvgLen: 12,
   vumanchuMaLen: 3,
   vumanchuMfiPeriod: 60,
+  vumanchuMfiMult: 150,
+  vumanchuMfiPosY: 2.5,
   vumanchuShowRsi: false,
   vumanchuShowStoch: true,
 };

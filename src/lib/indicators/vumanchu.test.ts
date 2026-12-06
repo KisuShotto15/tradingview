@@ -42,3 +42,15 @@ test("vumanchu carries the original's Stochastic RSI, bounded 0..100", () => {
   expect(Math.min(...ks) > -1e-9 && Math.max(...ks) < 100 + 1e-9).toBe(true);
   expect(Math.max(...ks) - Math.min(...ks) > 50).toBe(true);
 });
+
+test("the MFI area scales with its multiplier and shifts by its Y pos", () => {
+  // TradingView setups often raise "MFI Area multiplier" (600 against the
+  // original 150); the area is (sma * mult) - posY, so 4x the multiplier is
+  // 4x the area once the offset is taken back out.
+  const a = vumanchu(candles, { mfiMult: 150, mfiPosY: 0 });
+  const b = vumanchu(candles, { mfiMult: 600, mfiPosY: 0 });
+  const c = vumanchu(candles, { mfiMult: 600, mfiPosY: 2.5 });
+  const i = a.length - 1;
+  expect(b[i].mfi).toBeCloseTo(a[i].mfi * 4, 6);
+  expect(c[i].mfi).toBeCloseTo(b[i].mfi - 2.5, 6);
+});

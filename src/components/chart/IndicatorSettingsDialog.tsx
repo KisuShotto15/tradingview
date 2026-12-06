@@ -247,6 +247,8 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         vumanchuAvgLen: clamp(draft.vumanchuAvgLen, 2, 100),
         vumanchuMaLen: clamp(draft.vumanchuMaLen, 1, 50),
         vumanchuMfiPeriod: clamp(draft.vumanchuMfiPeriod, 2, 300),
+        vumanchuMfiMult: clamp(draft.vumanchuMfiMult, 1, 5000),
+        vumanchuMfiPosY: clamp(draft.vumanchuMfiPosY, -100, 100),
         vumanchuShowRsi: draft.vumanchuShowRsi,
         vumanchuShowStoch: draft.vumanchuShowStoch,
       });
@@ -281,6 +283,20 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
               label="MFI period"
               value={draft.vumanchuMfiPeriod}
               onChange={(n) => setDraft((d) => ({ ...d, vumanchuMfiPeriod: n }))}
+            />
+            <Field
+              label="MFI area multiplier"
+              value={draft.vumanchuMfiMult}
+              min={1}
+              max={5000}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuMfiMult: n }))}
+            />
+            <FloatField
+              label="MFI area Y pos"
+              value={draft.vumanchuMfiPosY}
+              min={-100}
+              max={100}
+              onChange={(n) => setDraft((d) => ({ ...d, vumanchuMfiPosY: n }))}
             />
           </div>
           <Toggle
@@ -496,10 +512,14 @@ function FloatField({
   label,
   value,
   onChange,
+  min = 0.1,
+  max = 10,
 }: {
   label: string;
   value: number;
   onChange: (n: number) => void;
+  min?: number;
+  max?: number;
 }) {
   return (
     <label className="flex flex-col gap-1">
@@ -508,8 +528,8 @@ function FloatField({
       </span>
       <NumberInput
         step="0.1"
-        min={0.1}
-        max={10}
+        min={min}
+        max={max}
         value={value}
         onValueChange={onChange}
         className="bg-tv-bg tabular-nums"
