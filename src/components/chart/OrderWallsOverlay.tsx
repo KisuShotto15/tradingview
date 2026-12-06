@@ -39,8 +39,13 @@ export interface WallsOptions {
 type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
 const FONT = "JetBrains Mono, ui-monospace, monospace";
-/** Minimum height of a heatmap row, in CSS pixels: room for a size label. */
-const ROW_PX = 14;
+/**
+ * Minimum height of a heatmap row, in CSS pixels. 14px (room for a number
+ * inside every row) made each row $500-$1000 wide once the chart was zoomed
+ * out, so a wall read as a thick slab covering prices it is not at; walls are
+ * thin bands now and the number is drawn over the band where it has room.
+ */
+const ROW_PX = 5;
 /** A wall absent for up to this long is still the same wall. */
 const RUN_GAP_MS = 90_000;
 /** Columns further apart than this had nothing recording between them. */
@@ -55,7 +60,8 @@ const BID = [38, 166, 154];
  * right edge, asks red above and bids green below.
  *
  * A series primitive rather than an HTML canvas over the chart: its heatmap
- * view is `zOrder: "bottom"`, so the candles are drawn over it, which no
+ * view is `zOrder: "normal"` (over the grid, so its lines do not cut the
+ * blocks, and under the candles), which no
  * overlay can do, and the library repaints it with every pan, zoom and axis
  * drag. The heatmap is cached in an offscreen canvas keyed on everything it
  * depends on, so a tick that only moves the live candle costs one drawImage.
@@ -79,7 +85,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     const heat: IPrimitivePaneRenderer = { draw: (t) => this.drawHeat(t) };
     const profile: IPrimitivePaneRenderer = { draw: (t) => this.drawProfile(t) };
     this.views = [
-      { zOrder: (): PrimitivePaneViewZOrder => "bottom", renderer: () => heat },
+      { zOrder: (): PrimitivePaneViewZOrder => "normal", renderer: () => heat },
       { zOrder: (): PrimitivePaneViewZOrder => "top", renderer: () => profile },
     ];
   }
@@ -222,6 +228,8 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    interface Placed { r: (typeof done)[number]; top: number; ch: number; k: number }
+    const painted: Placed[] = [];
     for (const r of done) {
       const yTop = series.priceToCoordinate(r.b + step);
       const yBot = series.priceToCoordinate(r.b);
@@ -235,15 +243,36 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const gap = ch >= 6 ? 1 : 0;
       const py0 = Math.round((top + gap / 2) * vpr);
       const pyH = Math.max(1, Math.round((top + ch - gap / 2) * vpr) - py0);
-      ctx.fillStyle = rampColor(k, 0.3 + 0.45 * k);
+      ctx.fillStyle = rampColor(k, 0.45 + 0.5 * k);
       ctx.fillRect(px0, py0, pxW, pyH);
-      if (!labels || ch < 11) continue;
-      const text = qtyLabel(r.qLast);
-      const tw = ctx.measureText(text).width / hpr;
-      if (r.x1 - r.x0 < tw + 8) continue;
-      ctx.fillStyle = k > 0.75 ? "rgba(16, 16, 16, 0.9)" : "rgba(255, 255, 255, 0.92)";
-      // Centred: at the right end it ran into the current book's labels.
-      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (top + ch / 2) * vpr);
+      painted.push({ r, top, ch, k });
+    }
+    if (labels) {
+      // Biggest walls claim their label first; a label that would overlap one
+      // already drawn is skipped, so thin neighbouring rows never pile up text.
+      painted.sort((a, b) => b.r.qLast - a.r.qLast);
+      const taken: Array<[number, number, number, number]> = [];
+      const LH = 13;
+      for (const { r, top, ch, k } of painted) {
+        const text = qtyLabel(r.qLast);
+        const tw = ctx.measureText(text).width / hpr;
+        if (r.x1 - r.x0 < tw + 8) continue;
+        const cx = (r.x0 + r.x1) / 2;
+        const cy = top + ch / 2;
+        const box: [number, number, number, number] = [cx - tw / 2 - 3, cy - LH / 2, cx + tw / 2 + 3, cy + LH / 2];
+        if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+        taken.push(box);
+        if (ch >= 11) {
+          ctx.fillStyle = k > 0.75 ? "rgba(16, 16, 16, 0.9)" : "rgba(255, 255, 255, 0.92)";
+        } else {
+          // Thinner than the text: outline it so it reads over the band and the candles.
+          ctx.lineWidth = 3 * hpr;
+          ctx.strokeStyle = "rgba(8, 10, 14, 0.9)";
+          ctx.strokeText(text, cx * hpr, cy * vpr);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+        }
+        ctx.fillText(text, cx * hpr, cy * vpr);
+      }
     }
 
     // Stretches nothing was recorded in (the app closed, the phone asleep) are
@@ -255,7 +284,9 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       if (placed[i].t - placed[i - 1].t <= NO_DATA_MS) continue;
       const gx0 = placed[i - 1].x1;
       const gx1 = placed[i].x0;
-      if (gx1 - gx0 < 3) continue;
+      // A gap a few pixels wide hatched into a dashed-looking line nobody could
+      // read; only a stretch wide enough to look like a band is marked.
+      if (gx1 - gx0 < 16) continue;
       ctx.save();
       ctx.beginPath();
       ctx.rect(gx0 * hpr, 0, (gx1 - gx0) * hpr, h * vpr);
@@ -314,6 +345,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const maxW = Math.min(56, w * 0.08);
       ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
       ctx.textBaseline = "middle";
+      const jobs: Array<{ wq: number; c: number[]; top: number; rh: number; len: number }> = [];
       for (const [b, q, wq, c] of rows) {
         const yTop = series.priceToCoordinate(b + step);
         const yBot = series.priceToCoordinate(b);
@@ -328,28 +360,35 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         const len = Math.max(1, (q / max) * maxW);
         const wall = wq > 0;
         if (wall) {
-          // Walls get a bar of their own height, centred, at least 6px.
-          const bh = Math.max(Math.min(rh, 8), Math.min(6, rh + 4));
+          // A wall's bar is its row, at most 8px and at least 3px tall.
+          const bh = Math.max(3, Math.min(rh, 8));
           top += (rh - bh) / 2;
           rh = bh;
         }
         ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${wall ? 0.9 : 0.22})`;
         ctx.fillRect(Math.round((w - len) * hpr), Math.round(top * vpr), Math.round(len * hpr), Math.max(1, Math.round(rh * vpr)));
-        if (labels && wall) {
-          // On a dark plate: the number sits over candles and history blocks.
-          const text = qtyLabel(wq);
-          const tw = ctx.measureText(text).width;
-          const right = (w - len - 3) * hpr;
-          const cy = (top + rh / 2) * vpr;
-          const ph = Math.round(15 * vpr);
-          ctx.fillStyle = "rgba(10, 12, 18, 0.85)";
-          ctx.beginPath();
-          ctx.roundRect(right - tw - 8 * hpr, cy - ph / 2, tw + 8 * hpr, ph, 3 * hpr);
-          ctx.fill();
-          ctx.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-          ctx.textAlign = "right";
-          ctx.fillText(text, right - 4 * hpr, cy);
-        }
+        if (labels && wall) jobs.push({ wq, c, top, rh, len });
+      }
+      // Labels after the bars, biggest first, skipping any that would overlap.
+      jobs.sort((a, b) => b.wq - a.wq);
+      const taken: Array<[number, number]> = [];
+      const ph = 15;
+      for (const { wq, c, top, rh, len } of jobs) {
+        const cyCss = top + rh / 2;
+        if (taken.some(([a, b]) => cyCss - ph / 2 < b && cyCss + ph / 2 > a)) continue;
+        taken.push([cyCss - ph / 2, cyCss + ph / 2]);
+        // On a dark plate: the number sits over candles and history blocks.
+        const text = qtyLabel(wq);
+        const tw = ctx.measureText(text).width;
+        const right = (w - len - 3) * hpr;
+        const cy = cyCss * vpr;
+        ctx.fillStyle = "rgba(10, 12, 18, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(right - tw - 8 * hpr, cy - (ph * vpr) / 2, tw + 8 * hpr, ph * vpr, 3 * hpr);
+        ctx.fill();
+        ctx.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+        ctx.textAlign = "right";
+        ctx.fillText(text, right - 4 * hpr, cy);
       }
     });
   }
