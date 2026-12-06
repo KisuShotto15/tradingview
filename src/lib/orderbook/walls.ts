@@ -231,34 +231,46 @@ export interface WallRun {
  * next. Breaking the run on a size change of more than 15%, or on any missing
  * column, cut a live wall into dozens of slivers a pixel or two wide, each
  * with its own shade, which on a 5m chart read as a barcode, not a block.
- * A gap longer than `gapMs` (the wall was pulled, or nothing was recorded)
- * still ends the run.
+ *
+ * Absence is only counted over time that was **recorded**: a stretch between
+ * two columns longer than `noDataMs` means nothing was recording (the app was
+ * closed, the phone asleep), so it says nothing about the wall, and a wall
+ * present on both sides of it is still one block. Only absence the recorder
+ * actually saw, beyond `gapMs`, ends a run: the wall was pulled or filled.
  */
-export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number): WallRun[] {
-  interface Open { r: WallRun; lastT: number; sum: number; width: number }
+export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number, noDataMs = Infinity): WallRun[] {
+  interface Open { r: WallRun; missing: number; sum: number; width: number }
   const open = new Map<number, Open>();
   const done: WallRun[] = [];
   const close = (o: Open) => {
     o.r.q = o.width > 0 ? o.sum / o.width : o.r.qLast;
     done.push(o.r);
   };
+  let prevT: number | null = null;
   for (const col of cols) {
+    const dt = prevT === null ? 0 : col.t - prevT;
+    const seenMs = dt > noDataMs ? 0 : dt;
+    prevT = col.t;
     const w = Math.max(0, col.x1 - col.x0);
+    const seen = new Set<number>();
     for (const [b, q] of col.cells) {
+      seen.add(b);
       const o = open.get(b);
-      if (o && col.t - o.lastT <= gapMs) {
+      if (o && o.missing + seenMs <= gapMs) {
         o.r.x1 = col.x1;
         o.r.qLast = q;
-        o.lastT = col.t;
+        o.missing = 0;
         o.sum += q * w;
         o.width += w;
         continue;
       }
       if (o) close(o);
-      open.set(b, { r: { b, x0: col.x0, x1: col.x1, q, qLast: q }, lastT: col.t, sum: q * w, width: w });
+      open.set(b, { r: { b, x0: col.x0, x1: col.x1, q, qLast: q }, missing: 0, sum: q * w, width: w });
     }
     for (const [b, o] of open) {
-      if (col.t - o.lastT > gapMs) {
+      if (seen.has(b)) continue;
+      o.missing += seenMs;
+      if (o.missing > gapMs) {
         close(o);
         open.delete(b);
       }

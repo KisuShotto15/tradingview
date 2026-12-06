@@ -64,7 +64,7 @@ const diff = (page, a, b) =>
 
 test("order walls: heatmap from recorded history and the live book on the right", async () => {
   const app = await openApp({
-    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2 } },
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50 } },
     price: () => 60000,
     routes,
   });

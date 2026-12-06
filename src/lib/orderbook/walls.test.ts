@@ -121,3 +121,17 @@ test("a time maps into its bar, and past the last bar extrapolates", () => {
     const runs = joinRuns([col(0, [[100, 200], [110, 90]]), col(10, [[100, 200]])], 15);
     expect(runs.map((r) => r.b).sort()).toEqual([100, 110]);
   });
+
+test("joinRuns: a stretch with nothing recorded does not end a wall", () => {
+  const col = (t: number, cells: Array<[number, number]>) => ({ t, x0: t / 10, x1: t / 10 + 1, cells });
+  // Recording stopped from 20 to 500 (noDataMs 30): the wall is there on both sides.
+  const runs = joinRuns([col(0, [[100, 200]]), col(10, [[100, 200]]), col(500, [[100, 210]]), col(510, [[100, 220]])], 15, 30);
+  expect(runs.length).toBe(1);
+  expect(runs[0].x1).toBe(52);
+});
+
+test("joinRuns: recorded absence still ends a wall", () => {
+  const col = (t: number, cells: Array<[number, number]>) => ({ t, x0: t / 10, x1: t / 10 + 1, cells });
+  const runs = joinRuns([col(0, [[100, 200]]), col(10, []), col(20, []), col(30, [[100, 200]])], 15, 30);
+  expect(runs.length).toBe(2);
+});

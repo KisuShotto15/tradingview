@@ -142,7 +142,7 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   vumanchuMfiPosY: 2.5,
   vumanchuShowRsi: false,
   vumanchuShowStoch: true,
-  wallsMinQty: 50,
+  wallsMinQty: 200,
   wallsMaxQty: 500,
   wallsMinAge: 20,
   wallsHistory: true,

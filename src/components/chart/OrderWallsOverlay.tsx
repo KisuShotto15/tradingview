@@ -43,6 +43,8 @@ const FONT = "JetBrains Mono, ui-monospace, monospace";
 const ROW_PX = 14;
 /** A wall absent for up to this long is still the same wall. */
 const RUN_GAP_MS = 90_000;
+/** Columns further apart than this had nothing recording between them. */
+const NO_DATA_MS = 3 * COLUMN_MS;
 const ASK = [229, 72, 77];
 const BID = [38, 166, 154];
 
@@ -215,7 +217,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       }
       placed.push({ t: col.t, x0: left, x1: right, cells });
     }
-    const done = joinRuns(placed, RUN_GAP_MS);
+    const done = joinRuns(placed, RUN_GAP_MS, NO_DATA_MS);
 
     ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
     ctx.textAlign = "center";
@@ -243,6 +245,29 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       // Centred: at the right end it ran into the current book's labels.
       ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (top + ch / 2) * vpr);
     }
+
+    // Stretches nothing was recorded in (the app closed, the phone asleep) are
+    // hatched across the whole pane: a wall drawn through one is bridged, not
+    // seen, and a gap in the history there is missing data, not a pulled wall.
+    ctx.strokeStyle = "rgba(160, 168, 190, 0.16)";
+    ctx.lineWidth = Math.max(1, hpr);
+    for (let i = 1; i < placed.length; i++) {
+      if (placed[i].t - placed[i - 1].t <= NO_DATA_MS) continue;
+      const gx0 = placed[i - 1].x1;
+      const gx1 = placed[i].x0;
+      if (gx1 - gx0 < 3) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(gx0 * hpr, 0, (gx1 - gx0) * hpr, h * vpr);
+      ctx.clip();
+      ctx.beginPath();
+      for (let x = gx0 - h; x < gx1; x += 8) {
+        ctx.moveTo(x * hpr, h * vpr);
+        ctx.lineTo((x + h) * hpr, 0);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawProfile(target: Target): void {
@@ -260,20 +285,27 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       if (priceTop === null || priceBot === null) return;
       const lo = Math.min(priceTop, priceBot);
       const hi = Math.max(priceTop, priceBot);
-      const rows: Array<[number, number, number[]]> = [];
+      // [bucket, all resting size, size in walls, colour]. A row is a wall by
+      // the same rule as the history (base buckets of at least minQty), not
+      // by its total: summing a busy stretch of small orders made the strip
+      // label rows the history never shows, under the user's minimum.
+      const rows: Array<[number, number, number, number[]]> = [];
       let max = 0;
       for (const [side, color] of [
         [s.asks, ASK],
         [s.bids, BID],
       ] as const) {
-        const agg = new Map<number, number>();
+        const agg = new Map<number, [number, number]>();
         for (const [b, q] of side) {
           if (b + BASE_STEP < lo || b > hi) continue;
           const d = bucketOf(b, step);
-          agg.set(d, (agg.get(d) ?? 0) + q);
+          const cur = agg.get(d) ?? [0, 0];
+          cur[0] += q;
+          if (q >= minQty) cur[1] += q;
+          agg.set(d, cur);
         }
-        for (const [b, q] of agg) {
-          rows.push([b, q, color]);
+        for (const [b, [q, wq]] of agg) {
+          rows.push([b, q, wq, color]);
           if (q > max) max = q;
         }
       }
@@ -282,7 +314,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const maxW = Math.min(56, w * 0.08);
       ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
       ctx.textBaseline = "middle";
-      for (const [b, q, c] of rows) {
+      for (const [b, q, wq, c] of rows) {
         const yTop = series.priceToCoordinate(b + step);
         const yBot = series.priceToCoordinate(b);
         if (yTop === null || yBot === null) continue;
@@ -294,7 +326,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         }
         rh = Math.max(rh, 1);
         const len = Math.max(1, (q / max) * maxW);
-        const wall = q >= minQty;
+        const wall = wq > 0;
         if (wall) {
           // Walls get a bar of their own height, centred, at least 6px.
           const bh = Math.max(Math.min(rh, 8), Math.min(6, rh + 4));
@@ -305,7 +337,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         ctx.fillRect(Math.round((w - len) * hpr), Math.round(top * vpr), Math.round(len * hpr), Math.max(1, Math.round(rh * vpr)));
         if (labels && wall) {
           // On a dark plate: the number sits over candles and history blocks.
-          const text = qtyLabel(q);
+          const text = qtyLabel(wq);
           const tw = ctx.measureText(text).width;
           const right = (w - len - 3) * hpr;
           const cy = (top + rh / 2) * vpr;
