@@ -180,25 +180,16 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     const pMax = priceTop === null ? Infinity : Math.max(priceTop, priceBot ?? -Infinity);
     const pMin = priceBot === null ? -Infinity : Math.min(priceBot, priceTop ?? Infinity);
     const { minQty, maxQty, labels } = this.opts;
-    ctx.font = `${Math.round(10 * vpr)}px ${FONT}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
 
     // A wall usually sits at the same price for many columns, each a pixel or
-    // two wide: labelling a column would never fit a number. So a row's cells
-    // are joined into runs while the size holds (within 15%), and each run
-    // gets one label, centred, once it is wide enough to carry it.
+    // two wide. Its cells are joined into runs while the size holds (within
+    // 15%), and each run is painted as ONE block in one colour, with the size
+    // written inside: painting per column shaded every 10s slice a little
+    // differently and striped the wall, and a single column could never carry
+    // a number.
     interface Run { x0: number; x1: number; q0: number; q: number; top: number; ch: number }
-    const runs = new Map<number, Run>();
-    const flush = (r: Run) => {
-      if (!labels || r.ch < 11) return;
-      const text = qtyLabel(r.q);
-      const tw = ctx.measureText(text).width / hpr;
-      if (r.x1 - r.x0 < tw + 6) return;
-      const k = intensity(r.q, minQty, maxQty);
-      ctx.fillStyle = k > 0.6 ? "rgba(0, 0, 0, 0.8)" : "rgba(255, 255, 255, 0.85)";
-      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (r.top + r.ch / 2) * vpr);
-    };
+    const open = new Map<number, Run>();
+    const done: Run[] = [];
 
     let drawnUntil = -Infinity;
     for (let i = 0; i < cols.length; i++) {
@@ -219,40 +210,57 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const right = Math.min(x1, w);
       drawnUntil = x1;
       if (right - left <= 0) continue;
-      // Whole device pixels from shared edges, so neighbouring columns meet
-      // exactly instead of leaving hairline gaps that stripe the row.
-      const px0 = Math.round(left * hpr);
-      const pxW = Math.max(1, Math.round(right * hpr) - px0);
       const seen = new Set<number>();
       for (const [b, q] of columnCells(col, step, minQty)) {
         if (b > pMax || b + step < pMin) continue;
-        const yTop = series.priceToCoordinate(b + step);
-        const yBot = series.priceToCoordinate(b);
-        if (yTop === null || yBot === null) continue;
-        const top = Math.min(yTop, yBot);
-        const ch = Math.max(1, Math.abs(yBot - yTop));
-        const k = intensity(q, minQty, maxQty);
-        ctx.fillStyle = rampColor(k, 0.35 + 0.5 * k);
-        const py0 = Math.round(top * vpr);
-        ctx.fillRect(px0, py0, pxW, Math.max(1, Math.round((top + ch) * vpr) - py0));
         seen.add(b);
-        const run = runs.get(b);
+        const run = open.get(b);
         if (run && run.x1 >= left - 1 && Math.abs(q - run.q0) <= run.q0 * 0.15) {
           run.x1 = right;
-          run.q = q;
-        } else {
-          if (run) flush(run);
-          runs.set(b, { x0: left, x1: right, q0: q, q, top, ch });
+          if (q > run.q) run.q = q;
+          continue;
         }
+        if (run) done.push(run);
+        const yTop = series.priceToCoordinate(b + step);
+        const yBot = series.priceToCoordinate(b);
+        if (yTop === null || yBot === null) {
+          open.delete(b);
+          continue;
+        }
+        open.set(b, { x0: left, x1: right, q0: q, q, top: Math.min(yTop, yBot), ch: Math.max(1, Math.abs(yBot - yTop)) });
       }
-      for (const [b, run] of runs) {
+      for (const [b, run] of open) {
         if (!seen.has(b)) {
-          flush(run);
-          runs.delete(b);
+          done.push(run);
+          open.delete(b);
         }
       }
     }
-    for (const run of runs.values()) flush(run);
+    for (const run of open.values()) done.push(run);
+
+    ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const r of done) {
+      const k = intensity(r.q, minQty, maxQty);
+      const px0 = Math.round(r.x0 * hpr);
+      const pxW = Math.max(1, Math.round(r.x1 * hpr) - px0);
+      // A one-pixel gap between stacked rows keeps neighbouring walls apart.
+      const gap = r.ch >= 6 ? 1 : 0;
+      const py0 = Math.round((r.top + gap / 2) * vpr);
+      const pyH = Math.max(1, Math.round((r.top + r.ch - gap / 2) * vpr) - py0);
+      ctx.fillStyle = rampColor(k, 0.3 + 0.45 * k);
+      ctx.fillRect(px0, py0, pxW, pyH);
+      // Solid edge where the wall appeared.
+      ctx.fillStyle = rampColor(k, 0.95);
+      ctx.fillRect(px0, py0, Math.min(pxW, Math.max(1, Math.round(2 * hpr))), pyH);
+      if (!labels || r.ch < 11) continue;
+      const text = qtyLabel(r.q);
+      const tw = ctx.measureText(text).width / hpr;
+      if (r.x1 - r.x0 < tw + 8) continue;
+      ctx.fillStyle = k > 0.75 ? "rgba(16, 16, 16, 0.9)" : "rgba(255, 255, 255, 0.92)";
+      ctx.fillText(text, ((r.x0 + r.x1) / 2) * hpr, (r.top + r.ch / 2) * vpr);
+    }
   }
 
   private drawProfile(target: Target): void {
@@ -288,8 +296,9 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         }
       }
       if (max <= 0) return;
-      const maxW = Math.min(220, w * 0.18);
-      ctx.font = `${Math.round(10 * vpr)}px ${FONT}`;
+      // A slim strip: the book is context, the candles are the subject.
+      const maxW = Math.min(56, w * 0.08);
+      ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
       ctx.textBaseline = "middle";
       for (const [b, q, c] of rows) {
         const yTop = series.priceToCoordinate(b + step);
@@ -304,14 +313,28 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         rh = Math.max(rh, 1);
         const len = Math.max(1, (q / max) * maxW);
         const wall = q >= minQty;
-        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${wall ? 0.85 : 0.35})`;
+        if (wall) {
+          // Walls get a bar of their own height, centred, at least 6px.
+          const bh = Math.max(Math.min(rh, 8), Math.min(6, rh + 4));
+          top += (rh - bh) / 2;
+          rh = bh;
+        }
+        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${wall ? 0.9 : 0.22})`;
         ctx.fillRect(Math.round((w - len) * hpr), Math.round(top * vpr), Math.round(len * hpr), Math.max(1, Math.round(rh * vpr)));
-        if (labels && wall && rh >= 10) {
+        if (labels && wall) {
+          // On a dark plate: the number sits over candles and history blocks.
           const text = qtyLabel(q);
-          ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-          const inside = len >= 34;
-          ctx.textAlign = inside ? "left" : "right";
-          ctx.fillText(text, (inside ? w - len + 4 : w - len - 4) * hpr, (top + rh / 2) * vpr);
+          const tw = ctx.measureText(text).width;
+          const right = (w - len - 3) * hpr;
+          const cy = (top + rh / 2) * vpr;
+          const ph = Math.round(15 * vpr);
+          ctx.fillStyle = "rgba(10, 12, 18, 0.85)";
+          ctx.beginPath();
+          ctx.roundRect(right - tw - 8 * hpr, cy - ph / 2, tw + 8 * hpr, ph, 3 * hpr);
+          ctx.fill();
+          ctx.fillStyle = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+          ctx.textAlign = "right";
+          ctx.fillText(text, right - 4 * hpr, cy);
         }
       }
     });
