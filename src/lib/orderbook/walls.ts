@@ -26,6 +26,40 @@ export function bucketize(levels: Map<number, number>, step: number): Buckets {
 }
 
 /**
+ * Sum a side of the book into buckets of `step`, keeping only prices inside
+ * [lo, hi]. A full book (Coinbase sends every level) reaches from a cent to
+ * millions of dollars, and a lowball bid at $0.01 is not a wall anyone trades
+ * against; it would also land in the history as a column of noise.
+ */
+export function bucketizeNear(levels: Map<number, number>, step: number, lo: number, hi: number): Buckets {
+  const out: Buckets = new Map();
+  for (const [p, q] of levels) {
+    if (p < lo || p > hi) continue;
+    const b = bucketOf(p, step);
+    out.set(b, (out.get(b) ?? 0) + q);
+  }
+  return out;
+}
+
+/** Bucket maps summed, for a book aggregated across exchanges. */
+export function mergeBuckets(...sides: Buckets[]): Buckets {
+  const out: Buckets = new Map();
+  for (const side of sides) for (const [b, q] of side) out.set(b, (out.get(b) ?? 0) + q);
+  return out;
+}
+
+/**
+ * The size the colour scale tops out at when it follows the screen ("Auto"):
+ * the biggest wall in view, so the strongest wall shown is always the
+ * brightest. Never at or under the minimum, where every wall would be maxed.
+ */
+export function autoMaxQty(sizes: Iterable<number>, minQty: number): number {
+  let max = 0;
+  for (const q of sizes) if (q > max) max = q;
+  return Math.max(max, minQty * 1.5);
+}
+
+/**
  * Display steps for a base step: 1, 2, 5, 10, 20, 50… times it, so every
  * display bucket is a whole number of base buckets and re-bucketing is exact.
  */

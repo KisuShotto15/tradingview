@@ -31,7 +31,52 @@ async function routes(page) {
     timer.unref();
     ws.onClose(() => clearInterval(timer));
   });
+  // Coinbase's BTC-USD book: 250 more on the 59500 wall, 100 at 61000, and a
+  // lowball bid at a cent that must not count.
+  await page.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, (ws) => {
+    ws.onMessage(() => {
+      ws.send(JSON.stringify({ type: "subscriptions", channels: [] }));
+      ws.send(
+        JSON.stringify({
+          type: "snapshot",
+          product_id: "BTC-USD",
+          bids: [["59501", "250"], ["59990", "1"], ["0.01", "11379"]],
+          asks: [["60010", "1"], ["61000", "100"]],
+        }),
+      );
+      const timer = setInterval(() => {
+        try {
+          ws.send(JSON.stringify({ type: "l2update", product_id: "BTC-USD", changes: [["buy", "59990", "1.5"]] }));
+        } catch {
+          clearInterval(timer);
+        }
+      }, 500);
+      timer.unref();
+      ws.onClose(() => clearInterval(timer));
+    });
+  });
 }
+
+/** The newest recorded column, as bucket → size per side. */
+const lastColumn = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const req = indexedDB.open("kisu-order-walls", 1);
+        req.onsuccess = () => {
+          const all = req.result.transaction("columns").objectStore("columns").getAll();
+          all.onsuccess = () => {
+            const c = all.result.sort((a, b) => b.t - a.t)[0];
+            const side = (arr) => {
+              const m = {};
+              for (let i = 0; i < arr.length; i += 2) m[arr[i]] = arr[i + 1];
+              return m;
+            };
+            resolve(c ? { bids: side(c.bids), asks: side(c.asks) } : null);
+          };
+        };
+      }),
+  );
 
 /** Pixels per region of the chart's canvases, kept for a later diff. */
 const grab = (page, name) =>
@@ -105,6 +150,27 @@ test("order walls: heatmap from recorded history and the live book on the right"
     await app.close();
   }
 });
+
+for (const coinbase of [true, false]) {
+  test(`order walls ${coinbase ? "sum Coinbase into Binance's book" : "can leave Coinbase out"}`, async () => {
+    const app = await openApp({
+      state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50, wallsCoinbase: coinbase } },
+      price: () => 60000,
+      routes,
+    });
+    try {
+      await app.page.waitForTimeout(14_000);
+      const col = await lastColumn(app.page);
+      assert.ok(col, "a column was recorded");
+      assert.equal(col.bids[59500], coinbase ? 550 : 300, "the 59500 wall");
+      assert.equal(col.asks[61000], coinbase ? 100 : undefined, "Coinbase-only wall");
+      assert.equal(col.bids[0], undefined, "a lowball bid a cent off is not a wall");
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
 
 test("order walls are BTC only", async () => {
   const app = await openApp({

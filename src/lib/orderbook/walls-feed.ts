@@ -1,18 +1,39 @@
 /**
  * The live feed behind the order-walls indicator: Binance spot's order book
  * for one symbol, kept locally from the REST snapshot plus the diff stream,
- * straight from the browser (no Vercel Function in between), sampled once a
- * second through the anti-spoof filter and recorded every `COLUMN_MS` into
- * IndexedDB, so the history survives a reload.
+ * and optionally Coinbase's spot book for the same coin (`BTC-USD`) summed
+ * into it, as aggregated heatmaps do (a stablecoin counts as the currency it
+ * is pegged to). Both straight from the browser (no Vercel Function in
+ * between), sampled once a second through the anti-spoof filter and recorded
+ * every `COLUMN_MS` into IndexedDB, so the history survives a reload.
+ *
+ * Binance is the backbone: its book decides whether the feed is live, and
+ * Coinbase is added whenever its own book is in sync. Coinbase sends every
+ * level it has, from a cent to millions, so only prices within `NEAR_PCT` of
+ * the mid are taken from it.
  *
  * The history only exists for the time the app had the indicator on: nothing
  * records while it is closed.
  */
 import { LocalBook, type DepthDiff, type DepthSnapshot } from "./book";
-import { StableTracker, bucketize, pruneColumns, toColumn, type Buckets, type WallColumn } from "./walls";
+import { CoinbaseBook, coinbaseProductFor } from "./coinbase-book";
+import {
+  StableTracker,
+  bucketize,
+  bucketizeNear,
+  mergeBuckets,
+  pruneColumns,
+  toColumn,
+  type Buckets,
+  type WallColumn,
+} from "./walls";
 
 const REST = "https://api.binance.com/api/v3/depth";
 const WS = "wss://stream.binance.com:9443/ws";
+/** Coinbase's public feed; `level2_batch` needs no key. */
+const CB_WS = "wss://ws-feed.exchange.coinbase.com";
+/** How far from the mid a Coinbase level is still taken. */
+const NEAR_PCT = 0.3;
 
 /** Base bucket in quote currency. BTC only for now: $10. */
 export const BASE_STEP = 10;
@@ -35,6 +56,8 @@ export interface WallsState {
   asks: Buckets;
   mid: number | null;
   history: WallColumn[];
+  /** Exchanges summed into the current book, e.g. ["Binance", "Coinbase"]. */
+  sources: string[];
   /** Bumped on every change, for cheap redraw checks. */
   version: number;
 }
@@ -58,6 +81,12 @@ class WallsFeed {
   private running = false;
   private lastColumnAt = 0;
   private state: WallsState;
+  private cb = new CoinbaseBook();
+  private cbWs: WebSocket | null = null;
+  private cbOn = false;
+  private cbLastMsgAt = 0;
+  private cbBackoff = 1000;
+  private cbTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly symbol: string;
 
@@ -65,7 +94,16 @@ class WallsFeed {
     this.symbol = symbol;
     this.bidTracker = new StableTracker(minAgeMs);
     this.askTracker = new StableTracker(minAgeMs);
-    this.state = { status: "connecting", bids: new Map(), asks: new Map(), mid: null, history: [], version: 0 };
+    this.state = { status: "connecting", bids: new Map(), asks: new Map(), mid: null, history: [], sources: ["Binance"], version: 0 };
+  }
+
+  /** Sum Coinbase's book into Binance's (where the coin is listed there). */
+  setCoinbase(on: boolean): void {
+    const want = on && coinbaseProductFor(this.symbol) !== null;
+    if (want === this.cbOn) return;
+    this.cbOn = want;
+    if (want && this.running) this.connectCb();
+    if (!want) this.closeCb();
   }
 
   setMinAge(ms: number): void {
@@ -112,11 +150,54 @@ class WallsFeed {
     });
     this.connect();
     this.timers.push(setInterval(() => this.sample(), SAMPLE_MS));
+    if (this.cbOn) this.connectCb();
     this.timers.push(
       setInterval(() => {
         if (this.ws && Date.now() - this.lastMsgAt > STALE_MS) this.ws.close();
+        if (this.cbWs && Date.now() - this.cbLastMsgAt > STALE_MS) this.cbWs.close();
       }, 5000),
     );
+  }
+
+  private connectCb(): void {
+    const product = coinbaseProductFor(this.symbol);
+    if (!this.running || !this.cbOn || !product || this.cbWs) return;
+    const ws = new WebSocket(CB_WS);
+    this.cbWs = ws;
+    this.cbLastMsgAt = Date.now();
+    ws.onopen = () => {
+      this.cbBackoff = 1000;
+      ws.send(JSON.stringify({ type: "subscribe", product_ids: [product], channels: ["level2_batch"] }));
+    };
+    ws.onmessage = (ev) => {
+      this.cbLastMsgAt = Date.now();
+      try {
+        this.cb.handle(JSON.parse(typeof ev.data === "string" ? ev.data : ""));
+      } catch {
+        /* not JSON: ignored */
+      }
+    };
+    ws.onclose = () => {
+      if (this.cbWs !== ws) return;
+      this.cbWs = null;
+      this.cb.reset();
+      if (!this.running || !this.cbOn) return;
+      this.cbTimer = setTimeout(() => {
+        this.cbTimer = null;
+        this.connectCb();
+      }, this.cbBackoff);
+      this.cbBackoff = Math.min(this.cbBackoff * 2, 60_000);
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  private closeCb(): void {
+    if (this.cbTimer) clearTimeout(this.cbTimer);
+    this.cbTimer = null;
+    const ws = this.cbWs;
+    this.cbWs = null;
+    ws?.close();
+    this.cb.reset();
   }
 
   private stop(): void {
@@ -130,6 +211,7 @@ class WallsFeed {
     ws?.close();
     this.book.reset();
     this.buffer = [];
+    this.closeCb();
   }
 
   private connect(): void {
@@ -209,13 +291,23 @@ class WallsFeed {
   private sample(): void {
     const now = Date.now();
     if (!this.book.ready || this.syncing) return;
-    this.bidTracker.sample(now, bucketize(this.book.bids, BASE_STEP));
-    this.askTracker.sample(now, bucketize(this.book.asks, BASE_STEP));
-    const bids = this.bidTracker.stable(now);
-    const asks = this.askTracker.stable(now);
     const bb = this.book.bestBid();
     const ba = this.book.bestAsk();
     const mid = bb !== null && ba !== null ? (bb + ba) / 2 : null;
+    let rawBids = bucketize(this.book.bids, BASE_STEP);
+    let rawAsks = bucketize(this.book.asks, BASE_STEP);
+    const sources = ["Binance"];
+    if (this.cbOn && this.cb.ready && mid !== null) {
+      const lo = mid * (1 - NEAR_PCT);
+      const hi = mid * (1 + NEAR_PCT);
+      rawBids = mergeBuckets(rawBids, bucketizeNear(this.cb.bids, BASE_STEP, lo, hi));
+      rawAsks = mergeBuckets(rawAsks, bucketizeNear(this.cb.asks, BASE_STEP, lo, hi));
+      sources.push("Coinbase");
+    }
+    this.bidTracker.sample(now, rawBids);
+    this.askTracker.sample(now, rawAsks);
+    const bids = this.bidTracker.stable(now);
+    const asks = this.askTracker.stable(now);
     let history = this.state.history;
     if (now - this.lastColumnAt >= COLUMN_MS) {
       this.lastColumnAt = now;
@@ -223,14 +315,14 @@ class WallsFeed {
       history = pruneColumns([...history, col], now, KEEP_MS);
       void saveColumn(this.symbol, col, now - KEEP_MS);
     }
-    this.emit({ bids, asks, mid, history, status: "live" });
+    this.emit({ bids, asks, mid, history, sources, status: "live" });
   }
 }
 
 const feeds = new Map<string, WallsFeed>();
 
 /** The shared feed for a symbol's spot book. */
-export function wallsFeed(symbol: string, minAgeMs: number): WallsFeed {
+export function wallsFeed(symbol: string, minAgeMs: number, coinbase = false): WallsFeed {
   let f = feeds.get(symbol);
   if (!f) {
     f = new WallsFeed(symbol, minAgeMs);
@@ -238,6 +330,7 @@ export function wallsFeed(symbol: string, minAgeMs: number): WallsFeed {
   } else {
     f.setMinAge(minAgeMs);
   }
+  f.setCoinbase(coinbase);
   return f;
 }
 

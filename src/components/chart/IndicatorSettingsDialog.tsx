@@ -262,6 +262,8 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
         wallsHistory: draft.wallsHistory,
         wallsProfile: draft.wallsProfile,
         wallsLabels: draft.wallsLabels,
+        wallsCoinbase: draft.wallsCoinbase,
+        wallsMaxAuto: draft.wallsMaxAuto,
       });
     } else {
       // Studies whose settings apply as they are edited (volume, OBV, VWAP,
@@ -331,8 +333,9 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
       {target === "walls" && (
         <>
           <p className="text-xs text-tv-text-muted">
-            Resting limit orders in Binance&apos;s BTCUSDT spot book. Sizes are in BTC per $10 bucket; the
-            history is recorded on this device only while the indicator is on.
+            Resting limit orders in the BTC spot book: Binance BTCUSDT, plus Coinbase BTC-USD when it is
+            combined. Sizes are in BTC per $10 bucket; the history is recorded on this device only while the
+            indicator is on.
           </p>
           <SectionLabel>Inputs</SectionLabel>
           <div className="grid grid-cols-2 gap-2">
@@ -343,13 +346,15 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
               max={100000}
               onChange={(n) => setDraft((d) => ({ ...d, wallsMinQty: n }))}
             />
-            <Field
-              label="Brightest at (BTC)"
-              value={draft.wallsMaxQty}
-              min={11}
-              max={1000000}
-              onChange={(n) => setDraft((d) => ({ ...d, wallsMaxQty: n }))}
-            />
+            <div className={cn(draft.wallsMaxAuto && "opacity-50")}>
+              <Field
+                label="Brightest at (BTC)"
+                value={draft.wallsMaxQty}
+                min={11}
+                max={1000000}
+                onChange={(n) => setDraft((d) => ({ ...d, wallsMaxQty: n }))}
+              />
+            </div>
             <Field
               label="Min resting time (s)"
               value={draft.wallsMinAge}
@@ -358,6 +363,16 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
               onChange={(n) => setDraft((d) => ({ ...d, wallsMinAge: n }))}
             />
           </div>
+          <Toggle
+            label="Brightest = biggest wall in view (Auto)"
+            value={draft.wallsMaxAuto}
+            onChange={(v) => setDraft((d) => ({ ...d, wallsMaxAuto: v }))}
+          />
+          <Toggle
+            label="Combine Coinbase BTC-USD"
+            value={draft.wallsCoinbase}
+            onChange={(v) => setDraft((d) => ({ ...d, wallsCoinbase: v }))}
+          />
           <Toggle
             label="History heatmap"
             value={draft.wallsHistory}

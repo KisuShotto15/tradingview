@@ -2,6 +2,9 @@ import { test } from "node:test";
 import { expect } from "@/test-utils/expect";
 import {
   StableTracker,
+  autoMaxQty,
+  bucketizeNear,
+  mergeBuckets,
   joinRuns,
   bucketOf,
   bucketize,
@@ -134,4 +137,19 @@ test("joinRuns: recorded absence still ends a wall", () => {
   const col = (t: number, cells: Array<[number, number]>) => ({ t, x0: t / 10, x1: t / 10 + 1, cells });
   const runs = joinRuns([col(0, [[100, 200]]), col(10, []), col(20, []), col(30, [[100, 200]])], 15, 30);
   expect(runs.length).toBe(2);
+});
+
+test("bucketizeNear drops levels outside the range; mergeBuckets sums exchanges", () => {
+  const lv = new Map([[0.01, 11379], [46_005, 2], [46_009, 1], [129_034_888, 1]]);
+  const near = bucketizeNear(lv, 10, 30_000, 60_000);
+  expect([...near]).toEqual([[46_000, 3]]);
+  const sum = mergeBuckets(near, new Map([[46_000, 4], [46_010, 1]]));
+  expect(sum.get(46_000)).toBe(7);
+  expect(sum.get(46_010)).toBe(1);
+});
+
+test("autoMaxQty follows the biggest wall in view, never down to the minimum", () => {
+  expect(autoMaxQty([250, 900, 400], 200)).toBe(900);
+  expect(autoMaxQty([210], 200)).toBe(300);
+  expect(autoMaxQty([], 200)).toBe(300);
 });

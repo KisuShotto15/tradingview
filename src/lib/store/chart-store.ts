@@ -113,6 +113,10 @@ export interface IndicatorConfig {
   wallsProfile: boolean;
   /** Sizes written in the cells and bars. */
   wallsLabels: boolean;
+  /** Sum Coinbase's spot book (BTC-USD) into Binance's. */
+  wallsCoinbase: boolean;
+  /** Colour scale tops out at the biggest wall in view instead of `wallsMaxQty`. */
+  wallsMaxAuto: boolean;
 }
 
 export const DEFAULT_CONFIG: IndicatorConfig = {
@@ -148,6 +152,8 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   wallsHistory: true,
   wallsProfile: true,
   wallsLabels: true,
+  wallsCoinbase: true,
+  wallsMaxAuto: true,
 };
 
 export interface KeyLevelsConfig {

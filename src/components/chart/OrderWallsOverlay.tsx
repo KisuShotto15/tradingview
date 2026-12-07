@@ -15,6 +15,7 @@ import type {
 import type { Candle } from "@/lib/binance/types";
 import { BASE_STEP, COLUMN_MS, wallsFeed, type WallsState } from "@/lib/orderbook/walls-feed";
 import {
+  autoMaxQty,
   bucketOf,
   columnCells,
   displayStep,
@@ -33,6 +34,8 @@ export interface WallsOptions {
   history: boolean;
   profile: boolean;
   labels: boolean;
+  /** Colour scale tops out at the biggest wall in view (TapeSurf's "Auto"). */
+  maxAuto: boolean;
   hidden: boolean;
 }
 
@@ -156,7 +159,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const yB = series.priceToCoordinate(70000);
       const step = this.step(series);
       const o = this.opts;
-      const key = [W, H, range?.from, range?.to, yA, yB, s.version, step, this.barKey, this.tfSec, o.minQty, o.maxQty, o.labels].join("|");
+      const key = [W, H, range?.from, range?.to, yA, yB, s.version, step, this.barKey, this.tfSec, o.minQty, o.maxQty, o.maxAuto, o.labels].join("|");
       if (key !== this.cacheKey || !this.cache) {
         this.cacheKey = key;
         if (!this.cache) this.cache = document.createElement("canvas");
@@ -191,7 +194,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     const priceBot = series.coordinateToPrice(h);
     const pMax = priceTop === null ? Infinity : Math.max(priceTop, priceBot ?? -Infinity);
     const pMin = priceBot === null ? -Infinity : Math.min(priceBot, priceTop ?? Infinity);
-    const { minQty, maxQty, labels } = this.opts;
+    const { minQty, labels } = this.opts;
 
     // Each wall is joined into one block, labelled with its latest size, for as long as it stands (see
     // joinRuns): painting per 10s column, or breaking on every size change,
@@ -224,6 +227,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       placed.push({ t: col.t, x0: left, x1: right, cells });
     }
     const done = joinRuns(placed, RUN_GAP_MS, NO_DATA_MS);
+    const maxQty = this.opts.maxAuto ? autoMaxQty(done.map((r) => r.q), minQty) : this.opts.maxQty;
 
     ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
     ctx.textAlign = "center";
@@ -407,11 +411,13 @@ interface Props {
   bookSymbol: string;
   tfSec: number;
   minAgeSec: number;
+  /** Sum Coinbase's book into Binance's. */
+  coinbase: boolean;
   options: WallsOptions;
   onStatus?: (s: WallsState["status"]) => void;
 }
 
-export function OrderWallsOverlay({ series, candlesRef, bookSymbol, tfSec, minAgeSec, options, onStatus }: Props) {
+export function OrderWallsOverlay({ series, candlesRef, bookSymbol, tfSec, minAgeSec, coinbase, options, onStatus }: Props) {
   const primRef = useRef<WallsPrimitive | null>(null);
 
   useEffect(() => {
@@ -420,7 +426,7 @@ export function OrderWallsOverlay({ series, candlesRef, bookSymbol, tfSec, minAg
     primRef.current = prim;
     series.attachPrimitive(prim);
     let lastStatus: WallsState["status"] | null = null;
-    const unsub = wallsFeed(bookSymbol, minAgeSec * 1000).subscribe((st) => {
+    const unsub = wallsFeed(bookSymbol, minAgeSec * 1000, coinbase).subscribe((st) => {
       prim.state = st;
       prim.requestUpdate();
       if (st.status !== lastStatus) {
@@ -439,7 +445,7 @@ export function OrderWallsOverlay({ series, candlesRef, bookSymbol, tfSec, minAg
     };
     // Options and the timeframe are pushed in by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, candlesRef, bookSymbol, minAgeSec, onStatus]);
+  }, [series, candlesRef, bookSymbol, minAgeSec, coinbase, onStatus]);
 
   useEffect(() => {
     const prim = primRef.current;

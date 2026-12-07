@@ -383,10 +383,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       history: config.wallsHistory,
       profile: config.wallsProfile,
       labels: config.wallsLabels,
+      maxAuto: config.wallsMaxAuto,
       // Hidden still records: the feed stays subscribed, it just draws nothing.
       hidden: hidden.walls,
     }),
-    [config.wallsMinQty, config.wallsMaxQty, config.wallsHistory, config.wallsProfile, config.wallsLabels, hidden.walls],
+    [config.wallsMinQty, config.wallsMaxQty, config.wallsHistory, config.wallsProfile, config.wallsLabels, config.wallsMaxAuto, hidden.walls],
   );
   const userEMAs = useChartStore((s) => s.userEMAs);
   const removeUserEMA = useChartStore((s) => s.removeUserEMA);
@@ -5487,6 +5488,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           bookSymbol={wallsBook}
           tfSec={timeframeToSeconds(timeframe)}
           minAgeSec={config.wallsMinAge}
+          coinbase={config.wallsCoinbase}
           options={wallsOptions}
           onStatus={setWallsStatus}
         />
