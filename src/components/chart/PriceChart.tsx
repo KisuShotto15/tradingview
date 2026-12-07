@@ -2792,7 +2792,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
        * the RSI+MFI #3ee145 / #ff3d2e).
        */
       const c = chartRef.current;
-      const quiet = { priceLineVisible: false, lastValueVisible: false } as const;
+      // No crosshair dots on any of the pane's series: with seven of them a
+      // hover drew a cluster of dots over the waves (the user asked for none).
+      const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false } as const;
       const area = (rgba: string, line: string, labelled: boolean) =>
         c.addSeries(
           BaselineSeries,
