@@ -14,7 +14,8 @@ import { beginPointerDrag } from "./pointer-drag";
 import { magnetFor, magnetRadius, magnetSnapDragging } from "@/lib/chart/magnet";
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { formatPrice } from "@/lib/format";
-import { xToTime, timeframeToSeconds } from "@/lib/chart/coords";
+import { xToTime, timeToX, timeframeToSeconds } from "@/lib/chart/coords";
+import { positionOutcome } from "@/lib/drawings/position-outcome";
 import { useChartStore } from "@/lib/store/chart-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 
@@ -234,6 +235,30 @@ export function PositionDraw({
     },
   );
 
+  // How the trade has played out over the bars under the box (TradingView's
+  // shading and dashed line). Re-read on every render, which follows the
+  // chart's own re-renders, so it moves with the live bar.
+  const timeframe = useChartStore((s) => s.timeframe);
+  let progress: { band: [number, number]; color: string; x1: number; x2: number; y2: number } | null = null;
+  if (chart && candleSeries) {
+    const candles = globalCandlesRef.current;
+    const out = positionOutcome(drawing, candles);
+    const sec = timeframeToSeconds(timeframe);
+    const x1 = out ? timeToX(chart, out.fillTime, candles, sec) : null;
+    const x2 = out ? timeToX(chart, out.exitTime, candles, sec) : null;
+    const y2 = out ? candleSeries.priceToCoordinate(out.exitPrice) : null;
+    if (out && x1 !== null && x2 !== null && y2 !== null) {
+      const winning = isLong ? out.exitPrice >= drawing.entry : out.exitPrice <= drawing.entry;
+      progress = {
+        band: [Math.min(yEntry, y2), Math.max(yEntry, y2)],
+        color: winning ? profitColor : lossColor,
+        x1,
+        x2,
+        y2,
+      };
+    }
+  }
+
   // Handles are grabbable exactly when they are visible — see the group below.
   const handlesLive = hovered || selected;
 
@@ -321,6 +346,18 @@ export function PositionDraw({
       <rect x={left} y={profitY1} width={zoneWidth} height={profitZoneH} fill={profitFill} style={{ pointerEvents: "none" }} />
       <rect x={left} y={lossY1} width={zoneWidth} height={lossZoneH} fill={lossFill} style={{ pointerEvents: "none" }} />
 
+      {/* The stretch the trade has covered, from the entry to the current
+          price (or to the level that closed it), shaded over the zone. */}
+      {progress && (
+        <rect
+          x={left} y={progress.band[0]}
+          width={zoneWidth} height={progress.band[1] - progress.band[0]}
+          fill={`${progress.color}30`}
+          data-position-progress=""
+          style={{ pointerEvents: "none" }}
+        />
+      )}
+
       {/* 1R/2R/3R… guide lines */}
       {rLevels.map(({ n, y }) => (
         <g key={`r${n}`} style={{ pointerEvents: "none" }}>
@@ -344,6 +381,17 @@ export function PositionDraw({
         stroke={entryColor} strokeWidth={drawing.lineWidth ?? 1.5}
         style={{ pointerEvents: "none" }}
       />
+
+      {/* From the fill to the current bar's close, or to where the stop or
+          target was touched. */}
+      {progress && (
+        <line
+          x1={progress.x1} y1={yEntry} x2={progress.x2} y2={progress.y2}
+          stroke={entryColor} strokeWidth={1} strokeDasharray="4,3"
+          data-position-path=""
+          style={{ pointerEvents: "none" }}
+        />
+      )}
 
       {/*
         Outer pills — above the top zone, below the bottom one.
