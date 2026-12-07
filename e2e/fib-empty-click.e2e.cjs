@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const { openApp, mainPlot } = require("./lib.cjs");
 
-test("dragging inside an unselected fib pans the chart; its lines still select it", async () => {
+test("dragging inside a fib, selected or not, pans the chart; its lines still select it", async () => {
   const app = await openApp();
   try {
     const { page } = app;
@@ -53,6 +53,21 @@ test("dragging inside an unselected fib pans the chart; its lines still select i
     await page.waitForTimeout(200);
     assert.equal(await g.getAttribute("data-selected"), "true", "a level line selects it");
     void top;
+
+    // Selected, the empty space is still the chart's: a drag there pans and
+    // deselects instead of being held by the fib (it used to keep every click
+    // inside its box, so the chart could not be moved until Escape).
+    const sel = await g.boundingBox();
+    await page.mouse.move(mx, my);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(mx - 12 * i, my, { steps: 1 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const panned = await g.boundingBox();
+    assert.ok(sel.x - panned.x > 60, `a selected fib does not block panning (${sel.x} → ${panned.x})`);
+    await page.mouse.click(mx, my);
+    await page.waitForTimeout(200);
+    assert.equal(await g.getAttribute("data-selected"), "false", "a click in its empty space deselects it");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

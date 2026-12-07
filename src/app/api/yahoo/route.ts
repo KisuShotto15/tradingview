@@ -1,3 +1,4 @@
+import { cleanYahooIntraday } from "@/lib/providers/yahoo-clean";
 import { NextResponse } from "next/server";
 
 /**
@@ -128,11 +129,15 @@ export async function GET(req: Request) {
         isFinal: true,
       });
     }
+    // Yahoo's intraday stock bars carry a running volume total after the odd
+    // zero-volume bar, which threw the VWAP off; see `cleanYahooIntraday`.
+    const intraday = yfInterval.endsWith("m") && yfInterval !== "1mo";
+    const cleaned = intraday ? cleanYahooIntraday(candles) : candles;
     // Public market data, identical for every viewer — let the CDN answer
     // repeat polls (the client re-polls this every 5s) instead of invoking
     // the function each time. Matches the 15s upstream revalidate above.
     return NextResponse.json(
-      { candles },
+      { candles: cleaned },
       {
         headers: {
           "Cache-Control": "public, max-age=5, s-maxage=15, stale-while-revalidate=60",

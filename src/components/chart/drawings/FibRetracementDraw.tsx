@@ -83,49 +83,42 @@ export function FibRetracementDraw({
 
   return (
     <g>
-      {/* Background rectangle: a drag target only once the fib is selected.
-          Unselected, the empty space between its levels belongs to the chart,
-          as in TradingView: a click there pans or deselects instead of
-          grabbing the fib (a large fib on a weekly chart used to cover most of
-          the pane and swallow every click). It is picked by its lines below. */}
-      {selected && (
-        <rect
-          x={left}
-          y={Math.min(ay, by)}
-          width={right - left}
-          height={Math.abs(by - ay)}
-          fill="transparent"
-          className="drawing-hit"
-          style={{ pointerEvents: "all", cursor: "move" }}
-          onPointerDown={(e) => dragShape(e)}
-          onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
-        />
-      )}
-      {!selected &&
-        drawing.levels.map((level) => {
-          const y = candleSeries?.priceToCoordinate(
-            fibPrice(drawing.a.price, drawing.b.price, level, logChart),
-          );
-          if (y === null || y === undefined) return null;
-          return (
-            <line
-              key={`hit-${level}`}
-              x1={left}
-              x2={right}
-              y1={y}
-              y2={y}
-              stroke="transparent"
-              strokeWidth={10}
-              className="drawing-hit chart-hit-line"
-              style={{ pointerEvents: "stroke", cursor: "pointer" }}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onSelect();
-              }}
-              onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
-            />
-          );
-        })}
+      {/* Only the level lines are hit targets, selected or not. The space
+          between them belongs to the chart, as in TradingView: a click there
+          deselects the fib and a drag pans. A transparent background rect
+          used to cover the whole fib (on a weekly fib, most of the pane),
+          first always and then while selected, so once picked the fib kept
+          every click and the chart could not be moved or the fib deselected.
+          Selected, a line drags the whole fib; unselected, it selects it. */}
+      {drawing.levels.map((level) => {
+        const y = candleSeries?.priceToCoordinate(
+          fibPrice(drawing.a.price, drawing.b.price, level, logChart),
+        );
+        if (y === null || y === undefined) return null;
+        const drags = selected && !drawing.locked;
+        return (
+          <line
+            key={`hit-${level}`}
+            x1={left}
+            x2={right}
+            y1={y}
+            y2={y}
+            stroke="transparent"
+            strokeWidth={10}
+            className="drawing-hit chart-hit-line"
+            style={{ pointerEvents: "stroke", cursor: drags ? "move" : "pointer" }}
+            onPointerDown={(e) => {
+              if (drags) {
+                dragShape(e);
+                return;
+              }
+              e.stopPropagation();
+              onSelect();
+            }}
+            onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
+          />
+        );
+      })}
       {drawing.levels.map((level) => {
         const price = fibPrice(drawing.a.price, drawing.b.price, level, logChart);
         const y = candleSeries?.priceToCoordinate(price) ?? null;
