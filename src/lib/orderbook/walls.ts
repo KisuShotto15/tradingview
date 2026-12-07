@@ -138,6 +138,8 @@ export interface WallColumn {
   t: number;
   bids: number[];
   asks: number[];
+  /** How long the column stands for, in ms; unset means the browser's 10s. */
+  span?: number;
 }
 
 /** Flatten the buckets holding at least `floor` into a column. */
@@ -243,6 +245,8 @@ export interface PlacedColumn {
   x0: number;
   x1: number;
   cells: Iterable<[number, number]>;
+  /** The column's own span (a server column stands for a minute). */
+  span?: number;
 }
 
 /** A wall drawn as one block: a price bucket held from x0 to x1. */
@@ -281,16 +285,22 @@ export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number, noDataMs =
     done.push(o.r);
   };
   let prevT: number | null = null;
+  let prevSpan = 0;
   for (const col of cols) {
     const dt = prevT === null ? 0 : col.t - prevT;
-    const seenMs = dt > noDataMs ? 0 : dt;
+    // Columns a minute apart (the server's) are recorded time, not a gap, and
+    // one snapshot missing from them is bridged like a short absence.
+    const span = Math.max(prevSpan, col.span ?? 0);
+    const seenMs = dt > Math.max(noDataMs, 3 * span) ? 0 : dt;
+    const gap = Math.max(gapMs, 2.5 * span);
     prevT = col.t;
+    prevSpan = col.span ?? 0;
     const w = Math.max(0, col.x1 - col.x0);
     const seen = new Set<number>();
     for (const [b, q] of col.cells) {
       seen.add(b);
       const o = open.get(b);
-      if (o && o.missing + seenMs <= gapMs) {
+      if (o && o.missing + seenMs <= gap) {
         o.r.x1 = col.x1;
         o.r.qLast = q;
         o.missing = 0;
@@ -304,7 +314,7 @@ export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number, noDataMs =
     for (const [b, o] of open) {
       if (seen.has(b)) continue;
       o.missing += seenMs;
-      if (o.missing > gapMs) {
+      if (o.missing > gap) {
         close(o);
         open.delete(b);
       }

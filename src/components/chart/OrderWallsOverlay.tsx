@@ -210,7 +210,8 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         x1 = x0 + 3;
       } else {
         const next = cols[i + 1];
-        const end = next.t - col.t > 3 * COLUMN_MS ? col.t + COLUMN_MS : next.t;
+        const span = col.span ?? COLUMN_MS;
+        const end = next.t - col.t > 3 * span ? col.t + span : next.t;
         x1 = this.xAt(end);
       }
       if (x1 === null || x1 <= drawnUntil || x1 < 0) continue;
@@ -224,7 +225,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         if (b > pMax || b + step < pMin) continue;
         cells.push([b, q]);
       }
-      placed.push({ t: col.t, x0: left, x1: right, cells });
+      placed.push({ t: col.t, x0: left, x1: right, cells, span: col.span });
     }
     const done = joinRuns(placed, RUN_GAP_MS, NO_DATA_MS);
     const maxQty = this.opts.maxAuto ? autoMaxQty(done.map((r) => r.q), minQty) : this.opts.maxQty;
@@ -285,7 +286,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
     ctx.strokeStyle = "rgba(160, 168, 190, 0.16)";
     ctx.lineWidth = Math.max(1, hpr);
     for (let i = 1; i < placed.length; i++) {
-      if (placed[i].t - placed[i - 1].t <= NO_DATA_MS) continue;
+      if (placed[i].t - placed[i - 1].t <= Math.max(NO_DATA_MS, 3 * (placed[i - 1].span ?? 0))) continue;
       const gx0 = placed[i - 1].x1;
       const gx1 = placed[i].x0;
       // A gap a few pixels wide hatched into a dashed-looking line nobody could

@@ -172,6 +172,55 @@ for (const coinbase of [true, false]) {
   });
 }
 
+test("order walls draw the server's history where this device recorded nothing", async () => {
+  const now = Date.now();
+  const rows = [];
+  // Nine hours of one-minute snapshots from both exchanges, ending an hour ago.
+  for (let t = Math.floor((now - 10 * 3600_000) / 60_000) * 60_000; t < now - 3600_000; t += 60_000) {
+    rows.push({ t, exchange: "binance", bids: [59500, 300], asks: [60600, 800] });
+    rows.push({ t, exchange: "coinbase", bids: [59500, 100], asks: [] });
+  }
+  const asked = [];
+  const app = await openApp({
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50 } },
+    price: () => 60000,
+    routes: async (page) => {
+      await routes(page);
+      await page.route(/\/rest\/v1\/order_wall_snapshots/, (r) => {
+        const cors = {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-expose-headers": "content-range",
+        };
+        if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+        const url = new URL(r.request().url());
+        asked.push(url.search);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 1000);
+        const page = rows.slice(offset, offset + limit);
+        return r.fulfill({ status: 200, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(page) });
+      });
+    },
+  });
+  try {
+    const { page } = app;
+    await page.waitForTimeout(9000);
+    assert.ok(asked.length >= 2, `paged through the rows (${asked.length} requests)`);
+    assert.ok(asked[0].includes("symbol=eq.BTCUSDT"), asked[0]);
+    await grab(page, "__shown");
+    await page.getByText("Walls 50").first().hover();
+    await page.locator('[aria-label="Hide"], [title="Hide"]').last().click();
+    await page.waitForTimeout(600);
+    await grab(page, "__hidden");
+    const d = await diff(page, "__shown", "__hidden");
+    assert.ok(d.left > 2000, `server history drawn across the past (${d.left} px)`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("order walls are BTC only", async () => {
   const app = await openApp({
     state: {

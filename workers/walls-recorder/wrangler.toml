@@ -1,0 +1,16 @@
+# Order-walls recorder: one snapshot a minute of the BTC spot book (Binance and
+# Coinbase) into Supabase, so the heatmap has history for the hours the app was
+# closed. See README.md in this folder.
+name = "kisu-walls-recorder"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[triggers]
+# Both fire every minute; each runs one exchange, so each run stays inside the
+# Free plan's 10ms of CPU (Binance alone is ~6.5ms from a cold start).
+# src/index.ts maps each string to its exchange: keep them in step.
+crons = ["* * * * *", "0-59 * * * *"]
+
+# Secrets (wrangler secret put <NAME>), never in this file:
+#   SUPABASE_URL               https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  Settings → API → service_role

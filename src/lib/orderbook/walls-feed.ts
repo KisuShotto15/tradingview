@@ -12,11 +12,17 @@
  * level it has, from a cent to millions, so only prices within `NEAR_PCT` of
  * the mid are taken from it.
  *
- * The history only exists for the time the app had the indicator on: nothing
+ * Where a server records too (workers/walls-recorder, one snapshot a minute
+ * into Supabase), its rows fill the hours this device was not recording; the
+ * device's own 10s columns win wherever both exist (`mergeHistory`).
+ *
+ * Without that server, the history only exists for the time the app had the indicator on: nothing
  * records while it is closed.
  */
 import { LocalBook, type DepthDiff, type DepthSnapshot } from "./book";
+import { createClient } from "@/lib/supabase/client";
 import { CoinbaseBook, coinbaseProductFor } from "./coinbase-book";
+import { mergeHistory, serverColumns, type ServerRow } from "./server-history";
 import {
   StableTracker,
   bucketize,
@@ -87,6 +93,11 @@ class WallsFeed {
   private cbLastMsgAt = 0;
   private cbBackoff = 1000;
   private cbTimer: ReturnType<typeof setTimeout> | null = null;
+  /** This device's own columns (IndexedDB + live), 10s apart. */
+  private local: WallColumn[] = [];
+  /** Rows the server recorded, and the columns made of them for the current exchanges. */
+  private serverRows: ServerRow[] = [];
+  private serverCols: WallColumn[] = [];
 
   readonly symbol: string;
 
@@ -102,6 +113,7 @@ class WallsFeed {
     const want = on && coinbaseProductFor(this.symbol) !== null;
     if (want === this.cbOn) return;
     this.cbOn = want;
+    this.rebuildServer();
     if (want && this.running) this.connectCb();
     if (!want) this.closeCb();
   }
@@ -145,8 +157,17 @@ class WallsFeed {
     this.running = true;
     void loadHistory(this.symbol).then((cols) => {
       if (!this.running) return;
-      const merged = [...cols, ...this.state.history].sort((a, b) => a.t - b.t);
-      this.emit({ history: pruneColumns(merged, Date.now(), KEEP_MS) });
+      // Keyed by time: a feed restarted within the session already holds some
+      // of these columns in memory.
+      const byT = new Map<number, WallColumn>();
+      for (const c of [...cols, ...this.local]) byT.set(c.t, c);
+      this.local = pruneColumns([...byT.values()].sort((a, b) => a.t - b.t), Date.now(), KEEP_MS);
+      this.emit({ history: this.history() });
+    });
+    void loadServerRows(this.symbol, Date.now() - KEEP_MS).then((rows) => {
+      if (!this.running || rows.length === 0) return;
+      this.serverRows = rows;
+      this.rebuildServer();
     });
     this.connect();
     this.timers.push(setInterval(() => this.sample(), SAMPLE_MS));
@@ -157,6 +178,17 @@ class WallsFeed {
         if (this.cbWs && Date.now() - this.cbLastMsgAt > STALE_MS) this.cbWs.close();
       }, 5000),
     );
+  }
+
+  /** Local columns over the server's, within the kept window. */
+  private history(): WallColumn[] {
+    return pruneColumns(mergeHistory(this.local, this.serverCols), Date.now(), KEEP_MS);
+  }
+
+  private rebuildServer(): void {
+    const ex = new Set(this.cbOn ? ["binance", "coinbase"] : ["binance"]);
+    this.serverCols = this.serverRows.length ? serverColumns(this.serverRows, ex) : [];
+    if (this.running) this.emit({ history: this.history() });
   }
 
   private connectCb(): void {
@@ -312,7 +344,8 @@ class WallsFeed {
     if (now - this.lastColumnAt >= COLUMN_MS) {
       this.lastColumnAt = now;
       const col = toColumn(now, bids, asks, STORE_FLOOR);
-      history = pruneColumns([...history, col], now, KEEP_MS);
+      this.local = pruneColumns([...this.local, col], now, KEEP_MS);
+      history = this.history();
       void saveColumn(this.symbol, col, now - KEEP_MS);
     }
     this.emit({ bids, asks, mid, history, sources, status: "live" });
@@ -332,6 +365,40 @@ export function wallsFeed(symbol: string, minAgeMs: number, coinbase = false): W
   }
   f.setCoinbase(coinbase);
   return f;
+}
+
+// --- Server history ----------------------------------------------------------
+
+/**
+ * Rows the walls recorder stored since `sinceMs`, oldest first. Paged, since
+ * PostgREST answers at most 1000 rows a request (a day is ~2900). Nothing at
+ * all when the table does not exist or the user is signed out: the heatmap
+ * then shows only what this device recorded, as it did before.
+ */
+async function loadServerRows(symbol: string, sinceMs: number): Promise<ServerRow[]> {
+  try {
+    const sb = createClient();
+    const out: ServerRow[] = [];
+    const PAGE = 1000;
+    for (let from = 0; from < 20 * PAGE; from += PAGE) {
+      const { data, error } = await sb
+        .from("order_wall_snapshots")
+        .select("t,exchange,bids,asks")
+        .eq("symbol", symbol)
+        .gte("t", sinceMs)
+        .order("t", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error || !Array.isArray(data)) break;
+      for (const r of data as Array<Record<string, unknown>>) {
+        if (Array.isArray(r.bids) && Array.isArray(r.asks))
+          out.push({ t: Number(r.t), exchange: String(r.exchange), bids: r.bids as number[], asks: r.asks as number[] });
+      }
+      if (data.length < PAGE) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 // --- IndexedDB -------------------------------------------------------------
