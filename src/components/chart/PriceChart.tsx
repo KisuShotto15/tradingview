@@ -63,7 +63,7 @@ import {
   DEFAULT_CHART_COLORS,
 } from "@/lib/store/chart-store";
 import { formatPrice, formatVolume, priceFormatFor, axisPriceFormatter } from "@/lib/format";
-import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Maximize2, Plus, Settings2 } from "lucide-react";
+import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Copy, Eraser, Maximize2, Plus, Settings2, Trash2 } from "lucide-react";
 import { IndicatorPill } from "./IndicatorPill";
 import { MeasureOverlay } from "./MeasureOverlay";
 import { DrawingsLayer } from "./drawings/DrawingsLayer";
@@ -100,7 +100,7 @@ import {
 } from "@/lib/chart/indicator-levels";
 import { registerCrosshairAimer } from "@/lib/chart/crosshair";
 import { useDrawings } from "@/lib/supabase/use-drawings";
-import { useDrawingsStore } from "@/lib/store/drawings-store";
+import { inChartScope, useDrawingsStore } from "@/lib/store/drawings-store";
 import { unifiedHistory, registerViewportApplier, isApplyingHistory } from "@/lib/history";
 import { registerPricePerPixel } from "@/lib/chart/nudge";
 import { registerChartCapture, composeChartPng } from "@/lib/chart/snapshot";
@@ -2173,8 +2173,53 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       return null;
     }
 
-    el.addEventListener("dblclick", onDblClick);
-    return () => el.removeEventListener("dblclick", onDblClick);
+    // A double tap is the touch double-click. Mobile browsers do not raise
+    // `dblclick` from it here (lightweight-charts handles the touches), so
+    // two quick taps in the same spot are recognised by hand. A tap is a
+    // press released within TAP_SLOP_PX of where it began; the native event,
+    // should a browser send one too, is dropped right after a synthetic one.
+    const TAP_SLOP_PX = 12;
+    const DOUBLE_TAP_MS = 350;
+    let down: { x: number; y: number } | null = null;
+    let lastTap: { t: number; x: number; y: number } | null = null;
+    let synthAt = -Infinity;
+    function onTapDown(e: PointerEvent) {
+      down = e.pointerType === "touch" && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+    }
+    function onTapUp(e: PointerEvent) {
+      if (e.pointerType !== "touch" || !down) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > TAP_SLOP_PX;
+      down = null;
+      if (moved) {
+        lastTap = null;
+        return;
+      }
+      const now = performance.now();
+      if (
+        lastTap &&
+        now - lastTap.t < DOUBLE_TAP_MS &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < TAP_SLOP_PX * 2.5
+      ) {
+        lastTap = null;
+        synthAt = now;
+        onDblClick(e);
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    function onNativeDblClick(e: MouseEvent) {
+      if (performance.now() - synthAt < 600) return;
+      onDblClick(e);
+    }
+
+    el.addEventListener("dblclick", onNativeDblClick);
+    el.addEventListener("pointerdown", onTapDown, { capture: true });
+    el.addEventListener("pointerup", onTapUp, { capture: true });
+    return () => {
+      el.removeEventListener("dblclick", onNativeDblClick);
+      el.removeEventListener("pointerdown", onTapDown, { capture: true });
+      el.removeEventListener("pointerup", onTapUp, { capture: true });
+    };
   }, []);
 
   const wheelBaseRef = useRef(new Map<number, { from: number; to: number }>());
@@ -6043,7 +6088,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
                 8,
                 Math.min(
                   chartContextMenu.y,
-                  containerSize.height - (chartContextMenu.region === "scale" ? 260 : 180),
+                  containerSize.height - (chartContextMenu.region === "scale" ? 260 : 300),
                 ),
               ),
               left: Math.max(8, Math.min(chartContextMenu.x, containerSize.width - 232)),
@@ -6147,12 +6192,63 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               </>
             )}
 
-            {chartContextMenu.region === "chart" && (
-              <>
-                <div className="my-1 h-px bg-tv-border" />
-                <button
-                  onMouseDown={() => {
-                    useChartStore.getState().setChartSettingsOpen(true);
+            {chartContextMenu.region === "chart" && (() => {
+              const drawingCount = useDrawingsStore
+                .getState()
+                .drawings.filter((d) => inChartScope(d, symbol)).length;
+              const st = useChartStore.getState();
+              const studies = (Object.keys(st.indicators) as IndicatorKey[]).filter((k) => st.indicators[k]);
+              return (
+                <>
+                  <div className="my-1 h-px bg-tv-border" />
+                  <button
+                    onMouseDown={() => {
+                      void navigator.clipboard?.writeText(formatPrice(chartContextMenu.price)).catch(() => {});
+                      setChartContextMenu(null);
+                    }}
+                    className={MENU_ITEM_CLS}
+                  >
+                    <Copy className="h-3.5 w-3.5 shrink-0 text-tv-text-muted" />
+                    <span>
+                      Copy price <span className="font-medium">{formatPrice(chartContextMenu.price)}</span>
+                    </span>
+                  </button>
+                  <div className="my-1 h-px bg-tv-border" />
+                  <button
+                    disabled={drawingCount === 0}
+                    onMouseDown={() => {
+                      if (drawingCount === 0) return;
+                      setChartContextMenu(null);
+                      // Clearing is not undoable (it also clears the drawing
+                      // history and deletes the rows), so it asks first.
+                      const msg = `Remove all ${drawingCount} drawing${drawingCount === 1 ? "" : "s"} on ${symbol}?`;
+                      if (window.confirm(msg)) void drawingsApi.clear(symbol);
+                    }}
+                    className={cn(MENU_ITEM_CLS, drawingCount === 0 && "pointer-events-none opacity-40")}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0 text-tv-text-muted" />
+                    <span>
+                      Remove drawings{drawingCount > 0 ? ` (${drawingCount})` : ""}
+                    </span>
+                  </button>
+                  <button
+                    disabled={studies.length === 0}
+                    onMouseDown={() => {
+                      // Undoable: each removal is a history entry.
+                      for (const k of studies) useChartStore.getState().removeIndicator(k);
+                      setChartContextMenu(null);
+                    }}
+                    className={cn(MENU_ITEM_CLS, studies.length === 0 && "pointer-events-none opacity-40")}
+                  >
+                    <Eraser className="h-3.5 w-3.5 shrink-0 text-tv-text-muted" />
+                    <span>
+                      Remove indicators{studies.length > 0 ? ` (${studies.length})` : ""}
+                    </span>
+                  </button>
+                  <div className="my-1 h-px bg-tv-border" />
+                  <button
+                    onMouseDown={() => {
+                      useChartStore.getState().setChartSettingsOpen(true);
                     setChartContextMenu(null);
                   }}
                   className={MENU_ITEM_CLS}
@@ -6160,8 +6256,9 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
                   <Settings2 className="h-3.5 w-3.5 shrink-0 text-tv-text-muted" />
                   <span>Chart settings…</span>
                 </button>
-              </>
-            )}
+                </>
+              );
+            })()}
           </div>
         </>
       )}
