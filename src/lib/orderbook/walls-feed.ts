@@ -62,6 +62,8 @@ const RESYNC_MIN_GAP_MS = 5000;
 const SERVER_REFRESH_MS = 5 * 60_000;
 /** The least time between two server asks, however many wake events arrive. */
 const SERVER_REFRESH_MIN_GAP_MS = 20_000;
+/** The longest the history waits for the first server answer before drawing without it. */
+const SERVER_WAIT_MS = 8_000;
 
 export type WallsStatus = "connecting" | "live" | "down";
 
@@ -109,6 +111,15 @@ class WallsFeed {
   private serverRows: ServerRow[] = [];
   private serverCols: WallColumn[] = [];
   private serverLoading = false;
+  /**
+   * False until the first server load has answered (or failed, or timed out).
+   * Until then the history is held back: drawn from this device's columns
+   * alone it hatches every hour the app was closed and bridges walls across
+   * them, and a few seconds later the server rows fill the hatch and cut those
+   * walls, which read as the chart changing its mind.
+   */
+  private serverReady = false;
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private lastServerAskAt = 0;
   private onWake = () => {
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -181,6 +192,7 @@ class WallsFeed {
       this.emit({ history: this.history() });
     });
     this.refreshServer(true);
+    if (!this.serverReady) this.readyTimer = setTimeout(() => this.markServerReady(), SERVER_WAIT_MS);
     this.timers.push(setInterval(() => this.refreshServer(), SERVER_REFRESH_MS));
     if (typeof window !== "undefined") {
       document.addEventListener("visibilitychange", this.onWake);
@@ -221,11 +233,21 @@ class WallsFeed {
       })
       .finally(() => {
         this.serverLoading = false;
+        this.markServerReady();
       });
+  }
+
+  private markServerReady(): void {
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    if (this.serverReady) return;
+    this.serverReady = true;
+    if (this.running) this.emit({ history: this.history() });
   }
 
   /** Local columns over the server's, within the kept window. */
   private history(): WallColumn[] {
+    if (!this.serverReady) return [];
     return pruneColumns(mergeHistory(this.local, this.serverCols), Date.now(), KEEP_MS);
   }
 
@@ -278,6 +300,8 @@ class WallsFeed {
 
   private stop(): void {
     this.running = false;
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
     if (typeof window !== "undefined") {
       document.removeEventListener("visibilitychange", this.onWake);
       window.removeEventListener("focus", this.onWake);

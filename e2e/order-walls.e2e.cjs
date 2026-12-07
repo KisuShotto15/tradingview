@@ -355,6 +355,72 @@ test("a deep wall stays one block across server history whose book did not reach
   }
 });
 
+test("order walls draw no history until the server has answered", async () => {
+  // Drawn from this device's columns alone, the history hatched every hour
+  // the app was closed and bridged walls across them; a few seconds later the
+  // server rows filled the hatch and cut those walls. It now waits for them.
+  const now = Date.now();
+  let answered = false;
+  let reloaded = false;
+  const app = await openApp({
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50, wallsMaxQty: 2000, wallsCoinbase: false } },
+    price: () => 60000,
+    routes: async (page) => {
+      await routes(page);
+      await page.route(/\/rest\/v1\/order_wall_snapshots/, async (r) => {
+        const cors = {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-expose-headers": "content-range",
+        };
+        if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+        const counts = reloaded;
+        await new Promise((res) => setTimeout(res, 6000));
+        if (counts) answered = true;
+        const body = [{ t: Math.floor((now - 3600_000) / 60_000) * 60_000, exchange: "binance", bids: [59000, 100], asks: [] }];
+        return r.fulfill({ status: 200, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(body) }).catch(() => {});
+      });
+    },
+  });
+  try {
+    const { page } = app;
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.open("kisu-order-walls", 1);
+          req.onsuccess = () => {
+            const tx = req.result.transaction("columns", "readwrite");
+            const st = tx.objectStore("columns");
+            const now = Date.now();
+            for (let t = now - 600_000; t < now - 30_000; t += 10_000) st.put({ s: "BTCUSDT", t, bids: [59500, 3000], asks: [] });
+            tx.oncomplete = () => resolve();
+          };
+        }),
+    );
+    const blue = () =>
+      page.evaluate(() => {
+        let n = 0;
+        for (const cv of document.querySelectorAll(".tv-lightweight-charts canvas")) {
+          if (cv.width < 400) continue;
+          const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+          for (let i = 0; i < d.length; i += 4) if (d[i] < 40 && Math.abs(d[i + 1] - 132) < 30 && d[i + 2] > 220) n++;
+        }
+        return n;
+      });
+    reloaded = true;
+    await page.reload();
+    await page.waitForTimeout(3500);
+    assert.equal(answered, false, "the server stub is still holding its answer");
+    assert.equal(await blue(), 0, "no history is drawn before the server answers");
+    await page.waitForTimeout(5000);
+    assert.ok(await blue() > 50, "the history is drawn once the server has answered");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("order walls are BTC only", async () => {
   const app = await openApp({
     state: {
