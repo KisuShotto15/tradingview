@@ -3,6 +3,8 @@ import { expect } from "@/test-utils/expect";
 import {
   StableTracker,
   autoMaxQty,
+  BLUE_QTY,
+  wallColor,
   bucketizeNear,
   mergeBuckets,
   joinRuns,
@@ -152,4 +154,24 @@ test("autoMaxQty follows the biggest wall in view, never down to the minimum", (
   expect(autoMaxQty([250, 900, 400], 200)).toBe(900);
   expect(autoMaxQty([210], 200)).toBe(300);
   expect(autoMaxQty([], 200)).toBe(300);
+});
+
+test("walls are green up to BLUE_QTY and blue from there, like TapeSurf", () => {
+  expect(wallColor(BLUE_QTY, 1)).toBe("rgb(10, 132, 255)");
+  expect(wallColor(5000, 0)).toBe("rgb(10, 132, 255)");
+  const dim = wallColor(200, 0);
+  const bright = wallColor(900, 1);
+  expect(dim).toBe("rgba(22, 46, 28, 1)");
+  expect(bright).toBe("rgba(20, 190, 64, 1)");
+});
+
+test("a blue wall does not set the top of the green ramp", () => {
+  expect(autoMaxQty([250, 2400, 400], 200)).toBe(400);
+  expect(autoMaxQty([250, 600, 400], 200, 500)).toBe(400);
+});
+
+test("the blue threshold is the top of the range the user set", () => {
+  expect(wallColor(740, 1, 1000)).toBe("rgba(20, 190, 64, 1)");
+  expect(wallColor(1000, 1, 1000)).toBe("rgb(10, 132, 255)");
+  expect(wallColor(600, 1, 500)).toBe("rgb(10, 132, 255)");
 });

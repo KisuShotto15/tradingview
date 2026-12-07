@@ -103,7 +103,7 @@ export interface IndicatorConfig {
   vumanchuShowStoch: boolean;
   /** Order walls: a bucket of the spot book counts as a wall from this size (base asset). */
   wallsMinQty: number;
-  /** Size at which the colour scale tops out. */
+  /** Top of the range: the green ramp ends here and walls this size or bigger are blue. */
   wallsMaxQty: number;
   /** Seconds an order must have rested before it counts (anti-spoof). */
   wallsMinAge: number;
@@ -115,7 +115,7 @@ export interface IndicatorConfig {
   wallsLabels: boolean;
   /** Sum Coinbase's spot book (BTC-USD) into Binance's. */
   wallsCoinbase: boolean;
-  /** Colour scale tops out at the biggest wall in view instead of `wallsMaxQty`. */
+  /** The green ramp tops out at the biggest (non-blue) wall in view instead of `wallsMaxQty`. */
   wallsMaxAuto: boolean;
 }
 
@@ -147,7 +147,7 @@ export const DEFAULT_CONFIG: IndicatorConfig = {
   vumanchuShowRsi: false,
   vumanchuShowStoch: true,
   wallsMinQty: 200,
-  wallsMaxQty: 500,
+  wallsMaxQty: 1000,
   wallsMinAge: 20,
   wallsHistory: true,
   wallsProfile: true,

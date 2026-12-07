@@ -23,7 +23,7 @@ import {
   joinRuns,
   logicalAt,
   qtyLabel,
-  rampColor,
+  wallColor,
   type PlacedColumn,
   type WallColumn,
 } from "@/lib/orderbook/walls";
@@ -228,7 +228,12 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       placed.push({ t: col.t, x0: left, x1: right, cells, span: col.span });
     }
     const done = joinRuns(placed, RUN_GAP_MS, NO_DATA_MS);
-    const maxQty = this.opts.maxAuto ? autoMaxQty(done.map((r) => r.q), minQty) : this.opts.maxQty;
+    // TapeSurf's sensitivity range: green from the minimum up to `maxQty`, blue
+    // past it. Auto fits the green ramp to the walls in view under that top.
+    const blueAt = this.opts.maxQty;
+    const maxQty = this.opts.maxAuto
+      ? Math.min(blueAt, autoMaxQty(done.map((r) => r.q), minQty, blueAt))
+      : blueAt;
 
     ctx.font = `600 ${Math.round(11 * vpr)}px ${FONT}`;
     ctx.textAlign = "center";
@@ -248,7 +253,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       const gap = ch >= 6 ? 1 : 0;
       const py0 = Math.round((top + gap / 2) * vpr);
       const pyH = Math.max(1, Math.round((top + ch - gap / 2) * vpr) - py0);
-      ctx.fillStyle = rampColor(k, 0.45 + 0.5 * k);
+      ctx.fillStyle = wallColor(r.q, k, blueAt);
       ctx.fillRect(px0, py0, pxW, pyH);
       painted.push({ r, top, ch, k });
     }
@@ -258,7 +263,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
       painted.sort((a, b) => b.r.qLast - a.r.qLast);
       const taken: Array<[number, number, number, number]> = [];
       const LH = 13;
-      for (const { r, top, ch, k } of painted) {
+      for (const { r, top, ch } of painted) {
         const text = qtyLabel(r.qLast);
         const tw = ctx.measureText(text).width / hpr;
         if (r.x1 - r.x0 < tw + 8) continue;
@@ -268,7 +273,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         if (taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
         taken.push(box);
         if (ch >= 11) {
-          ctx.fillStyle = k > 0.75 ? "rgba(16, 16, 16, 0.9)" : "rgba(255, 255, 255, 0.92)";
+          ctx.fillStyle = "rgba(235, 240, 235, 0.9)";
         } else {
           // Thinner than the text: outline it so it reads over the band and the candles.
           ctx.lineWidth = 3 * hpr;

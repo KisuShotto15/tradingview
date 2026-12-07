@@ -53,9 +53,11 @@ export function mergeBuckets(...sides: Buckets[]): Buckets {
  * the biggest wall in view, so the strongest wall shown is always the
  * brightest. Never at or under the minimum, where every wall would be maxed.
  */
-export function autoMaxQty(sizes: Iterable<number>, minQty: number): number {
+export function autoMaxQty(sizes: Iterable<number>, minQty: number, blueAt = BLUE_QTY): number {
   let max = 0;
-  for (const q of sizes) if (q > max) max = q;
+  // Blue walls sit off the green ramp, so they do not set its top: one 2k
+  // wall in view would otherwise dim every green one to the bottom shade.
+  for (const q of sizes) if (q > max && q < blueAt) max = q;
   return Math.max(max, minQty * 1.5);
 }
 
@@ -172,12 +174,28 @@ export function columnCells(col: WallColumn, step: number, minQty: number): Buck
 }
 
 /** The colour ramp: dark teal at `minQty`, bright green toward `maxQty`, yellow past it. */
+/**
+ * TapeSurf's heatmap colours: one green ramp for bids and asks alike, from a
+ * dim green for walls near the minimum to a bright one at the top of the
+ * scale, and a solid blue for anything of `BLUE_QTY` or more (the 1k+ walls).
+ */
 const RAMP: Array<[number, [number, number, number]]> = [
-  [0, [10, 62, 58]],
-  [0.35, [18, 150, 128]],
-  [0.75, [40, 235, 130]],
-  [1, [255, 225, 77]],
+  [0, [22, 46, 28]],
+  [0.5, [24, 104, 46]],
+  [1, [20, 190, 64]],
 ];
+/** Default top of the range: walls of at least this many BTC are drawn blue. */
+export const BLUE_QTY = 1000;
+const BLUE: [number, number, number] = [10, 132, 255];
+
+/**
+ * A wall's fill: blue from `blueAt` (the top of TapeSurf's sensitivity range,
+ * the "Blue from" setting), otherwise the green ramp at `t`.
+ */
+export function wallColor(qty: number, t: number, blueAt = BLUE_QTY): string {
+  if (qty >= blueAt) return `rgb(${BLUE[0]}, ${BLUE[1]}, ${BLUE[2]})`;
+  return rampColor(t, 1);
+}
 
 /** 0..1 position of `qty` between minQty and maxQty, on a log scale. */
 export function intensity(qty: number, minQty: number, maxQty: number): number {

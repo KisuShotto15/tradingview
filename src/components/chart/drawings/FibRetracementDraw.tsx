@@ -83,25 +83,49 @@ export function FibRetracementDraw({
 
   return (
     <g>
-      {/* Background rectangle (clickable) */}
-      <rect
-        x={left}
-        y={Math.min(ay, by)}
-        width={right - left}
-        height={Math.abs(by - ay)}
-        fill="transparent"
-        className="drawing-hit"
-        style={{ pointerEvents: "all", cursor: selected ? "move" : "pointer" }}
-        onPointerDown={(e) => {
-          if (selected) {
-            dragShape(e);
-          } else {
-            e.stopPropagation();
-            onSelect();
-          }
-        }}
-        onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
-      />
+      {/* Background rectangle: a drag target only once the fib is selected.
+          Unselected, the empty space between its levels belongs to the chart,
+          as in TradingView: a click there pans or deselects instead of
+          grabbing the fib (a large fib on a weekly chart used to cover most of
+          the pane and swallow every click). It is picked by its lines below. */}
+      {selected && (
+        <rect
+          x={left}
+          y={Math.min(ay, by)}
+          width={right - left}
+          height={Math.abs(by - ay)}
+          fill="transparent"
+          className="drawing-hit"
+          style={{ pointerEvents: "all", cursor: "move" }}
+          onPointerDown={(e) => dragShape(e)}
+          onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
+        />
+      )}
+      {!selected &&
+        drawing.levels.map((level) => {
+          const y = candleSeries?.priceToCoordinate(
+            fibPrice(drawing.a.price, drawing.b.price, level, logChart),
+          );
+          if (y === null || y === undefined) return null;
+          return (
+            <line
+              key={`hit-${level}`}
+              x1={left}
+              x2={right}
+              y1={y}
+              y2={y}
+              stroke="transparent"
+              strokeWidth={10}
+              className="drawing-hit chart-hit-line"
+              style={{ pointerEvents: "stroke", cursor: "pointer" }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onSelect();
+              }}
+              onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
+            />
+          );
+        })}
       {drawing.levels.map((level) => {
         const price = fibPrice(drawing.a.price, drawing.b.price, level, logChart);
         const y = candleSeries?.priceToCoordinate(price) ?? null;

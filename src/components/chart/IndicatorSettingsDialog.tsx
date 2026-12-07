@@ -346,9 +346,9 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
               max={100000}
               onChange={(n) => setDraft((d) => ({ ...d, wallsMinQty: n }))}
             />
-            <div className={cn(draft.wallsMaxAuto && "opacity-50")}>
+            <div>
               <Field
-                label="Brightest at (BTC)"
+                label="Blue from (BTC)"
                 value={draft.wallsMaxQty}
                 min={11}
                 max={1000000}
@@ -364,7 +364,7 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
             />
           </div>
           <Toggle
-            label="Brightest = biggest wall in view (Auto)"
+            label="Green scale fits the walls in view (Auto)"
             value={draft.wallsMaxAuto}
             onChange={(v) => setDraft((d) => ({ ...d, wallsMaxAuto: v }))}
           />
