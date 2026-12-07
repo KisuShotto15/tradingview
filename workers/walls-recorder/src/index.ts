@@ -29,11 +29,17 @@ interface Env {
 
 const SYMBOL = "BTCUSDT";
 const KEEP_DAYS = 7;
-const SOURCES: Array<{ cron: string; exchange: string; url: string; parse: (j: unknown) => BookLevels }> = [
+const SOURCES: Array<{ cron: string; exchange: string; url: string; fallbacks?: string[]; parse: (j: unknown) => BookLevels }> = [
   {
     cron: "* * * * *",
     exchange: "binance",
     url: `https://data-api.binance.vision/api/v3/depth?symbol=${SYMBOL}&limit=5000`,
+    fallbacks: [
+      `https://api-gcp.binance.com/api/v3/depth?symbol=${SYMBOL}&limit=5000`,
+      `https://api1.binance.com/api/v3/depth?symbol=${SYMBOL}&limit=5000`,
+      `https://api4.binance.com/api/v3/depth?symbol=${SYMBOL}&limit=5000`,
+      `https://api.binance.com/api/v3/depth?symbol=${SYMBOL}&limit=5000`,
+    ],
     parse: parseBinanceDepth,
   },
   {
@@ -52,8 +58,17 @@ async function run(env: Env, cron: string, nowMs: number): Promise<void> {
   await Promise.all(
     (mine.length ? mine : SOURCES).map(async (s) => {
       try {
-        const r = await fetch(s.url, { headers: { Accept: "application/json" } });
-        if (!r.ok) throw new Error(`${s.exchange} ${r.status}`);
+        // Binance refuses some regions per host (403/451), and which hosts it
+        // refuses has changed over time, so try its mirrors in turn.
+        let r: Response | null = null;
+        const tried: string[] = [];
+        for (const u of [s.url, ...(s.fallbacks ?? [])]) {
+          r = await fetch(u, { headers: { Accept: "application/json" } });
+          if (r.ok) break;
+          tried.push(`${new URL(u).host} ${r.status}`);
+        }
+        if (tried.length) console.log(`${s.exchange}: ${tried.join(", ")}`);
+        if (!r || !r.ok) throw new Error(`${s.exchange} failed`);
         const snap = snapshotOf(s.parse(await r.json()));
         if (snap.mid !== null) rows.push({ symbol: SYMBOL, exchange: s.exchange, t, bids: snap.bids, asks: snap.asks });
       } catch (e) {
