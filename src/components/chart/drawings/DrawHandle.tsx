@@ -30,6 +30,11 @@ interface Props {
    * ancestor.
    */
   interactive?: boolean;
+  /**
+   * The hover cursor. Defaults to the open hand; a handle that only resizes
+   * along one axis should show that axis' resize arrow instead.
+   */
+  cursor?: string;
   onPointerDown: (e: React.PointerEvent) => void;
 }
 
@@ -64,6 +69,7 @@ export function DrawHandle({
   y,
   shape = "circle",
   interactive = true,
+  cursor = "grab",
   onPointerDown,
 }: Props) {
   const coarse = useCoarsePointer();
@@ -101,7 +107,7 @@ export function DrawHandle({
         r={grab}
         fill="transparent"
         className="drawing-hit"
-        style={{ pointerEvents: interactive ? "all" : "none", cursor: "grab" }}
+        style={{ pointerEvents: interactive ? "all" : "none", cursor }}
         onPointerDown={interactive ? onPointerDown : undefined}
       />
       {shape === "square" ? (

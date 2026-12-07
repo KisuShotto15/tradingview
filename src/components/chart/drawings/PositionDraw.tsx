@@ -419,9 +419,9 @@ export function PositionDraw({
           — touching the box within reach of an invisible anchor resized the
           position instead of selecting it. Nothing on screen explained it. */}
       <g style={{ opacity: hovered || selected ? 1 : 0, transition: "opacity 80ms" }}>
-        <DrawHandle x={left} y={yEntry} color={entryColor} selected={selected} interactive={handlesLive} onPointerDown={makeYDrag("entry")} />
-        <DrawHandle x={left} y={yStop} color={lossColor} selected={selected} shape="square" interactive={handlesLive} onPointerDown={makeYDrag("stop")} />
-        <DrawHandle x={left} y={yTarget} color={profitColor} selected={selected} shape="square" interactive={handlesLive} onPointerDown={makeYDrag("target")} />
+        <DrawHandle x={left} y={yEntry} color={entryColor} selected={selected} interactive={handlesLive} cursor="move" onPointerDown={makeYDrag("entry")} />
+        <DrawHandle x={left} y={yStop} color={lossColor} selected={selected} shape="square" interactive={handlesLive} cursor="ns-resize" onPointerDown={makeYDrag("stop")} />
+        <DrawHandle x={left} y={yTarget} color={profitColor} selected={selected} shape="square" interactive={handlesLive} cursor="ns-resize" onPointerDown={makeYDrag("target")} />
         <DrawHandle
           x={xB}
           y={(Math.min(profitY1, lossY1) + Math.max(profitY2, lossY2)) / 2}
@@ -429,6 +429,7 @@ export function PositionDraw({
           selected={selected}
           shape="square"
           interactive={handlesLive}
+          cursor="ew-resize"
           onPointerDown={onRightHandleDrag}
         />
       </g>
