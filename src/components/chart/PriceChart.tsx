@@ -92,6 +92,7 @@ import { BacktestPanel } from "./BacktestPanel";
 import { BacktestOverlay } from "./BacktestOverlay";
 import { useBacktestStore } from "@/lib/backtest/backtest-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
+import { reportError } from "@/lib/monitoring/report";
 import { magnetFor, magnetRadius, magnetSnap } from "@/lib/chart/magnet";
 import {
   registerIndicatorLevels,
@@ -4254,6 +4255,22 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
          * re-renders this component, which is not cheap, so it is held to
          * PRICE_RENDER_MS; the eye cannot read a number changing faster.
          */
+        // A handler that outlived its symbol must not touch the chart: it
+        // writes into the live bar this component holds, whatever symbol that
+        // bar now belongs to. An ETH price (~1,470) was seen painted into a BTC
+        // (~47,600) candle on a phone, cause not found; this and the symbol
+        // check in the socket's dispatch drop such a frame and report it to
+        // `client_errors`. Checked against the prop, not the closure.
+        const stale = (what: string) => {
+          if (!cancelled && symbolRef.current === symbol) return false;
+          reportError(new Error("Stale chart feed handler"), "price-chart", {
+            what,
+            handlerSymbol: symbol,
+            chartSymbol: symbolRef.current,
+            cancelled,
+          });
+          return true;
+        };
         let pendingTrade: number | null = null;
         let pendingTradeTime = 0;
         let tradeFrame = 0;
@@ -4262,7 +4279,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           tradeFrame = 0;
           const price = pendingTrade;
           pendingTrade = null;
-          if (price === null || cancelled) return;
+          if (price === null || stale("trade-frame")) return;
           if (useReplayStore.getState().active) return;
           const series = candleSeriesRef.current;
           const arr = candlesRef.current;
@@ -4298,6 +4315,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           setCurrentLivePrice(price);
         };
         const unsubTrades = ws.subscribeTrades(symbol, (t) => {
+          if (stale("trade")) return;
           if (useReplayStore.getState().active) return;
           // A trade is proof this symbol's stream is alive, which is what
           // keeps the REST repair loop from treating a quiet kline interval
@@ -4313,6 +4331,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           symbol,
           interval: timeframe,
           onCandle: (k) => {
+            if (stale("kline")) return;
             if (useReplayStore.getState().active) return; // frozen during replay
             lastTickAtRef.current = lastKlineAtRef.current = Date.now();
             if (activeRef.current) markChartTick();

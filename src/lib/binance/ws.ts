@@ -1,5 +1,7 @@
 import type { Candle, Timeframe } from "./types";
 import { isPerp, cleanSym } from "./rest";
+import { symbolMatchesStream } from "./stream-symbol";
+import { reportError } from "@/lib/monitoring/report";
 import {
   FeedStatusEmitter,
   STALE_MS,
@@ -223,6 +225,16 @@ class BinanceWSConn {
   }
 
   private dispatch(msg: WSMsg) {
+    // A frame must carry the symbol its stream names. The handlers write into
+    // the chart's live bar, so a frame of another symbol routed to them paints
+    // that symbol's price (an ETH 1,470 on a BTC 47,600 chart) into the candle.
+    if (!symbolMatchesStream(msg)) {
+      reportError(new Error("Binance frame for another symbol"), "binance-ws", {
+        stream: msg.stream,
+        symbol: (msg.data as { s?: string }).s,
+      });
+      return;
+    }
     if (msg.stream.includes("@kline_")) {
       const sub = this.klineSubs.get(msg.stream);
       if (!sub) return;
