@@ -4634,6 +4634,87 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     }
   }, [mainPaneStretch, indicators]);
 
+  // Pane heights dragged by hand survive a reload.
+  //
+  // lightweight-charts resizes two neighbouring panes when its separator is
+  // dragged, by changing their stretch factors, and says nothing about it; a
+  // reload then rebuilt every sub-pane at its default height. The factors are
+  // saved per owning study (indices shift as studies come and go) and relative
+  // to the price pane, whose own factor differs between phone and desktop.
+  // Saved on release of a separator drag only, so a default height is never
+  // written down as a choice. Applied after the sub-pane builders, which give
+  // every new pane its default, and before the maximize effect.
+  const paneOwners: (IndicatorKey | null)[] = [null];
+  for (const k of ["rsi", "stochrsi", "macd", "adx", "squeeze", "vumanchu", "obv"] as const) {
+    if (!indicators[k]) continue;
+    const i = panelIndexFor(k);
+    if (paneOwners[i] === undefined || paneOwners[i] === null) paneOwners[i] = k;
+  }
+  const paneOwnersRef = useRef(paneOwners);
+  paneOwnersRef.current = paneOwners;
+  const paneLayoutRef = useRef({ subPanesHidden, maximizedPane });
+  paneLayoutRef.current = { subPanesHidden, maximizedPane };
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || subPanesHidden || maximizedPane) return;
+    const saved = useChartStore.getState().paneStretch;
+    const panes = chart.panes();
+    let changed = false;
+    try {
+      panes.forEach((p, i) => {
+        const key = paneOwnersRef.current[i];
+        const r = key ? saved[key] : undefined;
+        if (i === 0 || !r || !(r > 0)) return;
+        p.setStretchFactor(r * mainPaneStretch);
+        changed = true;
+      });
+    } catch {
+      return;
+    }
+    if (changed) requestAnimationFrame(() => recomputePaneOffsets());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indicators, indicatorOverlays, mainPaneStretch, subPanesHidden, maximizedPane]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    let resizing = false;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      resizing = !!t && el.contains(t) && t.style?.cursor === "row-resize";
+    };
+    const onUp = () => {
+      if (!resizing) return;
+      resizing = false;
+      requestAnimationFrame(() => {
+        const chart = chartRef.current;
+        const { subPanesHidden: hiddenNow, maximizedPane: maxNow } = paneLayoutRef.current;
+        if (!chart || hiddenNow || maxNow) return;
+        const panes = chart.panes();
+        const main = panes[0]?.getStretchFactor() ?? 0;
+        if (!(main > 0)) return;
+        const next = { ...useChartStore.getState().paneStretch };
+        panes.forEach((p, i) => {
+          const key = paneOwnersRef.current[i];
+          const f = p.getStretchFactor();
+          if (i > 0 && key && f > 0) next[key] = f / main;
+        });
+        // The price pane may have been dragged too: re-express every pane
+        // against the factor the price pane is put back to on the next load.
+        useChartStore.getState().setPaneStretch(next);
+      });
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+    };
+  }, []);
+
   // Maximize / restore a sub-pane. Declared after every effect that sets a
   // pane's stretch (the sub-pane builders and the price pane's share above),
   // so toggling a study while maximized cannot pop the other panes back open.

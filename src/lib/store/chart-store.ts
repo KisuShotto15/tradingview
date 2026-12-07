@@ -526,6 +526,14 @@ export interface ChartState {
    */
   paneZOrder: Partial<Record<IndicatorKey, IndicatorKey[]>>;
   /**
+   * The height a sub-pane was dragged to, keyed by the study that owns the
+   * pane and stored as its stretch factor over the price pane's. Keyed by
+   * study rather than by index, since the index shifts as studies come and
+   * go; relative to the price pane, since that one's own factor differs
+   * between phone and desktop. Unset = the pane's default height.
+   */
+  paneStretch: Partial<Record<IndicatorKey, number>>;
+  /**
    * Display order of the main-pane pill row (EMAs, Volume, Key Levels).
    * Entries are `ema:<id>` for user EMAs, or the bare indicator key
    * otherwise. Unlisted/unknown keys render after listed ones, in their
@@ -657,6 +665,7 @@ export interface ChartState {
   setShowHighLowLines: (v: boolean) => void;
   setIndicatorOverlay: (key: IndicatorKey, target: IndicatorKey | "own") => void;
   setPaneZOrder: (host: IndicatorKey, order: IndicatorKey[]) => void;
+  setPaneStretch: (paneStretch: Partial<Record<IndicatorKey, number>>) => void;
   setMainPaneOrder: (order: string[]) => void;
   setPinnedTimeframes: (tfs: Timeframe[]) => void;
   toggleFavoriteTool: (t: DrawingTool) => void;
@@ -859,6 +868,7 @@ export const useChartStore = create<ChartState>()(
       showHighLowLines: true,
       indicatorOverlays: {},
       paneZOrder: {},
+      paneStretch: {},
       mainPaneOrder: [],
       pinnedTimeframes: ["1m", "5m", "15m", "1h", "4h", "1d", "1w", "1M"] as Timeframe[],
       favoriteTools: [],
@@ -1221,6 +1231,7 @@ export const useChartStore = create<ChartState>()(
       setPaneZOrder: (host, order) =>
         set((st) => ({ paneZOrder: { ...st.paneZOrder, [host]: order } })),
       setMainPaneOrder: (mainPaneOrder) => set({ mainPaneOrder }),
+      setPaneStretch: (paneStretch) => set({ paneStretch }),
 
       setPinnedTimeframes: (pinnedTimeframes) => set({ pinnedTimeframes }),
       toggleFavoriteTool: (t) =>
@@ -1836,6 +1847,7 @@ export const useChartStore = create<ChartState>()(
         showHighLowLines: s.showHighLowLines,
         indicatorOverlays: s.indicatorOverlays,
         paneZOrder: s.paneZOrder,
+        paneStretch: s.paneStretch,
         mainPaneOrder: s.mainPaneOrder,
         pinnedTimeframes: s.pinnedTimeframes,
         favoriteTools: s.favoriteTools,

@@ -38,6 +38,7 @@ export const LAYOUT_STATE_KEYS = [
   "subPanesHidden",
   "indicatorOverlays",
   "paneZOrder",
+  "paneStretch",
   "mainPaneOrder",
 ] as const;
 
