@@ -22,7 +22,7 @@
 import { LocalBook, type DepthDiff, type DepthSnapshot } from "./book";
 import { createClient } from "@/lib/supabase/client";
 import { CoinbaseBook, coinbaseProductFor } from "./coinbase-book";
-import { mergeHistory, serverColumns, type ServerRow } from "./server-history";
+import { appendServerRows, mergeHistory, serverColumns, type ServerRow } from "./server-history";
 import {
   StableTracker,
   bucketize,
@@ -52,6 +52,16 @@ export const STORE_FLOOR = 10;
 const SAMPLE_MS = 1000;
 const STALE_MS = 20_000;
 const RESYNC_MIN_GAP_MS = 5000;
+/**
+ * How often a running feed asks the server for the minutes it recorded since
+ * the last ask. The server rows used to be loaded once, when the feed started:
+ * a tab left open in the background (or a phone asleep) stops recording on
+ * its own, and the hours it missed stayed empty until a reload, although the
+ * server had every minute of them. It also asks on wake.
+ */
+const SERVER_REFRESH_MS = 5 * 60_000;
+/** The least time between two server asks, however many wake events arrive. */
+const SERVER_REFRESH_MIN_GAP_MS = 20_000;
 
 export type WallsStatus = "connecting" | "live" | "down";
 
@@ -98,6 +108,12 @@ class WallsFeed {
   /** Rows the server recorded, and the columns made of them for the current exchanges. */
   private serverRows: ServerRow[] = [];
   private serverCols: WallColumn[] = [];
+  private serverLoading = false;
+  private lastServerAskAt = 0;
+  private onWake = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    this.refreshServer();
+  };
 
   readonly symbol: string;
 
@@ -164,11 +180,13 @@ class WallsFeed {
       this.local = pruneColumns([...byT.values()].sort((a, b) => a.t - b.t), Date.now(), KEEP_MS);
       this.emit({ history: this.history() });
     });
-    void loadServerRows(this.symbol, Date.now() - KEEP_MS).then((rows) => {
-      if (!this.running || rows.length === 0) return;
-      this.serverRows = rows;
-      this.rebuildServer();
-    });
+    this.refreshServer(true);
+    this.timers.push(setInterval(() => this.refreshServer(), SERVER_REFRESH_MS));
+    if (typeof window !== "undefined") {
+      document.addEventListener("visibilitychange", this.onWake);
+      window.addEventListener("focus", this.onWake);
+      window.addEventListener("online", this.onWake);
+    }
     this.connect();
     this.timers.push(setInterval(() => this.sample(), SAMPLE_MS));
     if (this.cbOn) this.connectCb();
@@ -178,6 +196,32 @@ class WallsFeed {
         if (this.cbWs && Date.now() - this.cbLastMsgAt > STALE_MS) this.cbWs.close();
       }, 5000),
     );
+  }
+
+  /**
+   * Fetch the server rows newer than the newest one held (the whole kept
+   * window the first time) and add them to the history.
+   */
+  private refreshServer(force = false): void {
+    const now = Date.now();
+    if (this.serverLoading) return;
+    if (!force && now - this.lastServerAskAt < SERVER_REFRESH_MIN_GAP_MS) return;
+    this.serverLoading = true;
+    this.lastServerAskAt = now;
+    const cutoff = now - KEEP_MS;
+    const newest = this.serverRows.at(-1)?.t;
+    const since = newest !== undefined ? Math.max(cutoff, newest + 1) : cutoff;
+    void loadServerRows(this.symbol, since)
+      .then((rows) => {
+        if (!this.running) return;
+        const next = appendServerRows(this.serverRows, rows, Date.now() - KEEP_MS);
+        if (rows.length === 0 && next.length === this.serverRows.length) return;
+        this.serverRows = next;
+        this.rebuildServer();
+      })
+      .finally(() => {
+        this.serverLoading = false;
+      });
   }
 
   /** Local columns over the server's, within the kept window. */
@@ -234,6 +278,11 @@ class WallsFeed {
 
   private stop(): void {
     this.running = false;
+    if (typeof window !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onWake);
+      window.removeEventListener("focus", this.onWake);
+      window.removeEventListener("online", this.onWake);
+    }
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);

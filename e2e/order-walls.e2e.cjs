@@ -221,6 +221,56 @@ test("order walls draw the server's history where this device recorded nothing",
   }
 });
 
+test("order walls ask the server again for the minutes missed while in the background", async () => {
+  const now = Date.now();
+  const rows = [];
+  const add = (from, to) => {
+    for (let t = Math.floor(from / 60_000) * 60_000; t < to; t += 60_000) {
+      rows.push({ t, exchange: "binance", bids: [59500, 300], asks: [] });
+    }
+  };
+  // What the server holds when the app starts: up to three hours ago.
+  add(now - 6 * 3600_000, now - 3 * 3600_000);
+  const asked = [];
+  const app = await openApp({
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50, wallsCoinbase: false } },
+    price: () => 60000,
+    routes: async (page) => {
+      await routes(page);
+      await page.route(/\/rest\/v1\/order_wall_snapshots/, (r) => {
+        const cors = {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-expose-headers": "content-range",
+        };
+        if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+        const url = new URL(r.request().url());
+        const since = Number((url.searchParams.get("t") ?? "gte.0").split(".")[1]);
+        asked.push(since);
+        const body = rows.filter((x) => x.t >= since).slice(0, 1000);
+        return r.fulfill({ status: 200, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(body) });
+      });
+    },
+  });
+  try {
+    const { page } = app;
+    await page.waitForTimeout(3000);
+    assert.equal(asked.length, 1, "one ask at start");
+    const newest = rows.at(-1).t;
+    // The server went on recording while the tab was away.
+    add(now - 3 * 3600_000, now);
+    await page.waitForTimeout(20_500); // past the minimum gap between asks
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(1500);
+    assert.equal(asked.length, 2, `asked again on wake (${asked.length})`);
+    assert.equal(asked[1], newest + 1, "only for what it lacks");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("order walls are BTC only", async () => {
   const app = await openApp({
     state: {

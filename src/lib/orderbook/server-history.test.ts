@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { expect } from "@/test-utils/expect";
 import {
   SERVER_SPAN_MS,
+  appendServerRows,
   mergeHistory,
   parseBinanceDepth,
   parseCoinbaseBook,
@@ -82,4 +83,13 @@ test("server columns a minute apart are recorded time, so a pulled wall still en
   // Missing one minute is bridged.
   const one = cols.map((c, i) => ({ ...c, cells: i === 2 ? [] : [[100, 300] as [number, number]] }));
   expect(joinRuns(one, 90_000, 30_000).length).toBe(1);
+});
+
+test("appendServerRows adds a fresh batch, de-duplicated by exchange and minute, and drops old rows", () => {
+  const row = (t: number, exchange: string, q = 1): ServerRow => ({ t, exchange, bids: [100, q], asks: [] });
+  const held = [row(60_000, "binance"), row(60_000, "coinbase"), row(120_000, "binance", 1)];
+  const fresh = [row(120_000, "binance", 5), row(180_000, "coinbase"), row(180_000, "binance")];
+  const out = appendServerRows(held, fresh, 100_000);
+  expect(out.map((r) => `${r.t}:${r.exchange}`)).toEqual(["120000:binance", "180000:binance", "180000:coinbase"]);
+  expect(out[0].bids[1]).toBe(5);
 });

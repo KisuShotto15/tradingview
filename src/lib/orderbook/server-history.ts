@@ -99,6 +99,18 @@ export interface ServerRow {
   asks: number[];
 }
 
+/**
+ * Server rows already held plus a freshly fetched batch: one row per
+ * exchange and minute (the fresh copy wins), oldest first, nothing older than
+ * `cutoff`. The feed re-asks the server for what it lacks while it runs, not
+ * only when it starts, so a tab left in the background keeps its history.
+ */
+export function appendServerRows(held: ServerRow[], fresh: ServerRow[], cutoff: number): ServerRow[] {
+  const byKey = new Map<string, ServerRow>();
+  for (const r of [...held, ...fresh]) if (r.t >= cutoff) byKey.set(r.exchange + ":" + r.t, r);
+  return [...byKey.values()].sort((a, b) => a.t - b.t || a.exchange.localeCompare(b.exchange));
+}
+
 function toMap(flat: number[]): Map<number, number> {
   const m = new Map<number, number>();
   for (let i = 0; i + 1 < flat.length; i += 2) m.set(flat[i], flat[i + 1]);
