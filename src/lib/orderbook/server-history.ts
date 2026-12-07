@@ -111,6 +111,27 @@ export function appendServerRows(held: ServerRow[], fresh: ServerRow[], cutoff: 
   return [...byKey.values()].sort((a, b) => a.t - b.t || a.exchange.localeCompare(b.exchange));
 }
 
+/**
+ * The prices a stored snapshot reached: from its lowest bid bucket to its
+ * highest ask bucket. The rows keep only buckets of `SERVER_FLOOR` or more,
+ * so this is a little inside the book's real reach (about ±$2000), which errs
+ * the safe way: a deeper wall is never read as pulled by a book that did not
+ * see that far. A side with nothing stored reaches no further than the other.
+ */
+function reachOf(r: ServerRow): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < r.bids.length; i += 2) lo = Math.min(lo, r.bids[i]);
+  for (let i = 0; i < r.asks.length; i += 2) hi = Math.max(hi, r.asks[i]);
+  if (lo === Infinity) {
+    for (let i = 0; i < r.asks.length; i += 2) lo = Math.min(lo, r.asks[i]);
+  }
+  if (hi === -Infinity) {
+    for (let i = 0; i < r.bids.length; i += 2) hi = Math.max(hi, r.bids[i]);
+  }
+  return [lo, hi];
+}
+
 function toMap(flat: number[]): Map<number, number> {
   const m = new Map<number, number>();
   for (let i = 0; i + 1 < flat.length; i += 2) m.set(flat[i], flat[i + 1]);
@@ -138,14 +159,20 @@ export function serverColumns(rows: ServerRow[], exchanges: ReadonlySet<string>,
     arr.push(r);
     byEx.set(r.exchange, arr);
   }
-  const sums = new Map<number, { bids: Map<number, number>; asks: Map<number, number> }>();
+  const sums = new Map<number, { bids: Map<number, number>; asks: Map<number, number>; lo: number; hi: number }>();
   for (const arr of byEx.values()) {
     arr.sort((a, b) => a.t - b.t);
     for (let i = 1; i < arr.length; i++) {
       const prev = arr[i - 1];
       const cur = arr[i];
       if (cur.t - prev.t > 1.5 * SERVER_SPAN_MS) continue;
-      const slot = sums.get(cur.t) ?? { bids: new Map(), asks: new Map() };
+      const slot = sums.get(cur.t) ?? { bids: new Map(), asks: new Map(), lo: -Infinity, hi: Infinity };
+      // Only prices every snapshot behind the column reached say anything.
+      for (const r of [prev, cur]) {
+        const [lo, hi] = reachOf(r);
+        slot.lo = Math.max(slot.lo, lo);
+        slot.hi = Math.min(slot.hi, hi);
+      }
       for (const side of ["bids", "asks"] as const) {
         const before = toMap(prev[side]);
         const now = toMap(cur[side]);
@@ -162,7 +189,7 @@ export function serverColumns(rows: ServerRow[], exchanges: ReadonlySet<string>,
   const out: WallColumn[] = [];
   for (const [t, s] of [...sums].sort((a, b) => a[0] - b[0])) {
     const keep = (m: Map<number, number>) => new Map([...m].filter(([, q]) => q >= floor));
-    out.push({ t, bids: flatOf(keep(s.bids)), asks: flatOf(keep(s.asks)), span: SERVER_SPAN_MS });
+    out.push({ t, bids: flatOf(keep(s.bids)), asks: flatOf(keep(s.asks)), span: SERVER_SPAN_MS, lo: s.lo, hi: s.hi });
   }
   return out;
 }

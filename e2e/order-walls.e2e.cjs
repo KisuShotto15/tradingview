@@ -271,6 +271,90 @@ test("order walls ask the server again for the minutes missed while in the backg
   }
 });
 
+test("a deep wall stays one block across server history whose book did not reach it", async () => {
+  // The recorder sees about ±$2000 of the book; the browser sees far deeper.
+  // Its minute columns used to count as "the wall is gone" at every price,
+  // so a deep wall drawn from this device's history was cut away a few
+  // seconds after a reload, once the server rows arrived.
+  const now = Date.now();
+  const rows = [];
+  for (let t = Math.floor((now - 7 * 3600_000) / 60_000) * 60_000; t < now - 900_000; t += 60_000) {
+    rows.push({ t, exchange: "binance", bids: [59500, 300], asks: [60600, 800] });
+  }
+  const app = await openApp({
+    state: { indicators: { walls: true, volume: false, rsi: false }, config: { wallsMinAge: 2, wallsMinQty: 50, wallsMaxQty: 500, wallsCoinbase: false } },
+    price: () => 60000,
+    routes: async (page) => {
+      await routes(page);
+      await page.route(/\/rest\/v1\/order_wall_snapshots/, (r) => {
+        const cors = {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-expose-headers": "content-range",
+        };
+        if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+        const url = new URL(r.request().url());
+        const since = Number((url.searchParams.get("t") ?? "gte.0").split(".")[1]);
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const body = rows.filter((x) => x.t >= since).slice(offset, offset + 1000);
+        return r.fulfill({ status: 200, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(body) });
+      });
+    },
+  });
+  try {
+    const { page } = app;
+    // This device saw a 900 BTC wall at 54000 nine to seven hours ago and
+    // again in the last ten minutes.
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.open("kisu-order-walls", 1);
+          req.onsuccess = () => {
+            const tx = req.result.transaction("columns", "readwrite");
+            const st = tx.objectStore("columns");
+            const now = Date.now();
+            for (let t = now - 9 * 3600_000; t < now - 7 * 3600_000; t += 10_000) st.put({ s: "BTCUSDT", t, bids: [54000, 900], asks: [] });
+            for (let t = now - 600_000; t < now - 30_000; t += 10_000) st.put({ s: "BTCUSDT", t, bids: [54000, 900], asks: [] });
+            tx.oncomplete = () => resolve();
+          };
+        }),
+    );
+    await page.reload();
+    await page.waitForTimeout(8000);
+    // Zoom the price axis out until 54000 is in view.
+    const plot = await page.evaluate(() => {
+      const c = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      return c.getBoundingClientRect().toJSON();
+    });
+    await page.mouse.move(plot.right + 30, plot.top + plot.height / 2);
+    for (let i = 0; i < 14; i++) {
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(50);
+    }
+    await page.mouse.move(plot.left + 10, plot.bottom - 10);
+    await page.waitForTimeout(1500);
+    // The wall is blue (at or past "Blue from"): count blue pixels right of the
+    // middle of the plot, low down where only the deep wall is drawn: only
+    // server columns were recorded there, and their book never reached it.
+    const blue = await page.evaluate(() => {
+      let n = 0;
+      for (const cv of document.querySelectorAll(".tv-lightweight-charts canvas")) {
+        if (cv.width < 400) continue;
+        const { width: w, height: h } = cv;
+        const d = cv.getContext("2d").getImageData(Math.floor(w * 0.55), Math.floor(h * 0.75), Math.floor(w * 0.35), Math.floor(h * 0.25)).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i] < 40 && Math.abs(d[i + 1] - 132) < 30 && d[i + 2] > 220) n++;
+      }
+      return n;
+    });
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    assert.ok(blue > 200, `the deep wall spans the server-only stretch (${blue} blue px)`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("order walls are BTC only", async () => {
   const app = await openApp({
     state: {

@@ -142,6 +142,15 @@ export interface WallColumn {
   asks: number[];
   /** How long the column stands for, in ms; unset means the browser's 10s. */
   span?: number;
+  /**
+   * The price range the column's book reached, when it did not reach the
+   * whole band the walls are drawn over. Outside it the column says nothing,
+   * so it does not count as the wall being gone. Set on server columns: the
+   * recorder sees about ±$2000 of the book (Binance's 5000 levels, Coinbase's
+   * 1000), the browser a far deeper one.
+   */
+  lo?: number;
+  hi?: number;
 }
 
 /** Flatten the buckets holding at least `floor` into a column. */
@@ -265,6 +274,9 @@ export interface PlacedColumn {
   cells: Iterable<[number, number]>;
   /** The column's own span (a server column stands for a minute). */
   span?: number;
+  /** Prices the column saw (`WallColumn.lo`/`hi`); unset means all of them. */
+  lo?: number;
+  hi?: number;
 }
 
 /** A wall drawn as one block: a price bucket held from x0 to x1. */
@@ -331,6 +343,8 @@ export function joinRuns(cols: Iterable<PlacedColumn>, gapMs: number, noDataMs =
     }
     for (const [b, o] of open) {
       if (seen.has(b)) continue;
+      // A column that did not reach this price saw nothing here either way.
+      if ((col.lo !== undefined && b < col.lo) || (col.hi !== undefined && b > col.hi)) continue;
       o.missing += seenMs;
       if (o.missing > gap) {
         close(o);

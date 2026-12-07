@@ -175,3 +175,20 @@ test("the blue threshold is the top of the range the user set", () => {
   expect(wallColor(1000, 1, 1000)).toBe("rgb(10, 132, 255)");
   expect(wallColor(600, 1, 500)).toBe("rgb(10, 132, 255)");
 });
+
+test("joinRuns: a column whose book did not reach the price does not end a wall there", () => {
+  // A deep wall at 40000 seen by the browser, then a stretch of server
+  // columns (a minute each) whose book only reached 45000..49000.
+  const local = (t: number) => ({ t, x0: t, x1: t + 1, cells: [[40_000, 800]] as Array<[number, number]> });
+  const server = (t: number) => ({ t, x0: t, x1: t + 1, cells: [] as Array<[number, number]>, span: 60_000, lo: 45_000, hi: 49_000 });
+  const cols = [local(0), local(10_000)];
+  for (let t = 60_000; t <= 600_000; t += 60_000) cols.push(server(t));
+  cols.push(local(610_000));
+  const runs = joinRuns(cols, 90_000, 300_000);
+  expect(runs.length).toBe(1);
+  expect(runs[0].x1).toBe(610_001);
+
+  // The same columns reaching down to 40000 do see the wall gone.
+  const reaching = cols.map((c) => ("lo" in c ? { ...c, lo: 39_000 } : c));
+  expect(joinRuns(reaching, 90_000, 300_000).length).toBe(2);
+});

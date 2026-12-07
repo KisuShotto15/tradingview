@@ -225,7 +225,7 @@ class WallsPrimitive implements ISeriesPrimitive<Time> {
         if (b > pMax || b + step < pMin) continue;
         cells.push([b, q]);
       }
-      placed.push({ t: col.t, x0: left, x1: right, cells, span: col.span });
+      placed.push({ t: col.t, x0: left, x1: right, cells, span: col.span, lo: col.lo, hi: col.hi });
     }
     const done = joinRuns(placed, RUN_GAP_MS, NO_DATA_MS);
     // TapeSurf's sensitivity range: green from the minimum up to `maxQty`, blue

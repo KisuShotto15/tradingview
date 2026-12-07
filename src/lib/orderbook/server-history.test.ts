@@ -93,3 +93,15 @@ test("appendServerRows adds a fresh batch, de-duplicated by exchange and minute,
   expect(out.map((r) => `${r.t}:${r.exchange}`)).toEqual(["120000:binance", "180000:binance", "180000:coinbase"]);
   expect(out[0].bids[1]).toBe(5);
 });
+
+test("serverColumns: a column carries the prices every snapshot behind it reached", () => {
+  const rows: ServerRow[] = [
+    { t: 0, exchange: "binance", bids: [45_000, 20, 46_000, 30], asks: [48_800, 15] },
+    { t: 60_000, exchange: "binance", bids: [44_900, 20, 46_000, 30], asks: [48_900, 15] },
+    { t: 0, exchange: "coinbase", bids: [45_200, 12], asks: [49_400, 11] },
+    { t: 60_000, exchange: "coinbase", bids: [45_100, 12], asks: [49_300, 11] },
+  ];
+  const [col] = serverColumns(rows, new Set(["binance", "coinbase"]));
+  expect(col.lo).toBe(45_200);
+  expect(col.hi).toBe(48_800);
+});
