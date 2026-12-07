@@ -1,5 +1,6 @@
 /**
- * Kisu Charts order-walls recorder (Cloudflare Worker, cron every minute).
+ * Kisu Charts order-walls recorder (Cloudflare Worker, run every minute by
+ * Supabase pg_cron through POST /run, or by its own cron triggers).
  *
  * Takes one snapshot of the BTC spot book on Binance and on Coinbase, reduces
  * each to $10 buckets of at least 10 BTC near the price (snapshotOf) and
@@ -22,6 +23,8 @@ import { parseBinanceDepth, parseCoinbaseBook, snapshotOf, type BookLevels } fro
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
+  /** Shared with the Supabase pg_cron job that calls /run; see README. */
+  TRIGGER_TOKEN?: string;
 }
 
 const SYMBOL = "BTCUSDT";
@@ -79,7 +82,32 @@ async function run(env: Env, cron: string, nowMs: number): Promise<void> {
   }
 }
 
+/** Constant-time string comparison, so the token cannot be guessed by timing. */
+function sameToken(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 export default {
+  /**
+   * `POST /run?exchange=binance|coinbase`, called every minute by Supabase's
+   * pg_cron (the Free plan allows 5 cron triggers per account, and an account
+   * already using them has none left for this). One call per exchange, so each
+   * gets its own 10ms of CPU, as with the two crons.
+   */
+  async fetch(req: Request, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
+    const url = new URL(req.url);
+    if (req.method !== "POST" || url.pathname !== "/run") return new Response("Not found", { status: 404 });
+    const token = req.headers.get("x-trigger-token") ?? "";
+    if (!env.TRIGGER_TOKEN || !sameToken(token, env.TRIGGER_TOKEN)) return new Response("Forbidden", { status: 403 });
+    const src = SOURCES.find((s) => s.exchange === url.searchParams.get("exchange"));
+    if (!src) return new Response("Unknown exchange", { status: 400 });
+    ctx.waitUntil(run(env, src.cron, Date.now()));
+    return new Response("ok");
+  },
+
   async scheduled(event: { cron: string; scheduledTime: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
     ctx.waitUntil(run(env, event.cron, event.scheduledTime ?? Date.now()));
   },

@@ -6,11 +6,14 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
 [triggers]
-# Both fire every minute; each runs one exchange, so each run stays inside the
-# Free plan's 10ms of CPU (Binance alone is ~6.5ms from a cold start).
-# src/index.ts maps each string to its exchange: keep them in step.
-crons = ["* * * * *", "0-59 * * * *"]
+# No cron triggers: the Free plan allows 5 per account and this account uses
+# them all, so Supabase pg_cron calls POST /run once a minute per exchange
+# (supabase/migrations/09_walls_cron.sql). On a plan with spare triggers the
+# two below work too (each runs one exchange; src/index.ts maps the strings):
+#   crons = ["* * * * *", "0-59 * * * *"]
+crons = []
 
 # Secrets (wrangler secret put <NAME>), never in this file:
 #   SUPABASE_URL               https://<project>.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY  Settings → API → service_role
+#   TRIGGER_TOKEN              random string, also in the pg_cron job
