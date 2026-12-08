@@ -130,7 +130,11 @@
   from { transform: translateY(-100%); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
+@keyframes chip-wheel-in {
+  from { opacity: 0; transform: scale(0.94); }
+}
 @media (prefers-reduced-motion: reduce) {
+  [style*="chip-wheel-in"],
   [style*="swipe-out-"],
   [style*="swipe-in-"] {
     animation: none !important;

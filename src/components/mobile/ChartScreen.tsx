@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LayoutTemplate, Layers, Magnet, MoreHorizontal, Pencil, Redo2, Rewind, Undo2 } from "lucide-react";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
@@ -11,7 +12,7 @@ import { ReplayToolbar } from "@/components/chart/ReplayToolbar";
 import { BacktestPanel } from "@/components/chart/BacktestPanel";
 import { PriceChart } from "@/components/chart/PriceChart";
 import { timeframeLabel, timeframeToSeconds } from "@/lib/chart/coords";
-import { wheelIndex } from "@/lib/ui/wheel-step";
+import { wheelIndexAt, wheelPos } from "@/lib/ui/wheel-step";
 import { hapticTick } from "@/lib/ui/haptics";
 import { ChartTypeSelector } from "@/components/chart/ChartTypeSelector";
 import { SnapshotButton } from "@/components/chart/SnapshotButton";
@@ -227,14 +228,22 @@ export function ChartScreen() {
 }
 
 /**
- * A chip that works as a wheel: hold it and slide up or down, and the value
- * steps once per `WHEEL_STEP_PX` of travel with a haptic tick on each step, so
- * a single gesture can go from 5m to 4h — or down a whole watchlist — rather
- * than one value per swipe. The chip previews the value under the finger and
- * the change is committed on release: committing each step would load every
- * symbol or timeframe passed on the way, a 1000-bar fetch apiece.
+ * A chip that works as a wheel: hold it and a small wheel opens over it with
+ * the neighbouring values above and below; slide up or down and the wheel
+ * turns under the finger, one value per `WHEEL_STEP_PX` of travel, with a
+ * haptic tick each time a new value reaches the centre — so a single gesture
+ * can go from 5m to 4h, or down a whole watchlist. The change is committed on
+ * release, when the wheel settles on the chosen value and closes: committing
+ * each step would load every symbol or timeframe passed on the way, a
+ * 1000-bar fetch apiece.
  */
 const WHEEL_STEP_PX = 26;
+/** Neighbours shown on each side of the centre value. */
+const WHEEL_ROWS = 2;
+/** The settle on release: how long the wheel takes to snap to its value. */
+const WHEEL_SETTLE_MS = 160;
+/** Vertical travel past which a press is a slide, never a tap. */
+const WHEEL_SLOP_PX = 8;
 
 function SwipeChip<T extends string>({
   values, current, format, onCommit, onTap, ariaLabel, compact,
@@ -247,6 +256,9 @@ function SwipeChip<T extends string>({
   ariaLabel: string;
   compact?: boolean;
 }) {
+  // A symbol charted from search need not be in the watchlist; it heads the
+  // wheel then, so holding the chip shows what is charted at the centre.
+  const list = values.includes(current) ? values : [current, ...values];
   const startRef = useRef<{ x: number; y: number; idx: number } | null>(null);
   /**
    * Set when the gesture turned out to be a slide, so the click the browser
@@ -257,7 +269,19 @@ function SwipeChip<T extends string>({
   /** The value under the finger while sliding; null at rest. */
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const previewRef = useRef<number | null>(null);
-  const label = format(previewIdx !== null ? values[previewIdx] ?? current : current);
+  /**
+   * The open wheel: its fractional position (`wheelPos`), whether it is
+   * settling after release, and where and how wide to draw it. Null when
+   * closed.
+   */
+  const [wheel, setWheel] = useState<{
+    pos: number; settling: boolean; x: number; y: number; w: number;
+  } | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+  }, []);
+  const label = format(previewIdx !== null ? list[previewIdx] ?? current : current);
 
   /**
    * Direction-aware slide between values.
@@ -284,6 +308,12 @@ function SwipeChip<T extends string>({
     return () => clearTimeout(id);
   }, [label]);
 
+  const settle = (pos: number) => {
+    setWheel((w) => (w ? { ...w, pos, settling: true } : w));
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setWheel(null), WHEEL_SETTLE_MS);
+  };
+
   return (
     <button
       type="button"
@@ -300,7 +330,7 @@ function SwipeChip<T extends string>({
       )}
       style={{ touchAction: "none" }}
       onPointerDown={(e) => {
-        const idx = values.indexOf(current);
+        const idx = list.indexOf(current);
         startRef.current = { x: e.clientX, y: e.clientY, idx: idx < 0 ? 0 : idx };
         swipedRef.current = false;
         try {
@@ -309,15 +339,33 @@ function SwipeChip<T extends string>({
           /* capture is a nicety; touch captures implicitly anyway */
         }
         setActive(true);
+        // The wheel is as wide as the longest value it can show, measured
+        // once per press, so it does not change width as it turns.
+        const r = e.currentTarget.getBoundingClientRect();
+        let w = r.width;
+        try {
+          const ctx = document.createElement("canvas").getContext("2d");
+          if (ctx) {
+            ctx.font = getComputedStyle(e.currentTarget).font;
+            for (const v of list) w = Math.max(w, ctx.measureText(format(v)).width + 28);
+          }
+        } catch {
+          /* fall back to the chip's own width */
+        }
+        if (closeTimer.current) clearTimeout(closeTimer.current);
+        setWheel({ pos: idx < 0 ? 0 : idx, settling: false, x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.ceil(w) });
       }}
       onPointerMove={(e) => {
         const s = startRef.current;
         if (!s) return;
         const dx = e.clientX - s.x;
         const dy = e.clientY - s.y;
-        // Until the first step, a mostly sideways move is not a slide.
+        // Until it is a slide, a mostly sideways move is not one.
         if (!swipedRef.current && Math.abs(dx) > Math.abs(dy)) return;
-        const idx = wheelIndex(s.idx, dy, values.length, WHEEL_STEP_PX);
+        if (Math.abs(dy) > WHEEL_SLOP_PX) swipedRef.current = true;
+        const pos = wheelPos(s.idx, dy, list.length, WHEEL_STEP_PX);
+        setWheel((w) => (w ? { ...w, pos, settling: false } : w));
+        const idx = wheelIndexAt(pos, list.length);
         const shown = previewRef.current ?? s.idx;
         if (idx === shown) return;
         // Recorded before the value changes, so the slide animation knows
@@ -346,8 +394,9 @@ function SwipeChip<T extends string>({
         const idx = previewRef.current;
         previewRef.current = null;
         setPreviewIdx(null);
+        settle(idx ?? s?.idx ?? 0);
         if (!s || idx === null) return;
-        const next = values[idx];
+        const next = list[idx];
         if (next !== undefined && next !== current) onCommit(next);
       }}
       onClick={() => {
@@ -359,11 +408,13 @@ function SwipeChip<T extends string>({
       }}
       onPointerCancel={() => {
         // A cancelled gesture is never a tap, and never a choice either.
+        const s = startRef.current;
         startRef.current = null;
         previewRef.current = null;
         setPreviewIdx(null);
         swipedRef.current = true;
         setActive(false);
+        settle(s?.idx ?? 0);
       }}
     >
       {/* Keeps the chip's width while the two labels are absolutely
@@ -386,6 +437,86 @@ function SwipeChip<T extends string>({
       >
         {label}
       </span>
+      {wheel && typeof document !== "undefined" && createPortal(
+        <ChipWheel
+          labels={list.map(format)}
+          wheel={wheel}
+          compact={compact}
+        />,
+        document.body,
+      )}
     </button>
+  );
+}
+
+/**
+ * The wheel drawn over a held chip: the value at the centre on a highlight,
+ * its neighbours above (previous) and below (next) fading and shrinking with
+ * distance, every row placed from the fractional position so it moves with
+ * the finger rather than in steps. Portalled to `document.body` because the
+ * toolbar scrolls sideways and would clip anything taller than itself, and
+ * `pointer-events: none` so the chip under it keeps the gesture.
+ *
+ * Opaque, not blurred: a blurred element over a chart that repaints every
+ * frame costs a blur per frame (see "Gesture performance" in CLAUDE.md).
+ */
+function ChipWheel({ labels, wheel, compact }: {
+  labels: string[];
+  wheel: { pos: number; settling: boolean; x: number; y: number; w: number };
+  compact?: boolean;
+}) {
+  const H = WHEEL_STEP_PX;
+  const rows = WHEEL_ROWS * 2 + 1;
+  const lo = Math.max(0, Math.floor(wheel.pos) - WHEEL_ROWS - 1);
+  const hi = Math.min(labels.length - 1, Math.ceil(wheel.pos) + WHEEL_ROWS + 1);
+  const ease = wheel.settling
+    ? `transform ${WHEEL_SETTLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity ${WHEEL_SETTLE_MS}ms ease-out`
+    : "none";
+  const items = [];
+  for (let i = lo; i <= hi; i++) {
+    const d = i - wheel.pos;
+    const a = Math.abs(d);
+    items.push(
+      <div
+        key={i}
+        data-wheel-offset={Math.round(d)}
+        className={cn(
+          "absolute inset-x-0 flex items-center justify-center whitespace-nowrap font-semibold",
+          compact ? "text-xs" : "text-sm",
+          Math.round(d) === 0 ? "text-tv-text" : "text-tv-text-muted",
+        )}
+        style={{
+          top: WHEEL_ROWS * H,
+          height: H,
+          transform: `translateY(${d * H}px) scale(${1 - Math.min(a, WHEEL_ROWS) * 0.08})`,
+          opacity: a > WHEEL_ROWS + 0.5 ? 0 : Math.max(0.2, 1 - a * 0.35),
+          transition: ease,
+          willChange: "transform",
+        }}
+      >
+        {labels[i]}
+      </div>,
+    );
+  }
+  return (
+    <div
+      aria-hidden
+      data-chip-wheel
+      className="pointer-events-none fixed z-[70] overflow-hidden rounded-md border border-tv-border bg-tv-panel shadow-xl"
+      style={{
+        // Kept on screen: the symbol chip sits at the toolbar's left edge.
+        left: Math.max(4, Math.min(window.innerWidth - wheel.w - 4, wheel.x - wheel.w / 2)),
+        top: wheel.y - (rows * H) / 2,
+        width: wheel.w,
+        height: rows * H,
+        animation: "chip-wheel-in 120ms ease-out",
+      }}
+    >
+      <div
+        className="absolute inset-x-1 rounded bg-tv-panel-hover"
+        style={{ top: WHEEL_ROWS * H, height: H }}
+      />
+      {items}
+    </div>
   );
 }
