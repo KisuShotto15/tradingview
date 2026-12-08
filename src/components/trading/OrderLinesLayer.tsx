@@ -692,7 +692,7 @@ export function OrderLinesLayer({
   const apiSecret = useTradingStore((s) => s.apiSecret);
   const srcKind = resolveSource(symbol).kind;
   const needsSymbolInfo =
-    (srcKind === "binance" || srcKind === "bybit") && (!!(apiKey && apiSecret) || tradingPanelOpen);
+    (srcKind === "binance" || srcKind === "bybit" || srcKind === "bitget") && (!!(apiKey && apiSecret) || tradingPanelOpen);
   const pricePrecision = useSymbolInfo(symbol, needsSymbolInfo).pricePrecision;
   const rawOrders = useTradingStore((s) => s.orders);
   const rawPositions = useTradingStore((s) => s.positions);

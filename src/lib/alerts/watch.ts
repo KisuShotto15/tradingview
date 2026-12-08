@@ -19,8 +19,8 @@ import { priceLevelFor } from "./alert-eval";
 
 /** Where a chart symbol's candles come from, for the exchanges the watcher reads. */
 export interface Venue {
-  exchange: "binance-spot" | "binance-perp" | "bybit";
-  /** The bare exchange symbol (no `BYBIT:` prefix, no `.P`). */
+  exchange: "binance-spot" | "binance-perp" | "bybit" | "bitget";
+  /** The bare exchange symbol (no `BYBIT:`/`BITGET:` prefix, no `.P`). */
   raw: string;
 }
 
@@ -28,9 +28,13 @@ export interface Venue {
 export function venueFor(symbol: string): Venue | null {
   let s = symbol.trim().toUpperCase();
   let bybit = false;
+  let bitget = false;
   if (s.startsWith("BYBIT:")) {
     bybit = true;
     s = s.slice(6);
+  } else if (s.startsWith("BITGET:")) {
+    bitget = true;
+    s = s.slice(7);
   } else if (s.startsWith("BINANCE:")) {
     s = s.slice(8);
   }
@@ -38,6 +42,7 @@ export function venueFor(symbol: string): Venue | null {
   if (perp) s = s.slice(0, -2);
   if (!/^[A-Z0-9]{2,30}$/.test(s)) return null;
   if (bybit) return { exchange: "bybit", raw: s };
+  if (bitget) return { exchange: "bitget", raw: s };
   return { exchange: perp ? "binance-perp" : "binance-spot", raw: s };
 }
 
@@ -57,7 +62,17 @@ const BYBIT_INTERVAL: Record<string, string> = {
   "1d": "D", "1w": "W",
 };
 
+/** Bitget granularities; the daily and longer ones on the UTC day. */
+const BITGET_GRANULARITY: Record<string, string> = {
+  "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
+  "1h": "1H", "2h": "2H", "4h": "4H", "6h": "6Hutc", "12h": "12Hutc",
+  "1d": "1Dutc", "1w": "1Wutc",
+};
+
 export function klinesUrl(v: Venue, tf: string, limit: number): string {
+  if (v.exchange === "bitget") {
+    return `https://api.bitget.com/api/v2/mix/market/candles?productType=USDT-FUTURES&symbol=${v.raw}&granularity=${BITGET_GRANULARITY[tf] ?? "1m"}&limit=${limit}`;
+  }
   if (v.exchange === "bybit") {
     return `https://api.bybit.com/v5/market/kline?category=linear&symbol=${v.raw}&interval=${BYBIT_INTERVAL[tf] ?? "1"}&limit=${limit}`;
   }
@@ -65,14 +80,16 @@ export function klinesUrl(v: Venue, tf: string, limit: number): string {
   return `${host}/klines?symbol=${v.raw}&interval=${tf}&limit=${limit}`;
 }
 
-/** Oldest first, both venues. */
+/** Oldest first, every venue. */
 export function parseKlines(v: Venue, body: unknown): Candle[] {
   const rows: unknown[] =
     v.exchange === "bybit"
       ? [...(((body as { result?: { list?: unknown[] } })?.result?.list ?? []) as unknown[])].reverse()
-      : Array.isArray(body)
-        ? body
-        : [];
+      : v.exchange === "bitget"
+        ? (((body as { data?: unknown[] })?.data ?? []) as unknown[])
+        : Array.isArray(body)
+          ? body
+          : [];
   return rows.map((r) => {
     const a = r as (string | number)[];
     return {

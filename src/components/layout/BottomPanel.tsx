@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useChartStore } from "@/lib/store/chart-store";
 import { fetchTicker24h } from "@/lib/binance/rest";
 import { fetchBybitTicker24h } from "@/lib/bybit/public";
+import { fetchBitgetTicker24h } from "@/lib/bitget/public";
 import { resolveSource } from "@/lib/symbols/source";
 import type { Ticker24h } from "@/lib/binance/types";
 import { formatPrice, formatPct, formatVolume } from "@/lib/format";
@@ -38,7 +39,9 @@ export function BottomPanel() {
         ? fetchTicker24h
         : kind === "bybit"
           ? fetchBybitTicker24h
-          : null;
+          : kind === "bitget"
+            ? fetchBitgetTicker24h
+            : null;
 
     const load = () => {
       // Other sources have no 24h endpoint here; dashes beat another venue's

@@ -17,6 +17,7 @@ describe("venueFor", () => {
     expect(venueFor("BTCUSDT")).toEqual({ exchange: "binance-spot", raw: "BTCUSDT" });
     expect(venueFor("BTCUSDT.P")).toEqual({ exchange: "binance-perp", raw: "BTCUSDT" });
     expect(venueFor("BYBIT:SOLUSDT.P")).toEqual({ exchange: "bybit", raw: "SOLUSDT" });
+    expect(venueFor("BITGET:SOLUSDT.P")).toEqual({ exchange: "bitget", raw: "SOLUSDT" });
     expect(venueFor("BTCUSDT/ETHUSDT")).toBe(null);
   });
 });
@@ -25,6 +26,11 @@ describe("parseKlines", () => {
   it("puts Bybit's newest-first list in time order", () => {
     const out = parseKlines({ exchange: "bybit", raw: "X" }, { result: { list: [["120000", "2", "3", "1", "2", "5"], ["60000", "1", "2", "0.5", "1.5", "4"]] } });
     expect(out.map((c) => c.time)).toEqual([60, 120]);
+  });
+  it("reads Bitget's oldest-first data array", () => {
+    const out = parseKlines({ exchange: "bitget", raw: "X" }, { code: "00000", data: [["60000", "1", "2", "0.5", "1.5", "4", "6"], ["120000", "2", "3", "1", "2", "5", "10"]] });
+    expect(out.map((c) => c.time)).toEqual([60, 120]);
+    expect(out[1].close).toBe(2);
   });
 });
 

@@ -31,6 +31,7 @@ import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
 import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
 import { getBybitWS } from "@/lib/bybit/ws";
+import { getBitgetWS } from "@/lib/bitget/ws";
 import {
   extractSymbols,
   evaluateCandleAt,
@@ -3948,7 +3949,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           };
           const guess = priceFormatFor(lastClose);
           applyPrecision(guess.precision, guess.minMove);
-          if (source.kind === "binance" || source.kind === "bybit") {
+          if (source.kind === "binance" || source.kind === "bybit" || source.kind === "bitget") {
             try {
               const info = await getSymbolInfo(symbol, false, source.kind);
               if (!cancelled && info.tickSize > 0) {
@@ -4160,7 +4161,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           return;
         }
 
-        const ws = source.kind === "bybit" ? getBybitWS() : getBinanceWS();
+        const ws =
+          source.kind === "bybit" ? getBybitWS() : source.kind === "bitget" ? getBitgetWS() : getBinanceWS();
         if (synthetic) {
           // Subscribe to each component, recompute synthetic candle on update
           const symbols = extractSymbols(symbol);
@@ -4776,7 +4778,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // and would refetch forever.
   useEffect(() => {
     const kind = resolveSource(symbol).kind;
-    if (kind !== "binance" && kind !== "bybit") return;
+    if (kind !== "binance" && kind !== "bybit" && kind !== "bitget") return;
 
     let cancelled = false;
     let inFlight = false;
@@ -4923,9 +4925,13 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // close that gap.
   useEffect(() => {
     const src = resolveSource(symbol);
-    if (src.kind !== "binance" && src.kind !== "bybit") return;
+    if (src.kind !== "binance" && src.kind !== "bybit" && src.kind !== "bitget") return;
     const emitter =
-      src.kind === "bybit" ? getBybitWS().status : getBinanceWS().statusFor(symbol);
+      src.kind === "bybit"
+        ? getBybitWS().status
+        : src.kind === "bitget"
+          ? getBitgetWS().status
+          : getBinanceWS().statusFor(symbol);
 
     // Read before subscribing: `subscribe` replays the current value, and an
     // already-live feed must not be mistaken for a recovery.
@@ -5076,7 +5082,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
             : sessionStartIndex(arr, win.start);
         if (arr.length === 0) {
           useReplayStore.getState().sessionFailed(
-            "Day replay needs a Binance or Bybit symbol",
+            "Day replay needs a Binance, Bybit or Bitget symbol",
           );
           return;
         }
@@ -5894,6 +5900,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
               if (k === "yahoo") return "Yahoo";
               if (k === "synthetic") return "Synthetic";
               if (k === "bybit") return "Bybit";
+              if (k === "bitget") return "Bitget";
               return "Binance";
             })()}
           </span>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTradingStore } from "@/lib/store/trading-store";
 import type { SymbolInfo } from "@/lib/binance/trading-types";
+import { stripExchangePrefix } from "@/lib/symbols/prefix";
 
 /**
  * Client-side cache + React hook around /api/trade/exchange-info. The proxy
@@ -24,10 +25,8 @@ export const DEFAULT_SYMBOL_INFO: SymbolInfo = {
 };
 
 function cleanSymbol(s: string): string {
-  // Drop any BYBIT: prefix and the .P perp suffix.
-  const up = s.toUpperCase();
-  const bare = up.startsWith("BYBIT:") ? up.slice("BYBIT:".length) : up;
-  return bare.replace(/\.P$/, "");
+  // Drop any BYBIT:/BITGET: prefix and the .P perp suffix.
+  return stripExchangePrefix(s).replace(/\.P$/, "");
 }
 
 export async function getSymbolInfo(

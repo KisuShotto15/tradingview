@@ -9,7 +9,7 @@ function isCoin(source: SourceKind | "synthetic", category?: Category): boolean 
   // An exchange's TradFi perp (a stock or index on Binance) is not in the
   // coin CDN either; asking for it only buys a 404.
   if (category && category !== "Crypto" && category !== "Dominance") return false;
-  if (source === "binance" || source === "bybit") return true;
+  if (source === "binance" || source === "bybit" || source === "bitget") return true;
   return category === "Crypto" || category === "Dominance";
 }
 

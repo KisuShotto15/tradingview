@@ -15,12 +15,12 @@ export function exchangeLabel(ex: Exchange): string {
 /**
  * Whether the account of `exchange` trades the chart of a symbol whose data
  * comes from `sourceKind` (see `resolveSource`). Binance and Bybit each have
- * their own charts. Bitget has no data source of its own here: its tickers
- * are Binance's (BTCUSDT, BTCUSDT.P), so a Bitget account trades and draws on
- * the plain Binance chart of the same symbol.
+ * their own charts. Bitget has its own (`BITGET:BTCUSDT.P`), and its tickers
+ * are also Binance's (BTCUSDT, BTCUSDT.P), so a Bitget account trades and
+ * draws on either.
  */
 export function sourceMatchesExchange(sourceKind: string, exchange: Exchange): boolean {
-  if (exchange === "bitget") return sourceKind === "binance";
+  if (exchange === "bitget") return sourceKind === "bitget" || sourceKind === "binance";
   return sourceKind === exchange;
 }
 

@@ -18,6 +18,7 @@ const MARKS: Record<
 > = {
   binance: { bg: "#f0b90b", fg: "#181a20", text: "B", label: "Binance" },
   bybit: { bg: "#17181e", fg: "#f7a600", text: "B", label: "Bybit" },
+  bitget: { bg: "#00f0ff", fg: "#0b1418", text: "G", label: "Bitget" },
   yahoo: { bg: "#5f01d1", fg: "#ffffff", text: "Y", label: "Yahoo Finance" },
   fred: { bg: "#134a8e", fg: "#ffffff", text: "F", label: "FRED" },
   coingecko: { bg: "#8dc63f", fg: "#1a1a1a", text: "G", label: "CoinGecko" },

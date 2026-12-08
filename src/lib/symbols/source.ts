@@ -1,10 +1,11 @@
 import { lookupCatalog, type SourceKind, type SymbolEntry } from "./catalog";
-import { hasBybitPrefix, stripExchangePrefix } from "./prefix";
+import { hasBitgetPrefix, hasBybitPrefix, stripExchangePrefix } from "./prefix";
 import { isSyntheticExpression } from "@/lib/binance/synthetic";
 
 export type ResolvedSource =
   | { kind: "binance"; symbol: string }
   | { kind: "bybit"; providerSymbol: string; entry: SymbolEntry }
+  | { kind: "bitget"; providerSymbol: string; entry: SymbolEntry }
   | { kind: "synthetic"; expression: string }
   | { kind: "yahoo"; providerSymbol: string; entry: SymbolEntry }
   | { kind: "fred"; providerSymbol: string; entry: SymbolEntry }
@@ -35,6 +36,19 @@ export function resolveSource(rawSymbol: string): ResolvedSource {
     return { kind: "bybit", providerSymbol, entry };
   }
 
+  // Same for `BITGET:`, Bitget's USDT-M perps.
+  if (hasBitgetPrefix(s)) {
+    const providerSymbol = stripExchangePrefix(s).replace(/\.P$/, "");
+    const entry: SymbolEntry = {
+      ticker: s,
+      providerSymbol,
+      source: "bitget",
+      category: "Crypto",
+      description: `${providerSymbol} Perpetual · Bitget`,
+    };
+    return { kind: "bitget", providerSymbol, entry };
+  }
+
   if (isSyntheticExpression(s)) return { kind: "synthetic", expression: s };
 
   const entry = lookupCatalog(s);
@@ -48,6 +62,8 @@ export function resolveSource(rawSymbol: string): ResolvedSource {
         return { kind: "coingecko", providerSymbol: entry.providerSymbol, entry };
       case "bybit":
         return { kind: "bybit", providerSymbol: entry.providerSymbol, entry };
+      case "bitget":
+        return { kind: "bitget", providerSymbol: entry.providerSymbol, entry };
       case "binance":
         return { kind: "binance", symbol: entry.providerSymbol };
     }

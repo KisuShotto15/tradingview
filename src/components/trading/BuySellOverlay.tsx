@@ -5,6 +5,7 @@ import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { getBybitWS } from "@/lib/bybit/ws";
+import { getBitgetWS } from "@/lib/bitget/ws";
 import { resolveSource } from "@/lib/symbols/source";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,13 @@ export function BuySellOverlay() {
     // Quote from the venue the chart is actually on — otherwise a Bybit chart
     // would show Binance's book. Bybit has no bookTicker stream here, so its
     // last price stands in for both sides.
+    // Bitget's ticker is used the same way.
+    if (resolveSource(symbol).kind === "bitget") {
+      return getBitgetWS().subscribeMiniTickers([symbol], (t) => {
+        setBid(t.close);
+        setAsk(t.close);
+      });
+    }
     if (resolveSource(symbol).kind === "bybit") {
       return getBybitWS().subscribeMiniTickers([symbol], (t) => {
         setBid(t.close);

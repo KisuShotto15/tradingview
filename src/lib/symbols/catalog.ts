@@ -11,7 +11,7 @@
  *  - "binance"   → Default fallback for anything else (handled outside this catalog)
  */
 
-export type SourceKind = "binance" | "bybit" | "yahoo" | "fred" | "coingecko";
+export type SourceKind = "binance" | "bybit" | "bitget" | "yahoo" | "fred" | "coingecko";
 
 export type Category = "Crypto" | "Stock" | "Index" | "Futures" | "Macro" | "Dominance";
 

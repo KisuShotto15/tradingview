@@ -7,6 +7,7 @@ import { useAlertsSync } from "@/lib/supabase/use-alerts-sync";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useTradingSync } from "@/hooks/useTradingSync";
 import { useBybitSymbols } from "@/hooks/useBybitSymbols";
+import { useBitgetSymbols } from "@/hooks/useBitgetSymbols";
 import { useLayoutAutosave } from "@/hooks/useLayoutAutosave";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AlertsToast } from "@/components/alerts/AlertsToast";
@@ -19,6 +20,7 @@ function CloudSyncInner({ children }: { children: React.ReactNode }) {
   useKeyboardShortcuts();
   useTradingSync();
   useBybitSymbols();
+  useBitgetSymbols();
   useLayoutAutosave();
   return (
     <>

@@ -155,7 +155,7 @@ export function OrderPanel() {
   const srcKind = resolveSource(symbol).kind;
   const symInfo = useSymbolInfo(
     symbol,
-    (srcKind === "binance" || srcKind === "bybit") && (!!(apiKey && apiSecret) || onScreen),
+    (srcKind === "binance" || srcKind === "bybit" || srcKind === "bitget") && (!!(apiKey && apiSecret) || onScreen),
   );
   const { bid, ask } = useBookTicker(symbol);
   const perp = isPerp(symbol);

@@ -24,9 +24,11 @@ import {
 } from "lucide-react";
 import { fetchTickers24h, cleanSym, isPerp } from "@/lib/binance/rest";
 import { fetchBybitTickers24h } from "@/lib/bybit/public";
+import { fetchBitgetTickers24h } from "@/lib/bitget/public";
 import { sortWatchlistItems } from "@/lib/watchlist/sort";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { getBybitWS } from "@/lib/bybit/ws";
+import { getBitgetWS } from "@/lib/bitget/ws";
 import { resolveSource } from "@/lib/symbols/source";
 import { useFinnhubWatch } from "@/hooks/useFinnhubWatch";
 import { fetchRestQuotes, isStreamed, REST_QUOTE_MS } from "@/lib/data/quotes";
@@ -169,7 +171,7 @@ export function WatchlistScreen() {
    * and a single clock let a ticking Binance row suppress the fallback for
    * frozen Bybit rows — precisely the case the fallback exists for.
    */
-  const lastTickAtRef = useRef<{ spot: number; perp: number; bybit: number }>({ spot: 0, perp: 0, bybit: 0 });
+  const lastTickAtRef = useRef<{ spot: number; perp: number; bybit: number; bitget: number }>({ spot: 0, perp: 0, bybit: 0, bitget: 0 });
   const onBinanceTick = useCallback(
     (t: Parameters<typeof applyTick>[0]) => {
       // Spot and perps are separate sockets: one ticking must not hide the
@@ -183,6 +185,13 @@ export function WatchlistScreen() {
   const onBybitTick = useCallback(
     (t: Parameters<typeof applyTick>[0]) => {
       lastTickAtRef.current.bybit = Date.now();
+      applyTick({ ...t, pct: pctFor(t.symbol, t.close, t.pct) });
+    },
+    [applyTick, pctFor],
+  );
+  const onBitgetTick = useCallback(
+    (t: Parameters<typeof applyTick>[0]) => {
+      lastTickAtRef.current.bitget = Date.now();
       applyTick({ ...t, pct: pctFor(t.symbol, t.close, t.pct) });
     },
     [applyTick, pctFor],
@@ -205,6 +214,7 @@ export function WatchlistScreen() {
     }
     let cancelled = false;
     const bybitSyms = symbols.filter((s) => resolveSource(s).kind === "bybit");
+    const bitgetSyms = symbols.filter((s) => resolveSource(s).kind === "bitget");
     // Only exchange symbols go to an exchange ticker. Everything else — a
     // stock, an index, a macro series, a synthetic expression — used to land
     // here too, so Binance was asked for AAPL and the row sat on "--".
@@ -229,6 +239,7 @@ export function WatchlistScreen() {
     }
     if (binanceSyms.length > 0) fetchTickers24h(binanceSyms).then(seed).catch(console.error);
     if (bybitSyms.length > 0) fetchBybitTickers24h(bybitSyms).then(seed).catch(console.error);
+    if (bitgetSyms.length > 0) fetchBitgetTickers24h(bitgetSyms).then(seed).catch(console.error);
     if (restSyms.length > 0) fetchRestQuotes(restSyms).then(seed).catch(console.error);
     // No socket streams these, so they are polled for as long as the list is up.
     const restPollId =
@@ -241,6 +252,7 @@ export function WatchlistScreen() {
     const unsubs: (() => void)[] = [];
     if (binanceSyms.length > 0) unsubs.push(getBinanceWS().subscribeMiniTickers(binanceSyms, onBinanceTick));
     if (bybitSyms.length > 0) unsubs.push(getBybitWS().subscribeMiniTickers(bybitSyms, onBybitTick));
+    if (bitgetSyms.length > 0) unsubs.push(getBitgetWS().subscribeMiniTickers(bitgetSyms, onBitgetTick));
 
     // REST fallback.
     //
@@ -259,6 +271,8 @@ export function WatchlistScreen() {
         fetchTickers24h(perpSyms).then(seed).catch(() => {});
       if (bybitSyms.length > 0 && now - lastTickAtRef.current.bybit >= TICK_SILENCE_MS)
         fetchBybitTickers24h(bybitSyms).then(seed).catch(() => {});
+      if (bitgetSyms.length > 0 && now - lastTickAtRef.current.bitget >= TICK_SILENCE_MS)
+        fetchBitgetTickers24h(bitgetSyms).then(seed).catch(() => {});
     }, FALLBACK_POLL_MS);
 
     return () => {
@@ -268,7 +282,7 @@ export function WatchlistScreen() {
       unsubs.forEach((u) => u());
     };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbols.join(","), onBinanceTick, onBybitTick, pctFor]);
+  }, [symbols.join(","), onBinanceTick, onBybitTick, onBitgetTick, pctFor]);
 
   /**
    * Flag colours actually in use, so the chip row only offers real ones.

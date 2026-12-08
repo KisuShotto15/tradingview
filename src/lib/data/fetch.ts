@@ -5,6 +5,7 @@ import { fetchYahooCandles } from "@/lib/providers/yahoo";
 import { fetchFredCandles } from "@/lib/providers/fred";
 import { fetchCoinGeckoCandles } from "@/lib/providers/coingecko";
 import { fetchBybitKlines } from "@/lib/bybit/public";
+import { fetchBitgetKlines } from "@/lib/bitget/public";
 import { resolveSource } from "@/lib/symbols/source";
 
 /**
@@ -31,6 +32,8 @@ export async function fetchCandles(
       return fetchCoinGeckoCandles(src.providerSymbol, interval);
     case "bybit":
       return fetchBybitKlines(src.providerSymbol, interval, limit);
+    case "bitget":
+      return fetchBitgetKlines(src.providerSymbol, interval, limit);
     case "binance":
       return fetchKlines(src.symbol, interval, limit);
   }
@@ -57,6 +60,10 @@ export async function fetchOlderCandles(
   }
   if (src.kind === "bybit") {
     const candles = await fetchBybitKlines(src.providerSymbol, interval, limit, beforeTimeSec * 1000 - 1);
+    return candles.filter((c) => c.time < beforeTimeSec);
+  }
+  if (src.kind === "bitget") {
+    const candles = await fetchBitgetKlines(src.providerSymbol, interval, limit, beforeTimeSec * 1000 - 1);
     return candles.filter((c) => c.time < beforeTimeSec);
   }
   return [];

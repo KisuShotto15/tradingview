@@ -23,8 +23,9 @@ export type FeedStatus = "connecting" | "live" | "down";
  *    total silence across every subscription cannot be a quiet market.
  *  - Bybit answers our 20s heartbeat with a pong, so there is traffic every
  *    20s even on a dead-quiet symbol; 60s is three missed beats.
+ *  - Bitget answers our 25s "ping" with "pong" the same way.
  */
-export const STALE_MS = { binance: 45_000, bybit: 60_000 } as const;
+export const STALE_MS = { binance: 45_000, bybit: 60_000, bitget: 60_000 } as const;
 
 /** How often the watchdog checks. Cheap: one timestamp comparison. */
 export const WATCHDOG_MS = 10_000;

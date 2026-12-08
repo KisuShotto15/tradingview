@@ -25,7 +25,7 @@ export const REST_QUOTE_MS = 30_000;
 /** Whether a symbol's live price comes off an exchange socket. */
 export function isStreamed(symbol: string): boolean {
   const kind = resolveSource(symbol).kind;
-  return kind === "binance" || kind === "bybit";
+  return kind === "binance" || kind === "bybit" || kind === "bitget";
 }
 
 /**

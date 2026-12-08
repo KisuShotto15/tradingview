@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { resolveSource } from "@/lib/symbols/source";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { getBybitWS } from "@/lib/bybit/ws";
+import { getBitgetWS } from "@/lib/bitget/ws";
 import {
   chartTickAgeMs,
   CHART_TICK_STALE_MS,
@@ -30,6 +31,7 @@ export interface FeedInfo {
 const LABELS: Record<string, string> = {
   binance: "Binance",
   bybit: "Bybit",
+  bitget: "Bitget",
   synthetic: "Synthetic",
   yahoo: "Yahoo",
   fred: "FRED",
@@ -49,7 +51,7 @@ export function useFeedStatus(symbol: string): FeedInfo {
   // Synthetic expressions are evaluated from live Binance klines, so they
   // stream like any other Binance chart — labelling them "Delayed" described
   // the arithmetic, not the feed.
-  const streaming = kind === "binance" || kind === "bybit" || kind === "synthetic";
+  const streaming = kind === "binance" || kind === "bybit" || kind === "bitget" || kind === "synthetic";
   const [status, setStatus] = useState<FeedStatus>("connecting");
   const [stale, setStale] = useState(false);
 
@@ -57,6 +59,7 @@ export function useFeedStatus(symbol: string): FeedInfo {
     if (kind === "binance" || kind === "synthetic")
       return getBinanceWS().statusFor(symbol).subscribe(setStatus);
     if (kind === "bybit") return getBybitWS().status.subscribe(setStatus);
+    if (kind === "bitget") return getBitgetWS().status.subscribe(setStatus);
     // REST-poll sources have no socket to subscribe to. Nothing is cleared
     // here on purpose — a stale value from the previously charted symbol is
     // masked below rather than written away in an effect.

@@ -52,6 +52,7 @@ interface SearchRow {
 const SOURCE_LABEL: Record<SourceKind, string> = {
   binance: "Binance",
   bybit: "Bybit",
+  bitget: "Bitget",
   yahoo: "Yahoo",
   fred: "FRED",
   coingecko: "CoinGecko",
@@ -62,17 +63,17 @@ const SOURCE_LABEL: Record<SourceKind, string> = {
  * deliberately absent: their symbols stay searchable and pickable under "All",
  * they just don't earn a chip in a row this narrow.
  */
-const EXCHANGE_ORDER = ["Binance", "Bybit", "FRED"];
+const EXCHANGE_ORDER = ["Binance", "Bybit", "Bitget", "FRED"];
 
 function entryToRow(e: SymbolEntry): SearchRow {
-  // Bybit perps carry the ".P" ticker + coin base so search-by-coin works;
-  // other catalog entries key on their ticker.
-  const isBybit = e.source === "bybit";
+  // Bybit/Bitget perps carry the ".P" ticker + coin base so search-by-coin
+  // works; other catalog entries key on their ticker.
+  const isPerpVenue = e.source === "bybit" || e.source === "bitget";
   return {
     symbol: e.ticker,
-    baseAsset: isBybit ? e.providerSymbol.replace(/USDT$/, "") : e.ticker,
-    // The exchange badge already says "Bybit", so the quote stays generic.
-    quoteAsset: isBybit ? "USDT (Perp)" : e.category,
+    baseAsset: isPerpVenue ? e.providerSymbol.replace(/USDT$/, "") : e.ticker,
+    // The exchange badge already names the venue, so the quote stays generic.
+    quoteAsset: isPerpVenue ? "USDT (Perp)" : e.category,
     exchange: SOURCE_LABEL[e.source],
     source: e.source,
     category: e.category,
@@ -148,7 +149,7 @@ export function SymbolSelector({ noTrigger = false }: { noTrigger?: boolean } = 
 
   useEffect(() => {
     if (open && allSymbols.length === 0) {
-      // Bybit perps registered at app load (useBybitSymbols).
+      // Bybit and Bitget perps registered at app load (useBybitSymbols, useBitgetSymbols).
       const bybit = getDynamicEntries().map(entryToRow);
       fetchExchangeSymbols()
         .then((binance) =>
