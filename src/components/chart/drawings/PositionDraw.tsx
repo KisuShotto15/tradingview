@@ -160,10 +160,15 @@ export function PositionDraw({
             : null;
           if (p !== null) {
             let price = p as number;
-            // Magnet: the same rule the other drawings' anchors follow, so a
-            // stop dropped with the magnet on lands on the wick it was aimed
-            // at rather than a pixel beside it.
-            const magnet = magnetFor(ev);
+            // Magnet: a stop dropped with the magnet on lands on the wick it
+            // was aimed at rather than a pixel beside it — but with the
+            // releasing strong magnet, not `hold`. These handles move only
+            // vertically, so the finger never leaves the column of the bar it
+            // started on: `hold` pinned the level to that one bar's four
+            // prices, a stop could not be pulled past its low, and the
+            // crosshair (which a drag aims with the release) drew its dashed
+            // line at the finger while the stop sat on the candle.
+            const magnet = magnetFor(ev, { release: true });
             if (t !== null && magnet.on) {
               const snapped = magnetSnapDragging(
                 price,
