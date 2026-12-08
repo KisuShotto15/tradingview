@@ -63,7 +63,7 @@ export interface Position {
 }
 
 /** Which exchange the trading credentials + routes target. */
-export type Exchange = "binance" | "bybit";
+export type Exchange = "binance" | "bybit" | "bitget";
 
 export interface AssetBalance {
   asset: string;
@@ -74,6 +74,8 @@ export interface AssetBalance {
 export interface PlaceOrderParams {
   apiKey: string;
   apiSecret: string;
+  /** Bitget only: the passphrase chosen when the key was created. */
+  apiPassphrase?: string;
   testnet: boolean;
   symbol: string;
   isPerp: boolean;
@@ -89,7 +91,7 @@ export interface PlaceOrderParams {
   exchange?: Exchange;
   /** Bybit hedge-mode position index (0 one-way, 1 long, 2 short). */
   positionIdx?: number;
-  /** Bybit only: attach TP/SL directly to this order so Bybit sets it as the
+  /** Bybit and Bitget: attach TP/SL directly to this order so Bybit sets it as the
    *  resulting position's own takeProfit/stopLoss (same as setting it by
    *  hand in Bybit's UI), instead of a separate reduceOnly conditional
    *  order. Binance has no equivalent field on order-create. */
@@ -100,6 +102,7 @@ export interface PlaceOrderParams {
 export interface CancelOrderParams {
   apiKey: string;
   apiSecret: string;
+  apiPassphrase?: string;
   testnet: boolean;
   symbol: string;
   isPerp: boolean;

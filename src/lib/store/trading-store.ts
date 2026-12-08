@@ -54,6 +54,8 @@ interface TradingState {
   exchange: Exchange;
   apiKey: string;
   apiSecret: string;
+  /** Bitget only: the passphrase chosen when the API key was created. */
+  apiPassphrase: string;
   testnet: boolean;
   isConnected: boolean;
 
@@ -85,7 +87,7 @@ interface TradingState {
 
   // Actions
   setExchange: (exchange: Exchange) => void;
-  setCredentials: (apiKey: string, apiSecret: string, testnet: boolean) => void;
+  setCredentials: (apiKey: string, apiSecret: string, testnet: boolean, apiPassphrase?: string) => void;
   setConnected: (v: boolean) => void;
   setTradingPanelOpen: (v: boolean) => void;
   setApiKeyDialogOpen: (v: boolean) => void;
@@ -205,6 +207,7 @@ export const useTradingStore = create<TradingState>()(
       exchange: "binance",
       apiKey: "",
       apiSecret: "",
+      apiPassphrase: "",
       testnet: true,
       isConnected: false,
       orders: [],
@@ -223,8 +226,8 @@ export const useTradingStore = create<TradingState>()(
         // Switching exchange invalidates the current connection + cached data.
         set({ exchange, isConnected: false, orders: [], positions: [], allPositions: [], balance: [] });
       },
-      setCredentials: (apiKey, apiSecret, testnet) => {
-        set({ apiKey, apiSecret, testnet, isConnected: false, lastError: null });
+      setCredentials: (apiKey, apiSecret, testnet, apiPassphrase = "") => {
+        set({ apiKey, apiSecret, apiPassphrase, testnet, isConnected: false, lastError: null });
       },
       setConnected: (v) => set({ isConnected: v }),
       setTradingPanelOpen: (v) => set({ tradingPanelOpen: v }),
@@ -250,12 +253,13 @@ export const useTradingStore = create<TradingState>()(
         })),
 
       fetchBalance: async (symbol) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return;
         const perp = isPerp(symbol);
         const params = new URLSearchParams({
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet: String(testnet),
           isPerp: String(perp),
           exchange,
@@ -271,13 +275,14 @@ export const useTradingStore = create<TradingState>()(
       },
 
       fetchOrders: async (symbol) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return;
         const perp = isPerp(symbol);
         const sym = cleanSym(symbol);
         const params = new URLSearchParams({
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet: String(testnet),
           isPerp: String(perp),
           symbol: sym,
@@ -294,12 +299,13 @@ export const useTradingStore = create<TradingState>()(
       },
 
       fetchPositions: async (symbol) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret || !isPerp(symbol)) return;
         const sym = cleanSym(symbol);
         const params = new URLSearchParams({
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet: String(testnet),
           symbol: sym,
           exchange,
@@ -322,13 +328,14 @@ export const useTradingStore = create<TradingState>()(
       },
 
       fetchAllPositions: async () => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return;
         // Omitting `symbol` makes both exchange routes return every open
         // position on the account instead of scoping to one.
         const params = new URLSearchParams({
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet: String(testnet),
           exchange,
         });
@@ -358,12 +365,13 @@ export const useTradingStore = create<TradingState>()(
       },
 
       syncAccount: async (symbol) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return;
         const perp = isPerp(symbol);
         const params = new URLSearchParams({
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet: String(testnet),
           isPerp: String(perp),
           symbol: cleanSym(symbol),
@@ -394,7 +402,7 @@ export const useTradingStore = create<TradingState>()(
       },
 
       placeOrder: async (symbol, overrides) => {
-        const { apiKey, apiSecret, testnet, exchange, form } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange, form } = get();
         if (!apiKey || !apiSecret) return { ok: false, error: "No API credentials set." };
         const f = { ...form, ...overrides };
         const perp = isPerp(symbol);
@@ -413,7 +421,7 @@ export const useTradingStore = create<TradingState>()(
         if (exchange === "bybit" && perp) {
           try {
             const params = new URLSearchParams({
-              apiKey, apiSecret, testnet: String(testnet), exchange, symbol: sym,
+              apiKey, apiSecret, apiPassphrase, testnet: String(testnet), exchange, symbol: sym,
             });
             const res = await fetch(`/api/trade/position-mode?${params}`);
             if (res.ok) {
@@ -430,11 +438,13 @@ export const useTradingStore = create<TradingState>()(
         // same thing setting it by hand in Bybit's UI does. Binance's
         // order-create has no such field, so it still needs the separate
         // reduceOnly STOP_MARKET/TAKE_PROFIT_MARKET orders placed below.
-        const nativeTpSl = exchange === "bybit" && perp && !f.reduceOnly;
+        // Bitget does the same with presetStopSurplusPrice/presetStopLossPrice.
+        const nativeTpSl = (exchange === "bybit" || exchange === "bitget") && perp && !f.reduceOnly;
 
         const body: PlaceOrderParams = {
           apiKey,
           apiSecret,
+          apiPassphrase,
           testnet,
           exchange,
           symbol: sym,
@@ -476,7 +486,7 @@ export const useTradingStore = create<TradingState>()(
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                apiKey, apiSecret, testnet, exchange,
+                apiKey, apiSecret, apiPassphrase, testnet, exchange,
                 symbol: sym, isPerp: true,
                 side: slSide, type: "STOP_MARKET",
                 quantity: f.qty, stopPrice: f.sl,
@@ -494,7 +504,7 @@ export const useTradingStore = create<TradingState>()(
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                apiKey, apiSecret, testnet, exchange,
+                apiKey, apiSecret, apiPassphrase, testnet, exchange,
                 symbol: sym, isPerp: true,
                 side: tpSide, type: "TAKE_PROFIT_MARKET",
                 quantity: f.qty, stopPrice: f.tp,
@@ -514,20 +524,20 @@ export const useTradingStore = create<TradingState>()(
       },
 
       cancelOrder: async (symbol, orderId) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return;
         const perp = isPerp(symbol);
         const sym = cleanSym(symbol);
         await fetch("/api/trade/order", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ apiKey, apiSecret, testnet, exchange, symbol: sym, isPerp: perp, orderId }),
+          body: JSON.stringify({ apiKey, apiSecret, apiPassphrase, testnet, exchange, symbol: sym, isPerp: perp, orderId }),
         });
         void get().syncAccount(symbol);
       },
 
       modifyOrder: async (symbol, order, patch) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return { ok: false, error: "No credentials" };
         const perp = isPerp(symbol);
         const sym = cleanSym(symbol);
@@ -539,7 +549,7 @@ export const useTradingStore = create<TradingState>()(
             method: "DELETE",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              apiKey, apiSecret, testnet, exchange,
+              apiKey, apiSecret, apiPassphrase, testnet, exchange,
               symbol: sym, isPerp: perp, orderId: order.orderId,
             }),
           });
@@ -561,7 +571,7 @@ export const useTradingStore = create<TradingState>()(
         const price = patch.price ?? (isTrigger ? order.stopPrice : order.price);
         const quantity = patch.quantity ?? order.origQty;
         const body: PlaceOrderParams = {
-          apiKey, apiSecret, testnet, exchange,
+          apiKey, apiSecret, apiPassphrase, testnet, exchange,
           symbol: sym, isPerp: perp,
           side: order.side, type: order.type,
           quantity: String(quantity),
@@ -591,7 +601,7 @@ export const useTradingStore = create<TradingState>()(
       },
 
       closePosition: async (symbol, position) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return { ok: false, error: "No credentials" };
         const perp = isPerp(symbol);
         const sym = cleanSym(symbol);
@@ -603,7 +613,7 @@ export const useTradingStore = create<TradingState>()(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              apiKey, apiSecret, testnet, exchange,
+              apiKey, apiSecret, apiPassphrase, testnet, exchange,
               symbol: sym, isPerp: perp,
               side: closeSide, type: "MARKET",
               quantity: String(qty),
@@ -625,7 +635,7 @@ export const useTradingStore = create<TradingState>()(
       },
 
       setPositionTpSl: async (symbol, position, { tp, sl }) => {
-        const { apiKey, apiSecret, testnet, exchange, orders } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange, orders } = get();
         if (!apiKey || !apiSecret) return { ok: false, error: "No credentials" };
         const perp = isPerp(symbol);
         const sym = cleanSym(symbol);
@@ -672,7 +682,7 @@ export const useTradingStore = create<TradingState>()(
               method: "DELETE",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                apiKey, apiSecret, testnet, exchange,
+                apiKey, apiSecret, apiPassphrase, testnet, exchange,
                 symbol: sym, isPerp: true, orderId: o.orderId,
               }),
             });
@@ -683,7 +693,7 @@ export const useTradingStore = create<TradingState>()(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              apiKey, apiSecret, testnet, exchange,
+              apiKey, apiSecret, apiPassphrase, testnet, exchange,
               symbol: sym, isPerp: true,
               side: closeSide, type,
               quantity: String(qty), stopPrice: String(stopPrice),
@@ -710,7 +720,7 @@ export const useTradingStore = create<TradingState>()(
       },
 
       setLeverage: async (symbol, leverage) => {
-        const { apiKey, apiSecret, testnet, exchange } = get();
+        const { apiKey, apiSecret, apiPassphrase, testnet, exchange } = get();
         if (!apiKey || !apiSecret) return { ok: false, error: "No credentials" };
         const sym = cleanSym(symbol);
         // Optimistic update so the UI feels snappy.
@@ -719,7 +729,7 @@ export const useTradingStore = create<TradingState>()(
           const res = await fetch("/api/trade/leverage", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ apiKey, apiSecret, testnet, exchange, symbol: sym, leverage }),
+            body: JSON.stringify({ apiKey, apiSecret, apiPassphrase, testnet, exchange, symbol: sym, leverage }),
           });
           const data = (await res.json().catch(() => ({}))) as { msg?: string };
           if (!res.ok) {
@@ -740,6 +750,7 @@ export const useTradingStore = create<TradingState>()(
         exchange: s.exchange,
         apiKey: s.apiKey,
         apiSecret: s.apiSecret,
+        apiPassphrase: s.apiPassphrase,
         testnet: s.testnet,
         tradingPanelOpen: s.tradingPanelOpen,
         // Persist the input-unit preferences + leverage so they survive reloads.

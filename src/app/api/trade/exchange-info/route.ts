@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { bybitGetInstrumentPublic } from "@/lib/exchanges/bybit";
+import { bitgetGetContractPublic } from "@/lib/exchanges/bitget";
 
 /**
  * GET /api/trade/exchange-info?symbol=BTCUSDT&testnet=true
@@ -52,6 +53,18 @@ export async function GET(req: Request) {
   const exchange = url.searchParams.get("exchange") ?? "binance";
   if (!symbol) {
     return NextResponse.json({ error: "Missing symbol" }, { status: 400 });
+  }
+
+  if (exchange === "bitget") {
+    try {
+      const info = await bitgetGetContractPublic(symbol);
+      return NextResponse.json(info, { headers: CACHE_HEADERS });
+    } catch (e) {
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : "failed" },
+        { status: 400 },
+      );
+    }
   }
 
   if (exchange === "bybit") {

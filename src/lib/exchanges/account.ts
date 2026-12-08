@@ -5,6 +5,13 @@ import {
   bybitGetPositions,
   BybitError,
 } from "@/lib/exchanges/bybit";
+import {
+  bitgetGetBalance,
+  bitgetGetOrders,
+  bitgetGetPositions,
+  BitgetError,
+  type BitgetCreds,
+} from "@/lib/exchanges/bitget";
 import type { AssetBalance, Position } from "@/lib/binance/trading-types";
 
 /**
@@ -25,6 +32,8 @@ import type { AssetBalance, Position } from "@/lib/binance/trading-types";
 export interface AccountCreds {
   apiKey: string;
   apiSecret: string;
+  /** Bitget only. */
+  apiPassphrase?: string;
   testnet: boolean;
   exchange: string;
 }
@@ -66,6 +75,15 @@ function bybitFailure(e: unknown): { ok: false; status: number; body: unknown } 
   return { ok: false, status: 400, body: { msg: String(e), code } };
 }
 
+function bitgetFailure(e: unknown): { ok: false; status: number; body: unknown } {
+  const code = e instanceof BitgetError ? e.code : -1;
+  return { ok: false, status: 400, body: { msg: e instanceof Error ? e.message : String(e), code } };
+}
+
+export function bitgetCreds(c: AccountCreds): BitgetCreds {
+  return { apiKey: c.apiKey, apiSecret: c.apiSecret, passphrase: c.apiPassphrase ?? "", testnet: c.testnet };
+}
+
 // ---------------------------------------------------------------- balance
 
 export async function getBalance(
@@ -73,6 +91,14 @@ export async function getBalance(
   isPerp: boolean,
 ): Promise<Result<AssetBalance[]>> {
   const { apiKey, apiSecret, testnet, exchange } = creds;
+
+  if (exchange === "bitget") {
+    try {
+      return { ok: true, data: await bitgetGetBalance(bitgetCreds(creds), isPerp) };
+    } catch (e) {
+      return bitgetFailure(e);
+    }
+  }
 
   if (exchange === "bybit") {
     try {
@@ -133,6 +159,14 @@ export async function getOrders(
 ): Promise<Result<unknown>> {
   const { apiKey, apiSecret, testnet, exchange } = creds;
 
+  if (exchange === "bitget") {
+    try {
+      return { ok: true, data: await bitgetGetOrders(bitgetCreds(creds), isPerp, symbol) };
+    } catch (e) {
+      return bitgetFailure(e);
+    }
+  }
+
   if (exchange === "bybit") {
     try {
       return {
@@ -178,6 +212,14 @@ export async function getPositions(
   symbol: string,
 ): Promise<Result<Position[]>> {
   const { apiKey, apiSecret, testnet, exchange } = creds;
+
+  if (exchange === "bitget") {
+    try {
+      return { ok: true, data: await bitgetGetPositions(bitgetCreds(creds), symbol) };
+    } catch (e) {
+      return bitgetFailure(e);
+    }
+  }
 
   if (exchange === "bybit") {
     try {
@@ -256,6 +298,7 @@ export function readAccountParams(req: Request) {
     creds: {
       apiKey: url.searchParams.get("apiKey") ?? "",
       apiSecret: url.searchParams.get("apiSecret") ?? "",
+      apiPassphrase: url.searchParams.get("apiPassphrase") ?? "",
       testnet: url.searchParams.get("testnet") === "true",
       exchange: url.searchParams.get("exchange") ?? "binance",
     } satisfies AccountCreds,

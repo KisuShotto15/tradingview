@@ -4,6 +4,7 @@ import { useState } from "react";
 import { KeyRound, PlugZap, X } from "lucide-react";
 import { useTradingStore } from "@/lib/store/trading-store";
 import { cn } from "@/lib/utils";
+import { EXCHANGES, exchangeLabel, needsPassphrase } from "@/lib/exchanges/venue";
 
 export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
   const { apiKey, apiSecret, testnet, setCredentials, fetchBalance } = useTradingStore();
@@ -15,17 +16,24 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
   const [ex, setEx] = useState(exchange);
   const [key, setKey] = useState(apiKey);
   const [secret, setSecret] = useState(apiSecret);
+  const apiPassphrase = useTradingStore((s) => s.apiPassphrase);
+  const [pass, setPass] = useState(apiPassphrase);
   const [tn, setTn] = useState(testnet);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<"ok" | "fail" | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
 
-  const exLabel = ex === "bybit" ? "Bybit" : "Binance";
+  const exLabel = exchangeLabel(ex);
+  const withPass = needsPassphrase(ex);
+  // Bitget calls its test environment "demo trading".
+  const testLabel = ex === "bitget" ? "Demo" : "Testnet";
+  const complete = !!key && !!secret && (!withPass || !!pass);
 
   async function tryBalance(isPerp: boolean): Promise<{ ok: boolean; error?: string }> {
     const params = new URLSearchParams({
       apiKey: key,
       apiSecret: secret,
+      apiPassphrase: withPass ? pass : "",
       testnet: String(tn),
       isPerp: String(isPerp),
       exchange: ex,
@@ -45,8 +53,10 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
     setTestResult(null);
     setTestError(null);
     setExchange(ex);
-    setCredentials(key, secret, tn);
-    useTradingStore.setState({ exchange: ex, apiKey: key, apiSecret: secret, testnet: tn });
+    setCredentials(key, secret, tn, withPass ? pass : "");
+    useTradingStore.setState({
+      exchange: ex, apiKey: key, apiSecret: secret, apiPassphrase: withPass ? pass : "", testnet: tn,
+    });
 
     // The Binance spot testnet (testnet.binance.vision) and futures testnet
     // (testnet.binancefuture.com) are SEPARATE: each requires its own API key.
@@ -78,7 +88,7 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
 
   function save() {
     setExchange(ex);
-    setCredentials(key, secret, tn);
+    setCredentials(key, secret, tn, withPass ? pass : "");
     onClose();
   }
 
@@ -101,7 +111,7 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between">
             <span className="text-xs text-tv-text-muted">Exchange</span>
             <div className="flex gap-1 rounded-md border border-tv-border p-0.5">
-              {(["bybit", "binance"] as const).map((e) => (
+              {EXCHANGES.map((e) => (
                 <button
                   key={e}
                   onClick={() => {
@@ -110,13 +120,13 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
                     setTestError(null);
                   }}
                   className={cn(
-                    "rounded px-3 py-1 text-xs capitalize transition-colors",
+                    "rounded px-3 py-1 text-xs transition-colors",
                     ex === e
                       ? "bg-tv-blue text-white"
                       : "text-tv-text-muted hover:bg-tv-panel-hover",
                   )}
                 >
-                  {e}
+                  {exchangeLabel(e)}
                 </button>
               ))}
             </div>
@@ -135,7 +145,7 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
                     : "text-tv-text-muted hover:bg-tv-panel-hover",
                 )}
               >
-                Testnet
+                {testLabel}
               </button>
               <button
                 onClick={() => setTn(false)}
@@ -181,8 +191,25 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
 
+          {/* Passphrase (Bitget): chosen when the key was created, and
+              required on every request alongside the key and secret. */}
+          {withPass && (
+            <div className="space-y-1">
+              <label className="text-xs text-tv-text-muted">Passphrase</label>
+              <input
+                type="password"
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+                placeholder={`Enter your ${exLabel} API Passphrase`}
+                className="w-full rounded border border-tv-border bg-tv-bg px-3 py-2 text-xs text-tv-text outline-none focus:border-tv-blue"
+              />
+            </div>
+          )}
+
           <p className="text-[10px] text-tv-text-dim">
-            {ex === "bybit"
+            {ex === "bitget"
+              ? `Keys are stored locally in your browser. Give the key Futures (and Spot) trade permission.${tn ? " Demo keys are created in Bitget's demo trading mode." : ""} Bitget orders trade the plain chart of a symbol (BTCUSDT.P).`
+              : ex === "bybit"
               ? "Keys are stored locally in your browser. Use a Unified Trading Account key with Contract/Order + Position read-write permissions."
               : "Keys are stored locally in your browser. Enable “Futures Trading” permission on your API key."}
           </p>
@@ -210,7 +237,7 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
         <div className="flex gap-2 border-t border-tv-border px-4 py-3">
           <button
             onClick={testConnection}
-            disabled={!key || !secret || testing}
+            disabled={!complete || testing}
             className="flex items-center gap-1.5 rounded border border-tv-border px-3 py-1.5 text-xs text-tv-text transition-colors hover:bg-tv-panel-hover disabled:opacity-50"
           >
             <PlugZap className="h-3.5 w-3.5" />
@@ -225,7 +252,7 @@ export function ApiKeyDialog({ onClose }: { onClose: () => void }) {
           </button>
           <button
             onClick={save}
-            disabled={!key || !secret}
+            disabled={!complete}
             className="rounded bg-tv-blue px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-tv-blue/80 disabled:opacity-50"
           >
             Save

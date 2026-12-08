@@ -1,5 +1,6 @@
 "use client";
 
+import { exchangeLabel } from "@/lib/exchanges/venue";
 import {
   Activity,
   Bell,
@@ -29,7 +30,7 @@ export function MenuScreen() {
   const layoutName = useChartStore(
     (s) => s.savedLayouts.find((l) => l.id === s.activeLayoutId)?.name,
   );
-  const exLabel = exchange === "bybit" ? "Bybit" : "Binance";
+  const exLabel = exchangeLabel(exchange);
   const activeAlerts = useAlertsStore((s) => s.alerts.filter((a) => a.enabled).length);
   const activeDrawingAlerts = useDrawingsStore(
     (s) => s.drawings.filter((d) => d.alert?.enabled).length,
@@ -53,7 +54,7 @@ export function MenuScreen() {
             {apiKey ? "Connected" : "Not connected"}
           </span>
           <span className="text-[11px] text-tv-text-muted">
-            {apiKey ? `${exLabel} · ${testnet ? "Testnet" : "Mainnet"}` : "Add your API keys to trade"}
+            {apiKey ? `${exLabel} · ${testnet ? (exchange === "bitget" ? "Demo" : "Testnet") : "Mainnet"}` : "Add your API keys to trade"}
           </span>
         </div>
       </header>

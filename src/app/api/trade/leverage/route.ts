@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { bybitSetLeverage, BybitError } from "@/lib/exchanges/bybit";
+import { bitgetSetLeverage, BitgetError } from "@/lib/exchanges/bitget";
 import type { Exchange } from "@/lib/binance/trading-types";
 import { requireSession } from "@/lib/supabase/require-session";
 
@@ -23,6 +24,7 @@ function sign(data: string, secret: string) {
 interface SetLeverageBody {
   apiKey: string;
   apiSecret: string;
+  apiPassphrase?: string;
   testnet?: boolean;
   symbol: string;
   leverage: number;
@@ -35,9 +37,23 @@ export async function POST(req: Request) {
 
   try {
     const body = (await req.json()) as SetLeverageBody;
-    const { apiKey, apiSecret, testnet, symbol, leverage, exchange } = body;
+    const { apiKey, apiSecret, apiPassphrase, testnet, symbol, leverage, exchange } = body;
     if (!apiKey || !apiSecret || !symbol || !leverage) {
       return NextResponse.json({ error: "Missing parameters" }, { status: 400 });
+    }
+
+    if (exchange === "bitget") {
+      try {
+        const result = await bitgetSetLeverage(
+          { apiKey, apiSecret, passphrase: apiPassphrase ?? "", testnet: !!testnet },
+          symbol,
+          leverage,
+        );
+        return NextResponse.json(result);
+      } catch (e) {
+        const code = e instanceof BitgetError ? e.code : -1;
+        return NextResponse.json({ msg: e instanceof Error ? e.message : String(e), code }, { status: 400 });
+      }
     }
 
     if (exchange === "bybit") {

@@ -1,5 +1,6 @@
 "use client";
 
+import { exchangeLabel } from "@/lib/exchanges/venue";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, KeyRound, RefreshCw, X } from "lucide-react";
@@ -503,7 +504,7 @@ function ConnectGate({ onConnect }: { onConnect: () => void }) {
   // The venue is a user choice; naming Binance unconditionally told a Bybit
   // user to connect the wrong exchange.
   const exchange = useTradingStore((s) => s.exchange);
-  const venue = exchange === "bybit" ? "Bybit" : "Binance";
+  const venue = exchangeLabel(exchange);
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center">
       <KeyRound className="h-8 w-8 text-tv-text-muted" />

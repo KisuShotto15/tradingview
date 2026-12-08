@@ -1,5 +1,6 @@
 "use client";
 
+import { sourceMatchesExchange } from "@/lib/exchanges/venue";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { IChartApi, ISeriesApi, IPriceLine } from "lightweight-charts";
@@ -710,7 +711,7 @@ export function OrderLinesLayer({
   // when the symbol on screen actually belongs to the connected exchange, so
   // a Bybit position never leaks its EP/SL lines onto the Binance chart (or
   // vice versa).
-  const symbolMatchesExchange = resolveSource(symbol).kind === tradingExchange;
+  const symbolMatchesExchange = sourceMatchesExchange(resolveSource(symbol).kind, tradingExchange);
   const orders = symbolMatchesExchange ? rawOrders : [];
   const positions = symbolMatchesExchange ? rawPositions : [];
 

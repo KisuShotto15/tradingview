@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PlaceOrderParams, CancelOrderParams } from "@/lib/binance/trading-types";
 import { bybitPlaceOrder, bybitCancelOrder, BybitError } from "@/lib/exchanges/bybit";
+import { bitgetPlaceOrder, bitgetCancelOrder, BitgetError } from "@/lib/exchanges/bitget";
 import { requireSession } from "@/lib/supabase/require-session";
 
 const SPOT_PROD = "https://api.binance.com/api/v3";
@@ -18,15 +19,44 @@ function sign(data: string, secret: string) {
   return crypto.createHmac("sha256", secret).update(data).digest("hex");
 }
 
+function bitgetErrorResponse(e: unknown) {
+  const code = e instanceof BitgetError ? e.code : -1;
+  return NextResponse.json({ msg: e instanceof Error ? e.message : String(e), code }, { status: 400 });
+}
+
 export async function POST(req: Request) {
   const denied = await requireSession();
   if (denied) return denied;
 
   try {
     const body = (await req.json()) as PlaceOrderParams;
-    const { apiKey, apiSecret, testnet, isPerp, exchange, ...rest } = body;
+    const { apiKey, apiSecret, apiPassphrase, testnet, isPerp, exchange, ...rest } = body;
     if (!apiKey || !apiSecret) {
       return NextResponse.json({ error: "Missing credentials" }, { status: 400 });
+    }
+
+    if (exchange === "bitget") {
+      try {
+        const result = await bitgetPlaceOrder(
+          { apiKey, apiSecret, passphrase: apiPassphrase ?? "", testnet },
+          {
+            isPerp,
+            symbol: rest.symbol,
+            side: rest.side,
+            type: rest.type,
+            quantity: rest.quantity,
+            price: rest.price,
+            stopPrice: rest.stopPrice,
+            reduceOnly: rest.reduceOnly,
+            timeInForce: rest.timeInForce,
+            takeProfit: rest.takeProfit,
+            stopLoss: rest.stopLoss,
+          },
+        );
+        return NextResponse.json(result);
+      } catch (e) {
+        return bitgetErrorResponse(e);
+      }
     }
 
     if (exchange === "bybit") {
@@ -94,9 +124,23 @@ export async function DELETE(req: Request) {
 
   try {
     const body = (await req.json()) as CancelOrderParams;
-    const { apiKey, apiSecret, testnet, isPerp, symbol, orderId, exchange } = body;
+    const { apiKey, apiSecret, apiPassphrase, testnet, isPerp, symbol, orderId, exchange } = body;
     if (!apiKey || !apiSecret) {
       return NextResponse.json({ error: "Missing credentials" }, { status: 400 });
+    }
+
+    if (exchange === "bitget") {
+      try {
+        const result = await bitgetCancelOrder(
+          { apiKey, apiSecret, passphrase: apiPassphrase ?? "", testnet },
+          isPerp,
+          symbol,
+          orderId,
+        );
+        return NextResponse.json(result);
+      } catch (e) {
+        return bitgetErrorResponse(e);
+      }
     }
 
     if (exchange === "bybit") {

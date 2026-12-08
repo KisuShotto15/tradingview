@@ -1,5 +1,6 @@
 "use client";
 
+import { sourceMatchesExchange } from "@/lib/exchanges/venue";
 import { AlarmClockPlus, ChevronsDown, ChevronsUp, Minus, MoveRight, PlusSquare } from "lucide-react";
 import { generateId } from "@/lib/drawings/types";
 import { useChartStore } from "@/lib/store/chart-store";
@@ -41,7 +42,7 @@ export function ChartQuickActionsSheet({
   const updateForm = useTradingStore((s) => s.updateForm);
   // The account belongs to one venue; the chart may be showing another's
   // ticker, and an order placed from here would silently go to the wrong one.
-  const canTrade = hasKeys && resolveSource(symbol).kind === exchange;
+  const canTrade = hasKeys && sourceMatchesExchange(resolveSource(symbol).kind, exchange);
 
   const shown = formatPrice(price);
 
