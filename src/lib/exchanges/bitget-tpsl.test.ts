@@ -52,7 +52,7 @@ describe("bitgetSetPositionTpSl", () => {
   it("places one when the position has no stop, and replaces it if a modify is refused", async () => {
     let calls = stub([]);
     await bitgetSetPositionTpSl(creds, "BTCUSDT", { sl: 100, long: true });
-    let place = calls.find((c) => c.path.endsWith("place-tpsl-order"));
+    const place = calls.find((c) => c.path.endsWith("place-tpsl-order"));
     expect(place?.body.planType).toBe("pos_loss");
     expect(place?.body.holdSide).toBe("buy");
 
