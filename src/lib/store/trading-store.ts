@@ -643,8 +643,10 @@ export const useTradingStore = create<TradingState>()(
         const qty = Math.abs(position.positionAmt);
         const closeSide: OrderSide = position.positionAmt > 0 ? "SELL" : "BUY";
 
-        // Bybit sets TP/SL directly on the position via /position/trading-stop.
-        if (exchange === "bybit") {
+        // Bybit sets TP/SL directly on the position via /position/trading-stop,
+        // and Bitget's position TP/SL goes through the same route (it has to
+        // be modified in place, not cancelled and placed again).
+        if (exchange === "bybit" || exchange === "bitget") {
           try {
             const res = await fetch("/api/trade/trading-stop", {
               method: "POST",
@@ -652,6 +654,7 @@ export const useTradingStore = create<TradingState>()(
               body: JSON.stringify({
                 apiKey, apiSecret, testnet, symbol: sym, tp, sl,
                 positionIdx: position.positionIdx,
+                exchange, apiPassphrase, long: position.positionAmt > 0,
               }),
             });
             const data = (await res.json().catch(() => ({}))) as { msg?: string };
@@ -678,18 +681,27 @@ export const useTradingStore = create<TradingState>()(
               typeMatch(o.type),
           );
           for (const o of stale) {
-            await fetch("/api/trade/order", {
+            await checked(fetch("/api/trade/order", {
               method: "DELETE",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 apiKey, apiSecret, apiPassphrase, testnet, exchange,
                 symbol: sym, isPerp: true, orderId: o.orderId,
               }),
-            });
+            }), "cancel failed");
+          }
+        }
+        // A failed step used to be ignored, so a moved TP/SL went back to
+        // where it was with no message.
+        async function checked(p: Promise<Response>, fallback: string) {
+          const res = await p;
+          if (!res.ok) {
+            const err = (await res.json().catch(() => ({}))) as { msg?: string };
+            throw new Error(err.msg ?? fallback);
           }
         }
         async function place(type: "TAKE_PROFIT_MARKET" | "STOP_MARKET", stopPrice: number) {
-          await fetch("/api/trade/order", {
+          await checked(fetch("/api/trade/order", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -699,7 +711,7 @@ export const useTradingStore = create<TradingState>()(
               quantity: String(qty), stopPrice: String(stopPrice),
               reduceOnly: true, workingType: "MARK_PRICE",
             } satisfies PlaceOrderParams),
-          });
+          }), "tp/sl failed");
         }
 
         try {
@@ -714,8 +726,10 @@ export const useTradingStore = create<TradingState>()(
           void get().syncAccount(symbol);
           return { ok: true };
         } catch (e) {
-          set({ lastError: String(e) });
-          return { ok: false, error: String(e) };
+          const msg = e instanceof Error ? e.message : String(e);
+          set({ lastError: msg });
+          void get().syncAccount(symbol);
+          return { ok: false, error: msg };
         }
       },
 

@@ -647,6 +647,95 @@ export async function bitgetCancelOrder(
   return bitgetPost(creds, "/api/v2/mix/order/cancel-order", { ...futuresScope, symbol, orderId: id });
 }
 
+/**
+ * The TP (or SL) plan orders that guard one position, split into Bitget's
+ * position-level one (`pos_profit` / `pos_loss`, at most one, closes the whole
+ * position) and any others (partial `profit_plan` / `loss_plan`). In hedge
+ * mode a symbol holds a long and a short, told apart by `posSide`.
+ */
+export function pickTpSlOrders(
+  list: RawBitgetPlanOrder[],
+  kind: "tp" | "sl",
+  hedge: boolean,
+  long: boolean,
+): { position: RawBitgetPlanOrder | null; others: RawBitgetPlanOrder[] } {
+  const own = list.filter(
+    (o) =>
+      (kind === "tp" ? isProfit(o.planType) : isLoss(o.planType) && o.planType !== "moving_plan") &&
+      (!hedge || !o.posSide || o.posSide === (long ? "long" : "short")),
+  );
+  const posType = kind === "tp" ? "pos_profit" : "pos_loss";
+  const position = own.find((o) => o.planType === posType) ?? null;
+  return { position, others: own.filter((o) => o !== position) };
+}
+
+/**
+ * Set, move or clear an open position's TP and/or SL (`undefined` leaves one
+ * alone, `null` clears it). Bitget keeps one position-level TP and SL, and
+ * placing a second while one stands is refused, so an existing one is moved
+ * in place (`modify-tpsl-order`) rather than cancelled and placed again; the
+ * generic cancel-and-replace used to fail there without a word, and the line
+ * went back to where it was.
+ */
+export async function bitgetSetPositionTpSl(
+  creds: BitgetCreds,
+  symbol: string,
+  opts: { tp?: number | null; sl?: number | null; long: boolean },
+) {
+  const acct = await symbolAccount(creds, symbol);
+  const hedge = acct.posMode === "hedge_mode";
+  const listed = await bitgetGet<{ entrustedList: RawBitgetPlanOrder[] | null }>(
+    creds,
+    "/api/v2/mix/order/orders-plan-pending",
+    { productType: PRODUCT, symbol, planType: "profit_loss" },
+  );
+  const list = listed?.entrustedList ?? [];
+  const cancel = async (orders: RawBitgetPlanOrder[]) => {
+    if (orders.length === 0) return;
+    await bitgetPost(creds, "/api/v2/mix/order/cancel-plan-order", {
+      ...futuresScope,
+      symbol,
+      planType: "profit_loss",
+      orderIdList: orders.map((o) => ({ orderId: o.orderId })),
+    });
+  };
+  for (const kind of ["tp", "sl"] as const) {
+    const value = kind === "tp" ? opts.tp : opts.sl;
+    if (value === undefined) continue;
+    const { position, others } = pickTpSlOrders(list, kind, hedge, opts.long);
+    if (value === null || !(value > 0)) {
+      await cancel(position ? [position, ...others] : others);
+      continue;
+    }
+    await cancel(others);
+    if (position) {
+      try {
+        await bitgetPost(creds, "/api/v2/mix/order/modify-tpsl-order", {
+          ...futuresScope,
+          symbol,
+          orderId: position.orderId,
+          triggerPrice: String(value),
+          triggerType: "mark_price",
+          size: "",
+        });
+        continue;
+      } catch {
+        // Fall back to replacing it.
+        await cancel([position]);
+      }
+    }
+    await bitgetPost(creds, "/api/v2/mix/order/place-tpsl-order", {
+      ...futuresScope,
+      symbol,
+      planType: kind === "tp" ? "pos_profit" : "pos_loss",
+      triggerPrice: String(value),
+      triggerType: "mark_price",
+      holdSide: bitgetHoldSide(opts.long ? "SELL" : "BUY", hedge),
+    });
+  }
+  return { ok: true };
+}
+
 export async function bitgetSetLeverage(creds: BitgetCreds, symbol: string, leverage: number) {
   const body = { ...futuresScope, symbol, leverage: String(leverage) };
   try {

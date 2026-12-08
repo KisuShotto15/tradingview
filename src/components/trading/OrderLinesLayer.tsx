@@ -4,6 +4,7 @@ import { sourceMatchesExchange } from "@/lib/exchanges/venue";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { IChartApi, ISeriesApi, IPriceLine } from "lightweight-charts";
+import { useToastStore } from "@/lib/alerts/toast-store";
 import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { isPerp, cleanSym } from "@/lib/binance/rest";
@@ -668,6 +669,13 @@ function computeAxisLevels(
     : out;
 }
 
+
+/** A TP/SL the exchange refused goes back to where it was; say why. */
+function tpSlResult(r: { ok: boolean; error?: string }) {
+  if (r.ok) return;
+  useToastStore.getState().push({ title: "Could not update TP/SL", message: r.error, variant: "info", ttlMs: 10_000 });
+}
+
 export function OrderLinesLayer({
   chart,
   candleSeries,
@@ -1076,18 +1084,18 @@ export function OrderLinesLayer({
           setPreview(null);
           if (tpPrice === null || Math.abs(p - tpPrice) > 1e-9) setPending({ id: tpId, price: p });
         },
-        confirm: async (p) => { await setPositionTpSl(symbol, pos, { tp: p }); },
+        confirm: async (p) => { tpSlResult(await setPositionTpSl(symbol, pos, { tp: p })); },
         onRemove: () => {
           if (pending?.id === tpId) setPending(null);
           // A never-committed level only lives in local state — nothing to clear
           // on the exchange.
-          if (tpPrice !== null) void setPositionTpSl(symbol, pos, { tp: null });
+          if (tpPrice !== null) void setPositionTpSl(symbol, pos, { tp: null }).then(tpSlResult);
         },
         onContextMenu: (e) => {
           e.preventDefault();
           setCtxMenu({
             x: e.clientX, y: e.clientY, pos, field: "TP",
-            onRemove: () => { if (tpPrice !== null) void setPositionTpSl(symbol, pos, { tp: null }); },
+            onRemove: () => { if (tpPrice !== null) void setPositionTpSl(symbol, pos, { tp: null }).then(tpSlResult); },
           });
         },
         modifying: modifyingOrderId === tpOrder?.orderId,
@@ -1107,16 +1115,16 @@ export function OrderLinesLayer({
           setPreview(null);
           if (slPrice === null || Math.abs(p - slPrice) > 1e-9) setPending({ id: slId, price: p });
         },
-        confirm: async (p) => { await setPositionTpSl(symbol, pos, { sl: p }); },
+        confirm: async (p) => { tpSlResult(await setPositionTpSl(symbol, pos, { sl: p })); },
         onRemove: () => {
           if (pending?.id === slId) setPending(null);
-          if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null });
+          if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null }).then(tpSlResult);
         },
         onContextMenu: (e) => {
           e.preventDefault();
           setCtxMenu({
             x: e.clientX, y: e.clientY, pos, field: "SL",
-            onRemove: () => { if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null }); },
+            onRemove: () => { if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null }).then(tpSlResult); },
           });
         },
         modifying: modifyingOrderId === slOrder?.orderId,
