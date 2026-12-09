@@ -5,6 +5,7 @@ import { useReplayStore } from "@/lib/replay/replay-store";
 import { costModel, useBacktestStore, type BacktestSettings } from "@/lib/backtest/backtest-store";
 import { openR } from "@/lib/backtest/engine";
 import { BT_CONFLUENCES, BT_ERRORS, toJournalTrade } from "@/lib/backtest/journal-payload";
+import { ENTRY_FIELDS, REVIEW_FIELDS, buildNotes, type NoteField } from "@/lib/backtest/notes-template";
 import { JournalError, journalPost, journalToken } from "@/lib/journal/client";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +63,7 @@ export function BacktestPanel({ symbol, timeframe }: { symbol: string; timeframe
 function Entry({ cursor, symbol, timeframe, price }: { cursor: number; symbol: string; timeframe: string; price?: number }) {
   const [sl, setSl] = useState("");
   const [tp, setTp] = useState("");
-  const [reasoning, setReasoning] = useState("");
+  const [reasoning, setReasoning] = useState<string[]>(["", "", ""]);
   const [conf, setConf] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
@@ -71,14 +72,14 @@ function Entry({ cursor, symbol, timeframe, price }: { cursor: number; symbol: s
       side,
       sl: parseFloat(sl),
       tp: tp ? parseFloat(tp) : null,
-      reasoning,
+      reasoning: buildNotes(ENTRY_FIELDS, reasoning),
       confluences: conf,
       cursor,
       symbol,
       timeframe,
     });
     setErr(e);
-    if (!e) { setSl(""); setTp(""); setReasoning(""); setConf([]); }
+    if (!e) { setSl(""); setTp(""); setReasoning(["", "", ""]); setConf([]); }
   };
 
   return (
@@ -88,13 +89,8 @@ function Entry({ cursor, symbol, timeframe, price }: { cursor: number; symbol: s
         <Field label="Stop-loss" value={sl} onChange={setSl} />
         <Field label="Take-profit (optional)" value={tp} onChange={setTp} />
       </div>
-      <textarea
-        value={reasoning}
-        onChange={(e) => setReasoning(e.target.value)}
-        placeholder="Why are you entering? (required)"
-        rows={3}
-        className="w-full resize-none rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue"
-      />
+      <div className="text-tv-text-dim">Why are you entering? (required)</div>
+      <NoteFields fields={ENTRY_FIELDS} values={reasoning} onChange={setReasoning} />
       <Pills items={BT_CONFLUENCES} picked={conf} onToggle={(k) => setConf((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
       {err && <div className="text-tv-red">{err}</div>}
       <div className="grid grid-cols-2 gap-1.5">
@@ -102,6 +98,25 @@ function Entry({ cursor, symbol, timeframe, price }: { cursor: number; symbol: s
         <button onClick={() => go("short")} className="rounded bg-tv-red/20 py-1 font-semibold text-tv-red hover:bg-tv-red/30">Short</button>
       </div>
     </>
+  );
+}
+
+// Fixed label on the left, the answer on the right: the journal's notes template.
+function NoteFields({ fields, values, onChange }: { fields: NoteField[]; values: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div className="grid grid-cols-[auto_1fr] items-start gap-x-2 gap-y-1">
+      {fields.map((f, i) => (
+        <label key={f.key} className="contents">
+          <span className="pt-1.5 text-tv-text-dim">{f.label}</span>
+          <textarea
+            value={values[i] ?? ""}
+            onChange={(e) => onChange(values.map((v, j) => (j === i ? e.target.value : v)))}
+            rows={1}
+            className="w-full resize-y rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue [field-sizing:content]"
+          />
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -135,7 +150,7 @@ function Review() {
   const pending = useBacktestStore((s) => s.pending)!;
   const { trade: t, meta } = pending;
   const [errors, setErrors] = useState<string[]>([]);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState<string[]>(["", "", ""]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -143,7 +158,7 @@ function Review() {
     if (!journalToken()) { setMsg("Paste your journal token in the Journal tab first."); return; }
     setBusy(true); setMsg(null);
     try {
-      await journalPost("/trades", toJournalTrade(t, { ...meta, errors, reviewNotes: notes.trim() }));
+      await journalPost("/trades", toJournalTrade(t, { ...meta, errors, reviewNotes: buildNotes(REVIEW_FIELDS, notes) }));
       useBacktestStore.getState().clearPending();
     } catch (e) {
       setMsg(e instanceof JournalError && e.status === 401 ? "Journal session expired: paste a new token." : "Could not save. Try again; resending is safe.");
@@ -161,13 +176,7 @@ function Review() {
       </div>
       <div className="text-tv-text-dim">Mark the mistakes you made (leave empty if none):</div>
       <Pills items={BT_ERRORS} picked={errors} onToggle={(k) => setErrors((c) => (c.includes(k) ? c.filter((x) => x !== k) : [...c, k]))} />
-      <textarea
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-        placeholder="Review notes"
-        rows={2}
-        className="w-full resize-none rounded border border-tv-border bg-transparent p-1.5 text-[11px] outline-none focus:border-tv-blue"
-      />
+      <NoteFields fields={REVIEW_FIELDS} values={notes} onChange={setNotes} />
       {msg && <div className="text-tv-red">{msg}</div>}
       <div className="grid grid-cols-2 gap-1.5">
         <button disabled={busy} onClick={save} className="rounded bg-tv-blue/20 py-1 font-semibold text-tv-blue hover:bg-tv-blue/30 disabled:opacity-50">
