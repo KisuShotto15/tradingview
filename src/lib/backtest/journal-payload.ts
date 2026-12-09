@@ -5,32 +5,25 @@ import type { EntryContext } from "./context";
 /**
  * Ids are the journal's own vocabulary (trade-journal/strategy-defs.js). The
  * journal stores the ids and renders the labels, so these must stay in step with it.
+ * Only what the system cannot measure is ticked by hand: band, RSI(6), stochastic,
+ * band width, session time and duration come from the entry context and the bar
+ * times, and the window, news, weekend and size rules cannot be broken from replay.
  */
 export const BT_CONFLUENCES: [string, string][] = [
-  ["desv_2_3", "Price at 2nd/3rd deviation"],
-  ["rsi_reentrada", "RSI(6) at extreme and re-entry"],
-  ["estoc_extremo", "Stochastic RSI at extreme"],
   ["swipe_reclaim", "Swipe and reclaim of a prior low/high"],
   ["nivel_previo", "Confluence with a prior low/high"],
   ["confirm_2_velas", "Waited 2 × 5m confirmation candles"],
   ["tendencia_dia", "With the day's trend"],
-  ["expansion_15", "Band expansion of at least 1.5 %"],
   ["volatilidad", "There was volatility"],
-  ["apertura_cierre", "Near the US open/close"],
 ];
 
 export const BT_ERRORS: [string, string][] = [
   ["entrada_anticipada", "Entered before the confirmation candle"],
   ["sin_confluencias", "Entered without all confluences"],
   ["sin_volatilidad", "Traded without volatility"],
-  ["fuera_ventana", "Traded outside the window"],
-  ["dia_noticias", "Traded on a news day"],
-  ["fin_de_semana", "Traded on a weekend"],
   ["operar_por_operar", "Traded for the sake of trading"],
   ["revancha", "Revenge trade"],
   ["no_respete_sl_tp", "Did not respect SL/TP"],
-  ["mas_24h", "Held more than 24 h"],
-  ["tamano", "Size or risk above the limit"],
 ];
 
 export interface BacktestMeta {
