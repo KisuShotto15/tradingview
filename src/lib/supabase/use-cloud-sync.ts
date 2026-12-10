@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import {
   useChartStore,
   DEFAULT_CONFIG,
+  applyRemoteWatchlists,
   type Watchlist,
 } from "@/lib/store/chart-store";
 import {
@@ -13,7 +14,7 @@ import {
   saveWatchlistItems,
 } from "./user-data";
 import { useAuth } from "./auth-context";
-import { mergeWatchlists } from "@/lib/watchlist/sync";
+import { mergeWatchlists, watchlistsDiffer, type WatchlistSyncState } from "@/lib/watchlist/sync";
 import { mergePresets } from "@/lib/indicators/presets";
 import { mergeSavedLayouts } from "@/lib/chart/saved-layouts";
 import {
@@ -25,6 +26,32 @@ const DEBOUNCE_MS = 1500;
 
 function activeItems(watchlists: Watchlist[], activeId: string) {
   return watchlists.find((x) => x.id === activeId)?.items ?? [];
+}
+
+function localWatchlists(): WatchlistSyncState {
+  const st = useChartStore.getState();
+  return { lists: st.watchlists, activeId: st.activeWatchlistId, deleted: st.deletedWatchlistIds };
+}
+
+/**
+ * Merge the cloud's watchlists into this device's and show the result. Run
+ * before every write and when the app comes back to the foreground: the
+ * settings row is written whole, so a device that saved without reading
+ * first wrote its own copy of every list over whatever another device had
+ * added since it loaded — a symbol added on the phone was gone from the cloud
+ * the next time the desktop changed its timeframe.
+ */
+async function reconcileWatchlists(cloud?: Partial<WatchlistSyncState> | null): Promise<WatchlistSyncState> {
+  const local = localWatchlists();
+  const merged = mergeWatchlists(local, cloud);
+  if (watchlistsDiffer(local, merged)) {
+    applyRemoteWatchlists({
+      watchlists: merged.lists as Watchlist[],
+      activeWatchlistId: merged.activeId,
+      deletedWatchlistIds: merged.deleted,
+    });
+  }
+  return merged;
 }
 
 export function useCloudSync() {
@@ -161,20 +188,7 @@ export function useCloudSync() {
       // items, so it is read only when the full set has never been saved.
       const cloudLists = settings?.visual_settings?.watchlists;
       if (cloudLists?.lists?.length) {
-        const st = useChartStore.getState();
-        const merged = mergeWatchlists(
-          {
-            lists: st.watchlists,
-            activeId: st.activeWatchlistId,
-            deleted: st.deletedWatchlistIds,
-          },
-          cloudLists,
-        );
-        useChartStore.setState({
-          watchlists: merged.lists as Watchlist[],
-          activeWatchlistId: merged.activeId,
-          deletedWatchlistIds: merged.deleted,
-        });
+        await reconcileWatchlists(cloudLists);
       } else if (wl && wl.length > 0) {
         const cloudHasLabels = wl.some((i) => i.type === "label");
 
@@ -208,6 +222,26 @@ export function useCloudSync() {
     init();
   }, [user, setSymbol, setTimeframe]);
 
+  // ── Watchlists edited on another device, picked up on return ─────────────
+  useEffect(() => {
+    if (!user) return;
+    let last = 0;
+    const pull = () => {
+      if (document.visibilityState === "hidden" || !initializedRef.current) return;
+      if (Date.now() - last < 10_000) return;
+      last = Date.now();
+      loadChartSettings()
+        .then((cloud) => reconcileWatchlists(cloud?.visual_settings?.watchlists))
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", pull);
+    window.addEventListener("focus", pull);
+    return () => {
+      document.removeEventListener("visibilitychange", pull);
+      window.removeEventListener("focus", pull);
+    };
+  }, [user]);
+
   // ── Reset al hacer sign-out ───────────────────────────────────────────────
   useEffect(() => {
     if (!user) {
@@ -220,7 +254,16 @@ export function useCloudSync() {
   useEffect(() => {
     if (!user || !initializedRef.current) return;
     if (settingsTimerRef.current) clearTimeout(settingsTimerRef.current);
-    settingsTimerRef.current = setTimeout(() => {
+    settingsTimerRef.current = setTimeout(async () => {
+      // Read before writing, or this device's copy of every watchlist
+      // replaces lists another device edited since this one loaded.
+      let lists = localWatchlists();
+      try {
+        const cloud = await loadChartSettings();
+        lists = await reconcileWatchlists(cloud?.visual_settings?.watchlists);
+      } catch {
+        /* offline: write what this device has */
+      }
       saveChartSettings({
         symbol,
         timeframe,
@@ -238,11 +281,7 @@ export function useCloudSync() {
           toolDefaults,
           drawingTemplates,
           indicatorPresets,
-          watchlists: {
-            lists: watchlists,
-            activeId: activeWatchlistId,
-            deleted: deletedWatchlistIds,
-          },
+          watchlists: lists,
           layouts: { list: savedLayouts, deleted: deletedLayoutIds },
         },
       });

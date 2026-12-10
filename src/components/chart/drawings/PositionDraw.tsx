@@ -85,6 +85,8 @@ export function PositionDraw({
 
   const profitColor = drawing.targetColor ?? "#26a69a";
   const lossColor = drawing.stopColor ?? "#ef5350";
+  const profitFill = `${profitColor}20`;
+  const lossFill = `${lossColor}20`;
   const entryColor = drawing.color ?? "#d1d4dc";
 
   const [hovered, setHovered] = useState(false);
@@ -332,9 +334,23 @@ export function PositionDraw({
         onDoubleClick={(e) => { e.stopPropagation(); onEdit(); }}
       />
 
-      {/* The profit and loss zones, and the stretch the trade has covered,
-          are filled by DrawingFillsUnderlay under the candles, not here:
-          drawn over them they dimmed every candle inside the box. */}
+      {/* Colored zones, over the candles but translucent, as TradingView
+          draws them. (Painting them under the candles was tried and the
+          user preferred TradingView's look.) */}
+      <rect x={left} y={profitY1} width={zoneWidth} height={profitZoneH} fill={profitFill} style={{ pointerEvents: "none" }} />
+      <rect x={left} y={lossY1} width={zoneWidth} height={lossZoneH} fill={lossFill} style={{ pointerEvents: "none" }} />
+
+      {/* The stretch the trade has covered, from the entry to the current
+          price (or to the level that closed it), shaded over the zone. */}
+      {progress && (
+        <rect
+          x={left} y={progress.band[0]}
+          width={zoneWidth} height={progress.band[1] - progress.band[0]}
+          fill={`${progress.color}30`}
+          data-position-progress=""
+          style={{ pointerEvents: "none" }}
+        />
+      )}
 
       {/* 1R/2R/3R… guide lines */}
       {rLevels.map(({ n, y }) => (

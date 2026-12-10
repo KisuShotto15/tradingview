@@ -19,6 +19,7 @@ import {
 import { unifiedHistory, isApplyingHistory, withoutHistory } from "@/lib/history";
 import type { ChartStateSnapshot } from "@/lib/history";
 import type { WatchSort } from "@/lib/watchlist/sort";
+import { stampChangedLists } from "@/lib/watchlist/sync";
 import type { IndicatorPreset } from "@/lib/indicators/presets";
 import {
   MAIN_LAYOUT_ID,
@@ -396,6 +397,11 @@ export interface Watchlist {
   items: WatchlistItem[];
   /** Emoji shown on the list's quick-switch button (first letter of the name when unset). */
   icon?: string;
+  /**
+   * Epoch ms of the last edit, on whichever device made it. Stamped by the
+   * subscriber at the bottom of this file; the sync keeps the newer copy.
+   */
+  updatedAt?: number;
 }
 
 /** Tabs available in the right sidebar. */
@@ -1875,3 +1881,29 @@ export const useChartStore = create<ChartState>()(
     },
   ),
 );
+
+/*
+ * Every local edit of a watchlist stamps the lists it changed with
+ * `updatedAt`, so the cloud sync can tell the copy edited last from a stale
+ * one (`mergeWatchlists`). Done here, once, rather than in each of the dozen
+ * actions that touch a list. Rehydration is not an edit (the persist write
+ * runs before `hasHydrated` turns true), and lists from the cloud go through
+ * `applyRemoteWatchlists`, which carries their own stamps.
+ */
+let applyingRemoteWatchlists = false;
+
+export function applyRemoteWatchlists(patch: Pick<ChartState, "watchlists" | "activeWatchlistId" | "deletedWatchlistIds">): void {
+  applyingRemoteWatchlists = true;
+  try {
+    useChartStore.setState(patch);
+  } finally {
+    applyingRemoteWatchlists = false;
+  }
+}
+
+useChartStore.subscribe((s, prev) => {
+  if (applyingRemoteWatchlists || s.watchlists === prev.watchlists) return;
+  if (!useChartStore.persist?.hasHydrated?.()) return;
+  const stamped = stampChangedLists(prev.watchlists, s.watchlists, Date.now());
+  if (stamped) applyRemoteWatchlists({ watchlists: stamped, activeWatchlistId: s.activeWatchlistId, deletedWatchlistIds: s.deletedWatchlistIds });
+});
