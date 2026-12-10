@@ -1,14 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { OrderPanel } from "@/components/trading/OrderPanel/OrderPanel";
-import { matchTpSl, EditOrderPopover } from "@/components/layout/PositionsPanel";
+import { matchTpSl } from "@/components/layout/PositionsPanel";
 import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Pencil, X } from "lucide-react";
-import type { Order } from "@/lib/binance/trading-types";
 
 /**
  * Mobile Trade tab — combined view with the order form on top and the user's
@@ -17,12 +16,11 @@ import type { Order } from "@/lib/binance/trading-types";
  * Reuses <OrderPanel /> (the existing sidebar form) so trading parity with
  * desktop comes "for free" — including switching to the typed TP/SL editor
  * (PositionEditPanel) in place of the form whenever a position is being
- * edited. The form internally handles credentials and shows the API-key
+ * edited. The form internally shows the journal connect gate
  * gate when not connected.
  */
 export function TradeScreen() {
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const apiSecret = useTradingStore((s) => s.apiSecret);
+  const connected = useTradingStore((s) => s.hasToken);
   const symbol = useChartStore((s) => s.symbol);
   // Account-wide, not scoped to the chart's current symbol — otherwise an
   // open position on a different symbol than the one charted would never
@@ -34,9 +32,6 @@ export function TradeScreen() {
   const cancelOrder = useTradingStore((s) => s.cancelOrder);
   const openPositionEdit = useTradingStore((s) => s.openPositionEdit);
   const editingPosition = useTradingStore((s) => s.editingPosition);
-  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
-
-  const connected = !!apiKey && !!apiSecret;
 
   // No poll of its own: `useTradingSync` (mounted globally in providers.tsx)
   // already refreshes balance / orders / positions and pauses on a hidden tab.
@@ -191,13 +186,6 @@ export function TradeScreen() {
               </div>
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => setEditingOrder(o)}
-                  aria-label="Edit order"
-                  className="rounded p-1 text-tv-text-muted active:bg-tv-panel-hover active:text-tv-text"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
                   onClick={() => void cancelOrder(symbol, o.orderId)}
                   aria-label="Cancel order"
                   className="rounded p-1 text-tv-text-muted active:bg-tv-red/15 active:text-tv-red"
@@ -210,13 +198,6 @@ export function TradeScreen() {
         </Section>
       )}
 
-      {editingOrder && (
-        <EditOrderPopover
-          order={editingOrder}
-          symbol={symbol}
-          onClose={() => setEditingOrder(null)}
-        />
-      )}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { MobileJournalSheet } from "./MobileJournalSheet";
 import { MobileObjectsSheet } from "./MobileObjectsSheet";
 import { MobileTimeframeSheet } from "./MobileTimeframeSheet";
 import { MobileLayoutsSheet } from "./MobileLayoutsSheet";
-import { ApiKeyDialog } from "@/components/trading/ApiKeyDialog";
+import { JournalConnectDialog } from "@/components/trading/JournalConnect";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 
 /**
@@ -26,7 +26,7 @@ import { SymbolSelector } from "@/components/chart/SymbolSelector";
  *  - "timeframe"       → MobileTimeframeSheet (custom fullscreen list)
  *  - "symbolSearch"    → opens the existing SymbolSelector dialog (chart store)
  *  - "chartSettings"   → opens the existing Chart settings dialog (chart store)
- *  - "apiKey"          → opens the API-key dialog (trading store)
+ *  - "apiKey"          → opens the trade-journal dialog (trading store)
  *
  * The store-driven dialogs (symbolSearch, chartSettings, apiKey) are mounted
  * elsewhere and just need the right boolean flipped; this component does that
@@ -36,8 +36,8 @@ import { SymbolSelector } from "@/components/chart/SymbolSelector";
 export function MobileSheetsRoot() {
   const sheet = useMobileStore((s) => s.sheet);
   const closeSheet = useMobileStore((s) => s.closeSheet);
-  const apiKeyDialogOpen = useTradingStore((s) => s.apiKeyDialogOpen);
-  const setApiKeyDialogOpen = useTradingStore((s) => s.setApiKeyDialogOpen);
+  const apiKeyDialogOpen = useTradingStore((s) => s.connectDialogOpen);
+  const setApiKeyDialogOpen = useTradingStore((s) => s.setConnectDialogOpen);
 
   // Bridge mobile-sheet slots that map to store-controlled dialogs.
   useEffect(() => {
@@ -64,9 +64,9 @@ export function MobileSheetsRoot() {
       {sheet === "layouts" && <MobileLayoutsSheet />}
       {/* Headless SymbolSelector — renders only its dialog, no trigger. */}
       <SymbolSelector noTrigger />
-      {/* Render ApiKeyDialog at root so it's reachable from mobile menu. */}
+      {/* Rendered at root so it's reachable from the mobile menu. */}
       {apiKeyDialogOpen && (
-        <ApiKeyDialog onClose={() => setApiKeyDialogOpen(false)} />
+        <JournalConnectDialog onClose={() => setApiKeyDialogOpen(false)} />
       )}
     </>
   );

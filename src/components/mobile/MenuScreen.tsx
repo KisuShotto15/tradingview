@@ -23,8 +23,8 @@ import { cn } from "@/lib/utils";
  * Tapping each entry opens the corresponding fullscreen sheet or dialog.
  */
 export function MenuScreen() {
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const testnet = useTradingStore((s) => s.testnet);
+  const connected = useTradingStore((s) => s.isConnected);
+  const dryRun = useTradingStore((s) => !!s.account?.dry_run);
   const exchange = useTradingStore((s) => s.exchange);
   const openSheet = useMobileStore((s) => s.openSheet);
   const layoutName = useChartStore(
@@ -51,10 +51,10 @@ export function MenuScreen() {
         </div>
         <div className="flex flex-col">
           <span className="text-sm font-semibold">
-            {apiKey ? "Connected" : "Not connected"}
+            {connected ? "Connected" : "Not connected"}
           </span>
           <span className="text-[11px] text-tv-text-muted">
-            {apiKey ? `${exLabel} · ${testnet ? (exchange === "bitget" ? "Demo" : "Testnet") : "Mainnet"}` : "Add your API keys to trade"}
+            {connected ? `${exLabel} via journal${dryRun ? " · dry run" : ""}` : "Connect the trade journal to trade"}
           </span>
         </div>
       </header>
@@ -63,8 +63,8 @@ export function MenuScreen() {
       <Section title="Trading">
         <Row
           icon={KeyRound}
-          label="API credentials"
-          hint={apiKey ? (testnet ? "Testnet" : "Mainnet") : "Not set"}
+          label="Trade journal"
+          hint={connected ? exLabel : "Not connected"}
           onClick={() => openSheet("apiKey")}
         />
         <Row

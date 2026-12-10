@@ -32,6 +32,8 @@ export interface Order {
   updateTime: number;
   reduceOnly?: boolean;
   isPerp: boolean;
+  /** The journal ledger's pending trade behind this order, which is how it is cancelled. */
+  tradeId?: string | null;
 }
 
 export interface Position {
@@ -69,45 +71,6 @@ export interface AssetBalance {
   asset: string;
   free: number;
   locked: number;
-}
-
-export interface PlaceOrderParams {
-  apiKey: string;
-  apiSecret: string;
-  /** Bitget only: the passphrase chosen when the key was created. */
-  apiPassphrase?: string;
-  testnet: boolean;
-  symbol: string;
-  isPerp: boolean;
-  side: OrderSide;
-  type: OrderType;
-  quantity: string;
-  price?: string;
-  stopPrice?: string;
-  timeInForce?: TimeInForce;
-  reduceOnly?: boolean;
-  closePosition?: boolean;
-  workingType?: "MARK_PRICE" | "CONTRACT_PRICE";
-  exchange?: Exchange;
-  /** Bybit hedge-mode position index (0 one-way, 1 long, 2 short). */
-  positionIdx?: number;
-  /** Bybit and Bitget: attach TP/SL directly to this order so Bybit sets it as the
-   *  resulting position's own takeProfit/stopLoss (same as setting it by
-   *  hand in Bybit's UI), instead of a separate reduceOnly conditional
-   *  order. Binance has no equivalent field on order-create. */
-  takeProfit?: string;
-  stopLoss?: string;
-}
-
-export interface CancelOrderParams {
-  apiKey: string;
-  apiSecret: string;
-  apiPassphrase?: string;
-  testnet: boolean;
-  symbol: string;
-  isPerp: boolean;
-  orderId: number | string;
-  exchange?: Exchange;
 }
 
 /** Sizing modes shown in the Bybit-style order panel dropdown. */

@@ -44,17 +44,18 @@ export function setJournalToken(token: string): void {
 }
 
 export class JournalError extends Error {
-  constructor(
-    message: string,
-    /** HTTP status, or 0 when the request never completed. */
-    readonly status: number,
-  ) {
+  /** HTTP status, or 0 when the request never completed. */
+  readonly status: number;
+  // A plain field rather than a parameter property, which Node's type
+  // stripping (the unit tests) cannot run.
+  constructor(message: string, status: number) {
     super(message);
     this.name = "JournalError";
+    this.status = status;
   }
 }
 
-async function journalFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function journalFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
   const token = journalToken();
   if (!token) throw new JournalError("No journal token", 401);
 
@@ -75,10 +76,23 @@ async function journalFetch<T>(path: string, signal?: AbortSignal): Promise<T> {
   if (res.status === 401 || res.status === 403) {
     throw new JournalError("Journal session expired", res.status);
   }
-  if (!res.ok) {
-    throw new JournalError(`Journal responded ${res.status}`, res.status);
-  }
+  if (!res.ok) throw new JournalError(await errorText(res), res.status);
   return (await res.json()) as T;
+}
+
+/**
+ * The gateway answers a refused request with `{ error }` and a 400 — "the stop
+ * can only move to reduce risk", "no account connected". That sentence is
+ * what the user needs to see, not the status code.
+ */
+async function errorText(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    if (typeof body?.error === "string" && body.error) return body.error;
+  } catch {
+    // not JSON
+  }
+  return `Journal responded ${res.status}`;
 }
 
 /** POST a JSON body. Same auth and error mapping as the GET helper. */
@@ -98,7 +112,7 @@ export async function journalPost<T>(path: string, body: unknown): Promise<T> {
   if (res.status === 401 || res.status === 403) {
     throw new JournalError("Journal session expired", res.status);
   }
-  if (!res.ok) throw new JournalError(`Journal responded ${res.status}`, res.status);
+  if (!res.ok) throw new JournalError(await errorText(res), res.status);
   return (await res.json()) as T;
 }
 
@@ -149,9 +163,4 @@ export interface JournalStatus {
   guardian_at?: number;
   guardian_error?: string | null;
   errors?: string[];
-}
-
-/** Read-only account + rules snapshot. Never mutates anything. */
-export function getJournalStatus(signal?: AbortSignal): Promise<JournalStatus> {
-  return journalFetch<JournalStatus>("/exec/status", signal);
 }

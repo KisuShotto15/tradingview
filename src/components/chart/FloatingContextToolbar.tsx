@@ -600,11 +600,9 @@ function TemplatesButton({
  * If no API credentials are set we disable the button and prompt to connect.
  */
 function LimitOrderButton({ drawing }: { drawing: Drawing }) {
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const apiSecret = useTradingStore((s) => s.apiSecret);
+  const connected = useTradingStore((s) => s.isConnected);
   const updateForm = useTradingStore((s) => s.updateForm);
   const setTradingPanelOpen = useTradingStore((s) => s.setTradingPanelOpen);
-  const connected = apiKey && apiSecret;
 
   function onClick() {
     if (!connected) return;
@@ -614,7 +612,6 @@ function LimitOrderButton({ drawing }: { drawing: Drawing }) {
       side: isLong ? "BUY" : "SELL",
       type: "LIMIT",
       price: drawing.entry.toString(),
-      stopPrice: "",
       slEnabled: true,
       sl: drawing.stop.toString(),
       tpEnabled: true,
@@ -632,7 +629,7 @@ function LimitOrderButton({ drawing }: { drawing: Drawing }) {
           onClick={onClick}
           title={connected
             ? "Pre-fill the order panel with this drawing's E/S/T"
-            : "Connect an exchange to create orders"}
+            : "Connect the trade journal to create orders"}
           className={cn(
             "flex items-center gap-1 rounded px-1.5 text-[10px] font-medium transition-colors",
             connected

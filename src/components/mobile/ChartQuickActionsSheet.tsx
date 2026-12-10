@@ -38,7 +38,7 @@ export function ChartQuickActionsSheet({
   const { add } = useDrawings();
 
   const exchange = useTradingStore((s) => s.exchange);
-  const hasKeys = useTradingStore((s) => !!s.apiKey && !!s.apiSecret);
+  const hasKeys = useTradingStore((s) => s.isConnected);
   const updateForm = useTradingStore((s) => s.updateForm);
   // The account belongs to one venue; the chart may be showing another's
   // ticker, and an order placed from here would silently go to the wrong one.

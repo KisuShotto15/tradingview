@@ -696,19 +696,19 @@ export function OrderLinesLayer({
   // connected, or the order form is open (its preview lines are draggable
   // without keys). Otherwise every symbol change cost a Vercel invocation for
   // a layer that draws nothing — and for a stock, an uncached one.
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const apiSecret = useTradingStore((s) => s.apiSecret);
+  const connected = useTradingStore((s) => s.hasToken);
   const srcKind = resolveSource(symbol).kind;
   const needsSymbolInfo =
-    (srcKind === "binance" || srcKind === "bybit" || srcKind === "bitget") && (!!(apiKey && apiSecret) || tradingPanelOpen);
+    (srcKind === "binance" || srcKind === "bybit" || srcKind === "bitget") && (connected || tradingPanelOpen);
   const pricePrecision = useSymbolInfo(symbol, needsSymbolInfo).pricePrecision;
   const rawOrders = useTradingStore((s) => s.orders);
   const rawPositions = useTradingStore((s) => s.positions);
   const updateForm = useTradingStore((s) => s.updateForm);
-  const modifyOrder = useTradingStore((s) => s.modifyOrder);
+  const cancelOrder = useTradingStore((s) => s.cancelOrder);
+  // The gateway sizes the order; its dry run says how much.
+  const previewQty = useTradingStore((s) => s.preview?.plan?.qty ?? 0);
   const setPositionTpSl = useTradingStore((s) => s.setPositionTpSl);
   const closePosition = useTradingStore((s) => s.closePosition);
-  const modifyingOrderId = useTradingStore((s) => s.modifyingOrderId);
   const openPositionEdit = useTradingStore((s) => s.openPositionEdit);
 
   // `orders`/`positions` always come from whichever exchange is connected
@@ -735,7 +735,7 @@ export function OrderLinesLayer({
   // Right-click menu on a position's SL/TP line: "Modify order…" opens the
   // typed editor (OrderPanel's PositionEditPanel); "Remove" clears it.
   const [ctxMenu, setCtxMenu] = useState<{
-    x: number; y: number; pos: Position; field: "TP" | "SL"; onRemove: () => void;
+    x: number; y: number; pos: Position; field: "TP" | "SL"; onRemove?: () => void;
   } | null>(null);
 
   // Native price lines for EP/TP/SL/liquidation: these are drawn on the chart's
@@ -869,7 +869,7 @@ export function OrderLinesLayer({
   const entryPrice = parseFloat(form.price);
   const slPrice = parseFloat(form.sl);
   const tpPrice = parseFloat(form.tp);
-  const qtyNum = parseFloat(form.qty);
+  const qtyNum = previewQty;
 
   const hasPreviewEntry = tradingPanelOpen && form.type !== "MARKET" && entryPrice > 0;
   const hasPreviewSL = tradingPanelOpen && perp && form.slEnabled && slPrice > 0;
@@ -925,7 +925,7 @@ export function OrderLinesLayer({
           : undefined,
       // Clearing the price drops the staged order (and its brackets) from the
       // chart without touching the panel's other settings.
-      onCancel: () => updateForm({ price: "", tpEnabled: false, slEnabled: false }),
+      onCancel: () => updateForm({ price: "", tp: "", sl: "" }),
       onDrag: (p) => updateForm({ price: p.toFixed(pricePrecision) }),
     });
   }
@@ -936,7 +936,7 @@ export function OrderLinesLayer({
       qty: qtyNum || 0,
       side: form.side,
       entryPrice: entryPrice || undefined,
-      onRemove: () => updateForm({ tpEnabled: false }),
+      onRemove: () => updateForm({ tp: "" }),
       onDrag: (p) => updateForm({ tp: p.toFixed(pricePrecision) }),
     });
   }
@@ -947,7 +947,7 @@ export function OrderLinesLayer({
       qty: qtyNum || 0,
       side: form.side,
       entryPrice: entryPrice || undefined,
-      onRemove: () => updateForm({ slEnabled: false }),
+      onRemove: () => updateForm({ sl: "" }),
       onDrag: (p) => updateForm({ sl: p.toFixed(pricePrecision) }),
     });
   }
@@ -975,26 +975,15 @@ export function OrderLinesLayer({
           ? "SL"
           : "LIMIT";
 
-    const live = (p: number) => {
-      // Update form so the panel input mirrors the dragging line if it
-      // happens to be the same kind. No commit yet — that fires on mouseup.
-      void p;
-    };
-    const commit = async (p: number) => {
-      const newPrice = Math.abs(p - price) < 1e-9 ? price : p;
-      if (newPrice === price) return;
-      await modifyOrder(symbol, order as Order, { price: newPrice });
-    };
-
+    // The journal cannot amend a working order, only cancel it: the line is
+    // read-only and its × cancels.
     lines.push({
       kind,
       price,
       qty: order.origQty,
       side: order.side,
       entryPrice: undefined,
-      onDrag: live,
-      onCommit: commit,
-      modifying: modifyingOrderId === order.orderId,
+      onRemove: () => void cancelOrder(symbol, order.orderId).then(tpSlResult),
     });
   }
 
@@ -1101,7 +1090,6 @@ export function OrderLinesLayer({
             onRemove: () => { if (tpPrice !== null) void setPositionTpSl(symbol, pos, { tp: null }).then(tpSlResult); },
           });
         },
-        modifying: modifyingOrderId === tpOrder?.orderId,
       });
     }
     if (effSl && effSl > 0) {
@@ -1119,18 +1107,11 @@ export function OrderLinesLayer({
           if (slPrice === null || Math.abs(p - slPrice) > 1e-9) setPending({ id: slId, price: p });
         },
         confirm: async (p) => { tpSlResult(await setPositionTpSl(symbol, pos, { sl: p })); },
-        onRemove: () => {
-          if (pending?.id === slId) setPending(null);
-          if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null }).then(tpSlResult);
-        },
+        // The journal keeps a stop on every position: no × and no "Remove".
         onContextMenu: (e) => {
           e.preventDefault();
-          setCtxMenu({
-            x: e.clientX, y: e.clientY, pos, field: "SL",
-            onRemove: () => { if (slPrice !== null) void setPositionTpSl(symbol, pos, { sl: null }).then(tpSlResult); },
-          });
+          setCtxMenu({ x: e.clientX, y: e.clientY, pos, field: "SL" });
         },
-        modifying: modifyingOrderId === slOrder?.orderId,
       });
     }
 
@@ -1311,10 +1292,10 @@ export function OrderLinesLayer({
           openPositionEdit(symbol, ctxMenu.pos);
           setCtxMenu(null);
         }}
-        onRemove={() => {
-          ctxMenu.onRemove();
+        onRemove={ctxMenu.onRemove && (() => {
+          ctxMenu.onRemove?.();
           setCtxMenu(null);
-        }}
+        })}
         onClose={() => setCtxMenu(null)}
       />
     )}
@@ -1335,7 +1316,7 @@ function PositionContextMenu({
   pos: Position;
   field: "TP" | "SL";
   onModify: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1378,12 +1359,14 @@ function PositionContextMenu({
       >
         Modify order…
       </button>
-      <button
-        onClick={onRemove}
-        className="block w-full px-3 py-2 text-left text-xs text-tv-red hover:bg-tv-panel-hover"
-      >
-        Remove
-      </button>
+      {onRemove && (
+        <button
+          onClick={onRemove}
+          className="block w-full px-3 py-2 text-left text-xs text-tv-red hover:bg-tv-panel-hover"
+        >
+          Remove
+        </button>
+      )}
     </div>,
     document.body,
   );

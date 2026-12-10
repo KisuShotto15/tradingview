@@ -89,8 +89,8 @@ function handleBack(): boolean {
   if (popBackHandler()) return true;
 
   const trading = useTradingStore.getState();
-  if (trading.apiKeyDialogOpen) {
-    trading.setApiKeyDialogOpen(false);
+  if (trading.connectDialogOpen) {
+    trading.setConnectDialogOpen(false);
     return true;
   }
   if (trading.editingPosition) {

@@ -17,9 +17,8 @@ type Tab = "positions" | "orders" | "history" | "summary" | "notifications";
 type OrderFilter = "all" | "working" | "inactive" | "filled" | "cancelled" | "rejected";
 
 export function PositionsPanel() {
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const apiSecret = useTradingStore((s) => s.apiSecret);
-  const testnet = useTradingStore((s) => s.testnet);
+  const connected = useTradingStore((s) => s.hasToken);
+  const dryRun = useTradingStore((s) => !!s.account?.dry_run);
   const exchange = useTradingStore((s) => s.exchange);
   // Account-wide, not scoped to the chart's current symbol — otherwise an
   // open position on a different symbol than the one charted would never
@@ -51,7 +50,7 @@ export function PositionsPanel() {
   const positionsCount = activePositions.length;
   const ordersCount = orders.length;
 
-  if (!apiKey || !apiSecret) return null;
+  if (!connected) return null;
 
   return (
     <div
@@ -109,7 +108,7 @@ export function PositionsPanel() {
               valueClass={unrealizedPnL >= 0 ? "text-tv-green" : "text-tv-red"}
             />
             <span className="ml-auto text-[9px] uppercase tracking-wider text-tv-text-muted">
-              {exchange} · {testnet ? "Testnet" : "Mainnet"}
+              {exchange} · via journal{dryRun ? " · dry run" : ""}
             </span>
           </div>
 
@@ -347,17 +346,23 @@ function EditTpSlPopover({
   const [tp, setTp] = useState(currentTp ? String(currentTp) : "");
   const [sl, setSl] = useState(currentSl ? String(currentSl) : "");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function save() {
-    setSaving(true);
+    // Only what changed is sent: the journal moves a stop only toward less
+    // risk and never removes one, so an untouched stop must not be resent.
+    const args: { tp?: number | null; sl?: number } = {};
     const tpNum = tp.trim() === "" ? null : parseFloat(tp);
-    const slNum = sl.trim() === "" ? null : parseFloat(sl);
-    await setPositionTpSl(symbol, position, {
-      tp: isFinite(tpNum as number) || tpNum === null ? tpNum : undefined,
-      sl: isFinite(slNum as number) || slNum === null ? slNum : undefined,
-    });
+    const slNum = parseFloat(sl);
+    if (tpNum !== currentTp && (tpNum === null || isFinite(tpNum))) args.tp = tpNum;
+    if (isFinite(slNum) && slNum !== currentSl) args.sl = slNum;
+    if (!Object.keys(args).length) return onClose();
+    setSaving(true);
+    setError(null);
+    const r = await setPositionTpSl(symbol, position, args);
     setSaving(false);
-    onClose();
+    if (r.ok) onClose();
+    else setError(r.error ?? "Refused");
   }
 
   return (
@@ -393,10 +398,11 @@ function EditTpSlPopover({
             step="any"
             value={sl}
             onChange={(e) => setSl(e.target.value)}
-            placeholder="empty = remove"
+            placeholder="moves only toward less risk"
             className="w-full rounded border border-tv-border bg-tv-bg px-2 py-1.5 font-mono text-xs tabular-nums focus:border-tv-blue"
           />
         </div>
+        {error && <p className="text-[11px] text-tv-red">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button
             onClick={onClose}
@@ -422,7 +428,6 @@ function EditTpSlPopover({
 function OrdersTable({ orders, symbol }: { orders: Order[]; symbol: string }) {
   const cancelOrder = useTradingStore((s) => s.cancelOrder);
   const [filter, setFilter] = useState<OrderFilter>("all");
-  const [editing, setEditing] = useState<number | string | null>(null);
 
   const filtered = useMemo(() => {
     return orders.filter((o) => {
@@ -532,13 +537,6 @@ function OrdersTable({ orders, symbol }: { orders: Order[]; symbol: string }) {
                   {(o.status === "NEW" || o.status === "PARTIALLY_FILLED") && (
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => setEditing(o.orderId)}
-                        title="Edit order"
-                        className="rounded p-0.5 text-tv-text-muted hover:bg-tv-bg hover:text-tv-text"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                      <button
                         onClick={() => void cancelOrder(symbol, o.orderId)}
                         title="Cancel order"
                         className="rounded p-0.5 text-tv-text-muted hover:bg-tv-red/15 hover:text-tv-red"
@@ -547,127 +545,12 @@ function OrdersTable({ orders, symbol }: { orders: Order[]; symbol: string }) {
                       </button>
                     </div>
                   )}
-                  {editing === o.orderId && (
-                    <EditOrderPopover
-                      order={o}
-                      symbol={symbol}
-                      onClose={() => setEditing(null)}
-                    />
-                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-    </div>
-  );
-}
-
-/** Edit a still-working order's price/quantity (cancel + re-post, same as
- *  drag-to-modify on the chart) and, optionally, the symbol's leverage —
- *  leverage lives on the symbol/account, not on the order itself, so this
- *  changes what any position opened from this or a future order will use,
- *  not just this one. Exported for reuse by the mobile Trade screen. */
-export function EditOrderPopover({
-  order, symbol, onClose,
-}: { order: Order; symbol: string; onClose: () => void }) {
-  const modifyOrder = useTradingStore((s) => s.modifyOrder);
-  const setLeverage = useTradingStore((s) => s.setLeverage);
-  const currentLeverage = useTradingStore((s) => s.form.leverage);
-  const isTrigger = order.type === "STOP_MARKET" || order.type === "TAKE_PROFIT_MARKET";
-  const currentPrice = isTrigger ? order.stopPrice ?? 0 : order.price;
-  const [price, setPrice] = useState(String(currentPrice));
-  const [qty, setQty] = useState(String(order.origQty));
-  const [leverage, setLeverageInput] = useState(String(currentLeverage));
-  const [saving, setSaving] = useState(false);
-
-  async function save() {
-    setSaving(true);
-    const priceNum = parseFloat(price);
-    const qtyNum = parseFloat(qty);
-    const leverageNum = parseInt(leverage, 10);
-    const patch: { price?: number; quantity?: number } = {};
-    if (isFinite(priceNum) && priceNum > 0 && priceNum !== currentPrice) patch.price = priceNum;
-    if (isFinite(qtyNum) && qtyNum > 0 && qtyNum !== order.origQty) patch.quantity = qtyNum;
-    if (patch.price !== undefined || patch.quantity !== undefined) {
-      await modifyOrder(symbol, order, patch);
-    }
-    if (order.isPerp && isFinite(leverageNum) && leverageNum > 0 && leverageNum !== currentLeverage) {
-      await setLeverage(symbol, leverageNum);
-    }
-    setSaving(false);
-    onClose();
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-72 space-y-3 rounded-lg border border-tv-border bg-tv-panel p-4"
-      >
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">Edit order — {order.symbol}</span>
-          <button onClick={onClose} className="text-tv-text-muted hover:text-tv-text">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase text-tv-text-muted">
-            {isTrigger ? "Trigger price" : "Limit price"}
-          </label>
-          <input
-            type="number"
-            step="any"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            className="w-full rounded border border-tv-border bg-tv-bg px-2 py-1.5 font-mono text-xs tabular-nums focus:border-tv-blue"
-          />
-        </div>
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase text-tv-text-muted">Quantity</label>
-          <input
-            type="number"
-            step="any"
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            className="w-full rounded border border-tv-border bg-tv-bg px-2 py-1.5 font-mono text-xs tabular-nums focus:border-tv-blue"
-          />
-        </div>
-        {order.isPerp && (
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase text-tv-text-muted">
-              Leverage (applies to the symbol, not just this order)
-            </label>
-            <input
-              type="number"
-              step="1"
-              min="1"
-              value={leverage}
-              onChange={(e) => setLeverageInput(e.target.value)}
-              className="w-full rounded border border-tv-border bg-tv-bg px-2 py-1.5 font-mono text-xs tabular-nums focus:border-tv-blue"
-            />
-          </div>
-        )}
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            onClick={onClose}
-            className="rounded px-3 py-1 text-xs text-tv-text-muted hover:bg-tv-panel-hover"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={save}
-            disabled={saving}
-            className="rounded bg-tv-blue px-3 py-1 text-xs font-semibold text-white hover:bg-tv-blue/90 disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Apply"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

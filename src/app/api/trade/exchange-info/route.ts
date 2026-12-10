@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { bybitGetInstrumentPublic } from "@/lib/exchanges/bybit";
-import { bitgetGetContractPublic } from "@/lib/exchanges/bitget";
+import { bitgetGetContractPublic, bybitGetInstrumentPublic } from "@/lib/exchanges/instrument";
 
 /**
  * GET /api/trade/exchange-info?symbol=BTCUSDT&testnet=true

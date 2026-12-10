@@ -16,15 +16,14 @@ export function BuySellOverlay() {
   const setSidebarTab = useChartStore((s) => s.setRightSidebarTab);
   const setTradingPanelOpen = useTradingStore((s) => s.setTradingPanelOpen);
   const updateForm = useTradingStore((s) => s.updateForm);
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const placeOrder = useTradingStore((s) => s.placeOrder);
-  const isLoading = useTradingStore((s) => s.isLoading);
+  // Every order needs a stop, a target and the journal's checklist, so there
+  // is no one-click market order any more: a click opens the ticket.
+  const connected = useTradingStore((s) => s.hasToken);
 
   const panelOpen = sidebarTab === "trade";
 
   const [bid, setBid] = useState<number | null>(null);
   const [ask, setAsk] = useState<number | null>(null);
-  const [flash, setFlash] = useState<"buy" | "sell" | null>(null);
 
   useEffect(() => {
     // Quote from the venue the chart is actually on — otherwise a Bybit chart
@@ -61,15 +60,7 @@ export function BuySellOverlay() {
     togglePanel(true);
   }
 
-  /** Double click: skip the ticket and send a market order straight away. */
-  async function quickOrder(side: "BUY" | "SELL") {
-    if (!apiKey || isLoading) return;
-    setFlash(side === "BUY" ? "buy" : "sell");
-    setTimeout(() => setFlash(null), 300);
-    await placeOrder(symbol, { side, type: "MARKET" });
-  }
-
-  if (!apiKey) return null;
+  if (!connected) return null;
 
   return (
     <div className="pointer-events-auto flex items-center gap-1">
@@ -88,11 +79,10 @@ export function BuySellOverlay() {
 
       <button
         onClick={() => openTicket("BUY")}
-        onDoubleClick={() => quickOrder("BUY")}
-        title="Click to open a buy ticket · double-click for an instant market buy"
+        title="Open a buy ticket"
         className={cn(
           "flex flex-col items-center rounded px-2 py-0.5 text-[9px] font-semibold text-white transition-all",
-          flash === "buy" ? "scale-95 bg-tv-blue/60" : "bg-tv-blue hover:bg-tv-blue/80",
+          "bg-tv-blue hover:bg-tv-blue/80",
         )}
       >
         <span>Buy</span>
@@ -101,11 +91,10 @@ export function BuySellOverlay() {
 
       <button
         onClick={() => openTicket("SELL")}
-        onDoubleClick={() => quickOrder("SELL")}
-        title="Click to open a sell ticket · double-click for an instant market sell"
+        title="Open a sell ticket"
         className={cn(
           "flex flex-col items-center rounded px-2 py-0.5 text-[9px] font-semibold text-white transition-all",
-          flash === "sell" ? "scale-95 bg-tv-red/60" : "bg-tv-red hover:bg-tv-red/80",
+          "bg-tv-red hover:bg-tv-red/80",
         )}
       >
         <span>Sell</span>

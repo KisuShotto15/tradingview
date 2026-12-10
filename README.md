@@ -19,8 +19,8 @@ Datos de mercado públicos de **Binance** y **Bybit** (REST + WebSocket), más a
 - 📐 **Indicadores client-side**: EMA, RSI, MACD, OBV, ADX, Squeeze Momentum, VuManChu, key levels
 - ✏️ **Herramientas de dibujo** persistidas por usuario: tendencias, Fibonacci, canales,
   pitchfork, XABCD, posiciones long/short, texto y anotaciones
-- 💹 **Trading real** contra Binance y Bybit: órdenes, TP/SL arrastrables sobre el chart,
-  apalancamiento, modo hedge
+- 💹 **Trading real** a través del gateway del trade journal (Binance y Bitget): el journal
+  guarda las claves, calcula el tamaño y aplica las reglas; TP/SL arrastrables sobre el chart
 - 👁️ **Watchlists** con banderas de color, secciones y precios en vivo
 - 🔔 **Alertas** por nivel y por dibujo
 - ⏪ **Replay** barra por barra
@@ -37,9 +37,9 @@ npm run dev
 
 Abre [http://localhost:3000](http://localhost:3000).
 
-Los datos de mercado no necesitan claves. El trading privado usa las claves de API que
-cada usuario introduce en la interfaz: se envían por petición y **no** se guardan en el
-servidor. Supabase sí es obligatorio — sin él fallan la autenticación y la sincronización.
+Los datos de mercado no necesitan claves. El trading pasa por el trade journal: se pega su
+token en la interfaz y las claves de los exchanges quedan en su bóveda, nunca en esta app.
+Supabase sí es obligatorio — sin él fallan la autenticación y la sincronización.
 
 ## 🛠️ Stack
 

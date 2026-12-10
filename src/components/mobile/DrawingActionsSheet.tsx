@@ -56,8 +56,7 @@ export function DrawingActionsSheet({
   const { remove, duplicate, update } = useDrawings();
   const openSheet = useMobileStore((s) => s.openSheet);
   const setTab = useMobileStore((s) => s.setTab);
-  const apiKey = useTradingStore((s) => s.apiKey);
-  const apiSecret = useTradingStore((s) => s.apiSecret);
+  const connected = useTradingStore((s) => s.isConnected);
   const updateForm = useTradingStore((s) => s.updateForm);
 
   const isPosition = drawing.kind === "long" || drawing.kind === "short";
@@ -65,7 +64,6 @@ export function DrawingActionsSheet({
   const alertOn = !!drawing.alert?.enabled;
   const hidden = drawing.hidden ?? false;
   const locked = drawing.locked ?? false;
-  const connected = !!(apiKey && apiSecret);
 
   /** Run an action, then get out of the way. */
   const act = (fn: () => void) => () => {
@@ -158,14 +156,13 @@ export function DrawingActionsSheet({
           <Row
             icon={<TrendingUp className="h-5 w-5" />}
             disabled={!connected}
-            hint={connected ? undefined : "Connect an exchange to create orders"}
+            hint={connected ? undefined : "Connect the trade journal to create orders"}
             onClick={act(() => {
               if (drawing.kind !== "long" && drawing.kind !== "short") return;
               updateForm({
                 side: drawing.kind === "long" ? "BUY" : "SELL",
                 type: "LIMIT",
                 price: drawing.entry.toString(),
-                stopPrice: "",
                 slEnabled: true,
                 sl: drawing.stop.toString(),
                 tpEnabled: true,

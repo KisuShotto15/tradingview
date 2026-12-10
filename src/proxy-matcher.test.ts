@@ -47,11 +47,7 @@ describe("proxy matcher", () => {
     expect(runs("/api/coingecko?id=bitcoin")).toBe(false);
   });
 
-  it("skips every /api/trade route — they carry requireSession() instead", () => {
-    expect(runs("/api/trade/sync?symbol=BTCUSDT.P")).toBe(false);
-    expect(runs("/api/trade/order")).toBe(false);
-    expect(runs("/api/trade/balance")).toBe(false);
-    expect(runs("/api/trade/positions")).toBe(false);
+  it("skips /api/trade/exchange-info, public and CDN-cached", () => {
     expect(runs("/api/trade/exchange-info")).toBe(false);
   });
 

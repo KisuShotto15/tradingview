@@ -4,20 +4,19 @@ import { reportError } from "@/lib/monitoring/report";
 import { Component, useState, type ReactNode } from "react";
 import { Check, RefreshCw, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/lib/format";
-import { useJournalStatus } from "@/hooks/useJournalStatus";
-import { journalBase, journalToken, setJournalToken } from "@/lib/journal/client";
+import type { JournalStatus } from "@/lib/journal/client";
+import { useTradingStore } from "@/lib/store/trading-store";
+import { useChartStore } from "@/lib/store/chart-store";
+import { JournalTokenForm } from "@/components/trading/JournalConnect";
 import { blockReasons, normalizeGates } from "@/lib/journal/gates";
 
 /**
- * Read-only view of the trade journal's guardian.
- *
- * Stage 1 of the integration: this panel renders the verdict the journal's
- * gateway already reached and can change nothing. Execution still goes through
- * the journal's own terminal — see CLAUDE.md, "Trade journal integration".
+ * The trade journal's guardian: the verdict its gateway reached, the day's
+ * numbers and the positions it watches. Orders themselves are placed from the
+ * order panel, through the same gateway — see CLAUDE.md, "Trade journal
+ * integration".
  */
 export function JournalPanel() {
   return (
@@ -57,52 +56,24 @@ class PanelBoundary extends Component<{ children: ReactNode }, { failed: boolean
 }
 
 function JournalPanelBody() {
-  const [token, setToken] = useState(() => journalToken());
-  const [draft, setDraft] = useState("");
-  const { status, error, unauthorized, loading, refresh } = useJournalStatus(
-    token.length > 0,
-  );
-
-  function saveToken(value: string) {
-    const t = value.trim();
-    setJournalToken(t);
-    setToken(t);
-    setDraft("");
-    refresh();
+  // One poll for the whole app: the trading sync reads `/exec/status` for the
+  // chart's orders and positions, and this panel renders the same snapshot.
+  const hasToken = useTradingStore((s) => s.hasToken);
+  const status = useTradingStore((s) => s.status) as JournalStatus | null;
+  const error = useTradingStore((s) => (s.isConnected ? null : s.lastError));
+  const syncAccount = useTradingStore((s) => s.syncAccount);
+  const disconnect = useTradingStore((s) => s.disconnect);
+  const symbol = useChartStore((s) => s.symbol);
+  const [loading, setLoading] = useState(false);
+  function refresh() {
+    setLoading(true);
+    void syncAccount(symbol, true).finally(() => setLoading(false));
   }
 
-  if (!token || unauthorized) {
+  if (!hasToken) {
     return (
-      <div className="flex h-full flex-col gap-3 p-4 text-xs">
-        <p className="text-tv-text-muted">
-          {unauthorized
-            ? "The journal rejected this token."
-            : "Connect the trade journal to see the guardian here."}
-        </p>
-        <p className="text-[10px] leading-relaxed text-tv-text-dim">
-          Sign in at the journal, then copy <code>tj_jwt</code> from its
-          localStorage. This is a different origin, so the session does not
-          carry over on its own.
-        </p>
-        <Input
-          type="password"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && saveToken(draft)}
-          placeholder="Paste the journal token"
-          className="bg-tv-bg"
-        />
-        <Button
-          size="sm"
-          disabled={!draft.trim()}
-          onClick={() => saveToken(draft)}
-          className="bg-tv-blue hover:bg-tv-blue/90"
-        >
-          Connect
-        </Button>
-        <p className="mt-auto truncate text-[10px] text-tv-text-dim">
-          {journalBase()}
-        </p>
+      <div className="flex h-full flex-col p-4">
+        <JournalTokenForm />
       </div>
     );
   }
@@ -262,7 +233,7 @@ function JournalPanelBody() {
         </div>
 
         <button
-          onClick={() => saveToken("")}
+          onClick={disconnect}
           className="self-start text-[10px] text-tv-text-dim underline hover:text-tv-text"
         >
           Disconnect journal

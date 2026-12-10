@@ -65,13 +65,9 @@ export async function proxy(request: NextRequest) {
  * what actually makes that work; gating them behind auth bought nothing
  * anyway, since the data they return is public.
  *
- * `/api/trade/*` is excluded too, but it is NOT unprotected: those routes sign
- * requests against a real exchange, so each one now calls `requireSession()`
- * (src/lib/supabase/require-session.ts)
- * as its first statement instead. Same JWT check, same locked door — but one
- * Function invocation per request rather than two, which on the 2s account
- * poll is the difference that matters. Any new route under that prefix has to
- * carry the guard itself; the matcher no longer covers it.
+ * `/api/trade/*` is excluded too. The one route left under it,
+ * `exchange-info`, is public symbol metadata with long cache headers; orders
+ * go to the trade journal's Worker, never through this app.
  *
  * What stays matched is page navigation, which is what the /login redirect is
  * actually for.

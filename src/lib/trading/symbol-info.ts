@@ -70,7 +70,8 @@ export async function getSymbolInfo(
  * trading should pass `enabled` and not ask otherwise.
  */
 export function useSymbolInfo(symbol: string, enabled = true): SymbolInfo {
-  const testnet = useTradingStore((s) => s.testnet);
+  // Orders go through the journal, which trades production accounts.
+  const testnet = false;
   const exchange = useTradingStore((s) => s.exchange);
   const [info, setInfo] = useState<SymbolInfo>(() => {
     const cached = CACHE.get(`${cleanSymbol(symbol)}|${testnet}|${exchange}`);
