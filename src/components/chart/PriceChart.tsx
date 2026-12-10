@@ -67,6 +67,7 @@ import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Copy, Eraser, Maximize2, S
 import { IndicatorPill } from "./IndicatorPill";
 import { MeasureOverlay } from "./MeasureOverlay";
 import { DrawingsLayer } from "./drawings/DrawingsLayer";
+import { DrawingFillsUnderlay } from "./drawings/DrawingFillsUnderlay";
 import { PlacementPreview, MagnetIndicator } from "./PlacementPreview";
 import { OrderLinesLayer } from "@/components/trading/OrderLinesLayer";
 import { BuySellOverlay } from "@/components/trading/BuySellOverlay";
@@ -5462,6 +5463,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         aria-hidden
         className="pointer-events-none absolute left-0 top-0 z-30 -ml-[11px] -mt-[11px] h-[22px] w-[22px] rounded-full border-2 border-white bg-white/50 opacity-0 shadow-[0_1px_4px_rgba(0,0,0,0.55)]"
       />
+      <DrawingFillsUnderlay series={candleSeriesRef.current} symbol={symbol} />
       <DrawingsLayer
         symbol={symbol}
         chart={chartRef.current}

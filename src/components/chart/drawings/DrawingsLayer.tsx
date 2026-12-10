@@ -5,8 +5,9 @@ import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { drawingInLayout } from "@/lib/chart/saved-layouts";
 import { useChartStore } from "@/lib/store/chart-store";
-import { logicalToX, timeToX, timeframeToSeconds } from "@/lib/chart/coords";
+import { timeToX, timeframeToSeconds } from "@/lib/chart/coords";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
+import { positionBox } from "@/lib/chart/position-box";
 import type { Drawing } from "@/lib/drawings/types";
 import { HLineDraw } from "./HLineDraw";
 import { VLineDraw } from "./VLineDraw";
@@ -265,18 +266,9 @@ function renderDrawing(args: RenderArgs) {
     }
     case "long":
     case "short": {
-      const xA = timeToX(chart, Number(d.timeA), globalCandlesRef.current, _intervalSec);
-      const yEntry = candleSeries.priceToCoordinate(d.entry);
-      const yStop = candleSeries.priceToCoordinate(d.stop);
-      const yTarget = candleSeries.priceToCoordinate(d.target);
-      if (xA === null || yEntry === null || yStop === null || yTarget === null) {
-        return null;
-      }
-      const barSpan = Math.max(1, (Number(d.timeB) - Number(d.timeA)) / _intervalSec);
-      const logicalA = chart.timeScale().coordinateToLogical(xA);
-      const xB = logicalA !== null
-        ? (logicalToX(chart, logicalA + barSpan) ?? xA + barSpan * 8)
-        : (timeToX(chart, Number(d.timeB), globalCandlesRef.current, _intervalSec) ?? xA + 100);
+      const box = positionBox(chart, candleSeries, d, globalCandlesRef.current, _intervalSec);
+      if (!box) return null;
+      const { xA, xB, yEntry, yStop, yTarget } = box;
       return (
         <PositionDraw
           key={d.id}
