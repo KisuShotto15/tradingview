@@ -22,6 +22,10 @@ test("holding the timeframe chip previews its neighbours and the wheel follows t
     const chip = page.locator('button[aria-label^="Timeframe"]');
     const box = await chip.boundingBox();
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.evaluate(() => {
+      window.__ticks = 0;
+      navigator.vibrate = () => { window.__ticks++; return true; };
+    });
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.waitForTimeout(150);
@@ -42,6 +46,12 @@ test("holding the timeframe chip previews its neighbours and the wheel follows t
     await page.mouse.move(x, y - 26, { steps: 4 });
     const moved = await rowsOf(page);
     assert.strictEqual(moved["0"], next, "one step up brings the next value to the centre");
+    assert.strictEqual(await page.evaluate(() => window.__ticks), 1, "one vibration for the value change");
+
+    // Two more values, one move each: a vibration for each.
+    await page.mouse.move(x, y - 52, { steps: 2 });
+    await page.mouse.move(x, y - 78, { steps: 2 });
+    assert.strictEqual(await page.evaluate(() => window.__ticks), 3, "a vibration per value passed");
     await page.mouse.up();
     await page.waitForTimeout(400);
     assert.strictEqual(await page.locator("[data-chip-wheel]").count(), 0, "the wheel closes after settling");

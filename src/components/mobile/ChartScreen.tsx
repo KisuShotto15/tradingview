@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LayoutTemplate, Layers, Magnet, MoreHorizontal, Pencil, Redo2, Rewind, Undo2 } from "lucide-react";
 import { useChartStore } from "@/lib/store/chart-store";
@@ -244,6 +244,34 @@ const WHEEL_ROWS = 2;
 const WHEEL_SETTLE_MS = 160;
 /** Vertical travel past which a press is a slide, never a tap. */
 const WHEEL_SLOP_PX = 8;
+/** Length of the vibration per value: 8ms was below what many phone motors
+ *  can render, so most steps were felt as nothing. */
+const WHEEL_TICK_MS = 12;
+
+
+/**
+ * Text widths for sizing the wheel, measured on one shared canvas and cached
+ * per font and label: measuring a whole watchlist on every press, with a new
+ * canvas each time, was work done right as the gesture began.
+ */
+let measureCtx: CanvasRenderingContext2D | null = null;
+const widthCache = new Map<string, number>();
+function textWidth(font: string, text: string): number {
+  const key = `${font}|${text}`;
+  const hit = widthCache.get(key);
+  if (hit !== undefined) return hit;
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return 0;
+  measureCtx.font = font;
+  const w = measureCtx.measureText(text).width;
+  widthCache.set(key, w);
+  return w;
+}
+
+/** Moves the open wheel to a fractional position; `settling` animates it. */
+type WheelApply = (pos: number, settling: boolean) => void;
+
+type WheelOpen = { key: number; labels: string[]; start: number; x: number; y: number; w: number };
 
 function SwipeChip<T extends string>({
   values, current, format, onCommit, onTap, ariaLabel, compact,
@@ -270,16 +298,22 @@ function SwipeChip<T extends string>({
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const previewRef = useRef<number | null>(null);
   /**
-   * The open wheel: its fractional position (`wheelPos`), whether it is
-   * settling after release, and where and how wide to draw it. Null when
-   * closed.
+   * The open wheel's fixed part — its labels, where it opened and how wide it
+   * is — set once per press. Its position is **not** React state: it changes
+   * on every pointer move, and re-rendering the chip and the wheel for each
+   * one is what made the wheel lag behind the finger. `applyRef` moves it
+   * imperatively, at most once per animation frame.
    */
-  const [wheel, setWheel] = useState<{
-    pos: number; settling: boolean; x: number; y: number; w: number;
-  } | null>(null);
+  const [wheel, setWheel] = useState<WheelOpen | null>(null);
+  const wheelOpenRef = useRef(false);
+  const applyRef = useRef<WheelApply | null>(null);
+  const pendingPos = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const keyRef = useRef(0);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
   }, []);
   const label = format(previewIdx !== null ? list[previewIdx] ?? current : current);
 
@@ -293,7 +327,8 @@ function SwipeChip<T extends string>({
    * as turning a wheel, which is how it behaves.
    *
    * `prev` holds the value being replaced and is cleared when the animation
-   * ends, so only one label is in the DOM at rest.
+   * ends, so only one label is in the DOM at rest. Skipped while the wheel is
+   * open: the wheel covers the chip and already shows the motion.
    */
   const [prev, setPrev] = useState<{ label: string; dir: 1 | -1 } | null>(null);
   const dirRef = useRef<1 | -1>(1);
@@ -303,15 +338,32 @@ function SwipeChip<T extends string>({
     if (label === labelRef.current) return;
     const outgoing = labelRef.current;
     labelRef.current = label;
+    if (wheelOpenRef.current) return;
     setPrev({ label: outgoing, dir: dirRef.current });
     const id = setTimeout(() => setPrev(null), SWIPE_ANIM_MS);
     return () => clearTimeout(id);
   }, [label]);
 
+  const moveWheel = (pos: number) => {
+    pendingPos.current = pos;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const p = pendingPos.current;
+      if (p !== null) applyRef.current?.(p, false);
+    });
+  };
+
   const settle = (pos: number) => {
-    setWheel((w) => (w ? { ...w, pos, settling: true } : w));
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    pendingPos.current = null;
+    applyRef.current?.(pos, true);
     if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setWheel(null), WHEEL_SETTLE_MS);
+    closeTimer.current = setTimeout(() => {
+      wheelOpenRef.current = false;
+      setWheel(null);
+    }, WHEEL_SETTLE_MS);
   };
 
   return (
@@ -330,8 +382,9 @@ function SwipeChip<T extends string>({
       )}
       style={{ touchAction: "none" }}
       onPointerDown={(e) => {
-        const idx = list.indexOf(current);
-        startRef.current = { x: e.clientX, y: e.clientY, idx: idx < 0 ? 0 : idx };
+        const found = list.indexOf(current);
+        const idx = found < 0 ? 0 : found;
+        startRef.current = { x: e.clientX, y: e.clientY, idx };
         swipedRef.current = false;
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -339,21 +392,21 @@ function SwipeChip<T extends string>({
           /* capture is a nicety; touch captures implicitly anyway */
         }
         setActive(true);
-        // The wheel is as wide as the longest value it can show, measured
-        // once per press, so it does not change width as it turns.
+        // The wheel is as wide as the longest value it can show, so it does
+        // not change width as it turns.
         const r = e.currentTarget.getBoundingClientRect();
+        const labels = list.map(format);
         let w = r.width;
         try {
-          const ctx = document.createElement("canvas").getContext("2d");
-          if (ctx) {
-            ctx.font = getComputedStyle(e.currentTarget).font;
-            for (const v of list) w = Math.max(w, ctx.measureText(format(v)).width + 28);
-          }
+          const font = getComputedStyle(e.currentTarget).font;
+          for (const l of labels) w = Math.max(w, textWidth(font, l) + 28);
         } catch {
           /* fall back to the chip's own width */
         }
         if (closeTimer.current) clearTimeout(closeTimer.current);
-        setWheel({ pos: idx < 0 ? 0 : idx, settling: false, x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.ceil(w) });
+        wheelOpenRef.current = true;
+        keyRef.current += 1;
+        setWheel({ key: keyRef.current, labels, start: idx, x: r.left + r.width / 2, y: r.top + r.height / 2, w: Math.ceil(w) });
       }}
       onPointerMove={(e) => {
         const s = startRef.current;
@@ -364,17 +417,19 @@ function SwipeChip<T extends string>({
         if (!swipedRef.current && Math.abs(dx) > Math.abs(dy)) return;
         if (Math.abs(dy) > WHEEL_SLOP_PX) swipedRef.current = true;
         const pos = wheelPos(s.idx, dy, list.length, WHEEL_STEP_PX);
-        setWheel((w) => (w ? { ...w, pos, settling: false } : w));
+        moveWheel(pos);
         const idx = wheelIndexAt(pos, list.length);
         const shown = previewRef.current ?? s.idx;
         if (idx === shown) return;
+        // A tick for every value that reaches the centre, fired here in the
+        // event itself (iOS only plays its fallback from an input handler).
+        hapticTick(WHEEL_TICK_MS);
         // Recorded before the value changes, so the slide animation knows
         // which way to go: up the list slides up, down slides down.
         dirRef.current = idx > shown ? 1 : -1;
         swipedRef.current = true;
         previewRef.current = idx;
         setPreviewIdx(idx);
-        hapticTick();
       }}
       /*
        * The slide commits here, but a tap deliberately does not: it waits for
@@ -438,11 +493,7 @@ function SwipeChip<T extends string>({
         {label}
       </span>
       {wheel && typeof document !== "undefined" && createPortal(
-        <ChipWheel
-          labels={list.map(format)}
-          wheel={wheel}
-          compact={compact}
-        />,
+        <ChipWheel key={wheel.key} open={wheel} applyRef={applyRef} compact={compact} />,
         document.body,
       )}
     </button>
@@ -457,47 +508,63 @@ function SwipeChip<T extends string>({
  * toolbar scrolls sideways and would clip anything taller than itself, and
  * `pointer-events: none` so the chip under it keeps the gesture.
  *
+ * Rendered once per press and then moved by `applyRef`, which writes only
+ * `transform` and `opacity` on the rows near the centre — no React render
+ * while the finger moves. `memo` keeps the chip's own renders (the preview
+ * label changing) from reaching it.
+ *
  * Opaque, not blurred: a blurred element over a chart that repaints every
  * frame costs a blur per frame (see "Gesture performance" in CLAUDE.md).
  */
-function ChipWheel({ labels, wheel, compact }: {
-  labels: string[];
-  wheel: { pos: number; settling: boolean; x: number; y: number; w: number };
+const ChipWheel = memo(function ChipWheel({ open, applyRef, compact }: {
+  open: WheelOpen;
+  applyRef: React.RefObject<WheelApply | null>;
   compact?: boolean;
 }) {
   const H = WHEEL_STEP_PX;
   const rows = WHEEL_ROWS * 2 + 1;
-  const lo = Math.max(0, Math.floor(wheel.pos) - WHEEL_ROWS - 1);
-  const hi = Math.min(labels.length - 1, Math.ceil(wheel.pos) + WHEEL_ROWS + 1);
-  const ease = wheel.settling
-    ? `transform ${WHEEL_SETTLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity ${WHEEL_SETTLE_MS}ms ease-out`
-    : "none";
-  const items = [];
-  for (let i = lo; i <= hi; i++) {
-    const d = i - wheel.pos;
-    const a = Math.abs(d);
-    items.push(
-      <div
-        key={i}
-        data-wheel-offset={Math.round(d)}
-        className={cn(
-          "absolute inset-x-0 flex items-center justify-center whitespace-nowrap font-semibold",
-          compact ? "text-xs" : "text-sm",
-          Math.round(d) === 0 ? "text-tv-text" : "text-tv-text-muted",
-        )}
-        style={{
-          top: WHEEL_ROWS * H,
-          height: H,
-          transform: `translateY(${d * H}px) scale(${1 - Math.min(a, WHEEL_ROWS) * 0.08})`,
-          opacity: a > WHEEL_ROWS + 0.5 ? 0 : Math.max(0.2, 1 - a * 0.35),
-          transition: ease,
-          willChange: "transform",
-        }}
-      >
-        {labels[i]}
-      </div>,
-    );
-  }
+  const itemsRef = useRef<(HTMLDivElement | null)[]>([]);
+
+  useLayoutEffect(() => {
+    const n = open.labels.length;
+    let shown: [number, number] = [0, -1];
+    const apply: WheelApply = (pos, settling) => {
+      const lo = Math.max(0, Math.floor(pos) - WHEEL_ROWS - 1);
+      const hi = Math.min(n - 1, Math.ceil(pos) + WHEEL_ROWS + 1);
+      const transition = settling
+        ? `transform ${WHEEL_SETTLE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity ${WHEEL_SETTLE_MS}ms ease-out`
+        : "none";
+      // Rows that left the window are hidden, not removed.
+      for (let i = shown[0]; i <= shown[1]; i++) {
+        if (i >= lo && i <= hi) continue;
+        const el = itemsRef.current[i];
+        if (!el) continue;
+        el.style.transition = "none";
+        el.style.opacity = "0";
+        el.removeAttribute("data-wheel-offset");
+      }
+      for (let i = lo; i <= hi; i++) {
+        const el = itemsRef.current[i];
+        if (!el) continue;
+        const d = i - pos;
+        const a = Math.abs(d);
+        const centre = Math.round(d) === 0;
+        el.style.transition = transition;
+        el.style.transform = `translate3d(0, ${d * H}px, 0) scale(${1 - Math.min(a, WHEEL_ROWS) * 0.08})`;
+        el.style.opacity = String(a > WHEEL_ROWS + 0.5 ? 0 : Math.max(0.2, 1 - a * 0.35));
+        el.dataset.wheelOffset = String(Math.round(d));
+        el.classList.toggle("text-tv-text", centre);
+        el.classList.toggle("text-tv-text-muted", !centre);
+      }
+      shown = [lo, hi];
+    };
+    apply(open.start, false);
+    applyRef.current = apply;
+    return () => {
+      if (applyRef.current === apply) applyRef.current = null;
+    };
+  }, [open, applyRef, H]);
+
   return (
     <div
       aria-hidden
@@ -505,9 +572,9 @@ function ChipWheel({ labels, wheel, compact }: {
       className="pointer-events-none fixed z-[70] overflow-hidden rounded-md border border-tv-border bg-tv-panel shadow-xl"
       style={{
         // Kept on screen: the symbol chip sits at the toolbar's left edge.
-        left: Math.max(4, Math.min(window.innerWidth - wheel.w - 4, wheel.x - wheel.w / 2)),
-        top: wheel.y - (rows * H) / 2,
-        width: wheel.w,
+        left: Math.max(4, Math.min(window.innerWidth - open.w - 4, open.x - open.w / 2)),
+        top: open.y - (rows * H) / 2,
+        width: open.w,
         height: rows * H,
         animation: "chip-wheel-in 120ms ease-out",
       }}
@@ -516,7 +583,19 @@ function ChipWheel({ labels, wheel, compact }: {
         className="absolute inset-x-1 rounded bg-tv-panel-hover"
         style={{ top: WHEEL_ROWS * H, height: H }}
       />
-      {items}
+      {open.labels.map((l, i) => (
+        <div
+          key={i}
+          ref={(el) => { itemsRef.current[i] = el; }}
+          className={cn(
+            "absolute inset-x-0 flex items-center justify-center whitespace-nowrap font-semibold text-tv-text-muted",
+            compact ? "text-xs" : "text-sm",
+          )}
+          style={{ top: WHEEL_ROWS * H, height: H, opacity: 0, willChange: "transform, opacity" }}
+        >
+          {l}
+        </div>
+      ))}
     </div>
   );
-}
+});
