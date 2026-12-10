@@ -78,7 +78,7 @@ export function DrawingAxisLabels({
         map.delete(id);
       }
     }
-  }, [candleSeries, drawings, symbol]);
+  }, [candleSeries, drawings, symbol, layoutId]);
 
   useEffect(() => {
     const map = linesRef.current;

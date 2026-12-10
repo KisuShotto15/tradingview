@@ -49,7 +49,7 @@ export function VLineDraw({
     chart,
     candleSeries,
     container,
-    (orig, dt, _dp) => ({ time: orig.time + dt }),
+    (orig, dt) => ({ time: orig.time + dt }),
     () => {
       const c = useDrawingsStore.getState().drawings.find((d) => d.id === drawing.id);
       return c && c.kind === "vline" ? (c as VLineDrawing) : null;

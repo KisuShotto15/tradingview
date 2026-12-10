@@ -146,6 +146,7 @@ export function PositionDraw({
       // from a hover (without a separate prior click) never shows the
       // selected-only UI (R:R, inner stats) during the whole drag.
       onSelect();
+      // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
       snap();
       const intervalSec = timeframeToSeconds(useChartStore.getState().timeframe);
       document.body.style.cursor = resizesWidth ? "move" : "ns-resize";
@@ -187,6 +188,7 @@ export function PositionDraw({
           }
         },
         onEnd(moved) {
+          // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
           if (moved) commitEnd();
         },
       });
@@ -202,6 +204,7 @@ export function PositionDraw({
     onSelect();
     snap();
     const intervalSec = timeframeToSeconds(useChartStore.getState().timeframe);
+    // eslint-disable-next-line react-hooks/immutability -- runs in a pointer handler, not during render
     document.body.style.cursor = "ew-resize";
     beginPointerDrag(e, {
       onMove(ev) {

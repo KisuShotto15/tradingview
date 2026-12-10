@@ -17,7 +17,6 @@ function candle(time: number, price: number, volume: number): Candle {
   };
 }
 
-const DAY = 86400;
 const UTC = (y: number, m: number, d: number, h = 0, min = 0) =>
   Date.UTC(y, m - 1, d, h, min) / 1000;
 

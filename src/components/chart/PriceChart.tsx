@@ -64,7 +64,7 @@ import {
   DEFAULT_CHART_COLORS,
 } from "@/lib/store/chart-store";
 import { formatPrice, formatVolume, priceFormatFor, axisPriceFormatter } from "@/lib/format";
-import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Copy, Eraser, Maximize2, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Copy, Eraser, Maximize2, Settings2, Trash2 } from "lucide-react";
 import { IndicatorPill } from "./IndicatorPill";
 import { MeasureOverlay } from "./MeasureOverlay";
 import { DrawingsLayer } from "./drawings/DrawingsLayer";
@@ -2288,7 +2288,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     };
     el.addEventListener("wheel", onWheel, { passive: false, capture: true });
     return () => el.removeEventListener("wheel", onWheel, { capture: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   // Collapse/expand sub-panes (dblclick on empty chart background).
@@ -2714,7 +2714,6 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (indicators.squeeze) {
       const paneIndex = panelIndexFor("squeeze");
       ensurePane(paneIndex);
-      const sqStyle = useChartStore.getState().squeezeStyle;
       // HistogramSeries with per-bar 4 colors (Pine logic) for both modes —
       // the visible result is the colored fill from baseline (0) to value.
       squeezeHistRef.current = chartRef.current.addSeries(
@@ -3035,7 +3034,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     if (vmcObRef.current) vmcObRef.current.applyOptions({ visible: v("vumanchu") });
     if (vmcOsRef.current) vmcOsRef.current.applyOptions({ visible: v("vumanchu") });
     if (vmcZeroRef.current) vmcZeroRef.current.applyOptions({ visible: v("vumanchu") });
-  }, [indicators, hidden, subPanesHidden]);
+  }, [indicators, hidden, subPanesHidden, config.vumanchuShowRsi, config.vumanchuShowStoch]);
 
   // Apply price scale mode/inversion — main candle pane ONLY (uses the
   // candle series's own price scale so sub-pane indicators are unaffected).
@@ -3220,7 +3219,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     });
     updateVWAP();
     // `updateVWAP` reads everything it needs off refs and the store.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [vwapShown, hidden.vwap, vwapStyle]);
 
   useEffect(() => {
@@ -3229,7 +3228,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
   useEffect(() => {
     updateStochRsi();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [
     config.stochRsiLength,
     config.stochRsiStochLength,
@@ -3291,6 +3290,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       containerRef.current.style.touchAction =
         tool === "cursor" || tool === "eraser" ? "" : "none";
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     if (tool !== "measure") setMeasure(INITIAL_MEASURE);
     // Reset multi-click placement when switching tools
     firstPointRef.current = null;
@@ -4675,7 +4675,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       return;
     }
     if (changed) requestAnimationFrame(() => recomputePaneOffsets());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [indicators, indicatorOverlays, mainPaneStretch, subPanesHidden, maximizedPane]);
 
   useEffect(() => {
@@ -4750,7 +4750,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       return;
     }
     requestAnimationFrame(() => recomputePaneOffsets());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [maximizedPane, indicators, indicatorOverlays, mainPaneStretch, subPanesHidden]);
 
   // A new symbol or timeframe starts with no tick of its own.

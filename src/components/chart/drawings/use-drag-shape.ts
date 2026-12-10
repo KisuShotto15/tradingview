@@ -41,10 +41,13 @@ export function useDragShape<T>(
   grabIsOnLevel = false,
 ) {
   const handlersRef = useRef(handlers);
+  // eslint-disable-next-line react-hooks/refs -- latest-callback refs, written each render so a drag sees the newest closure
   handlersRef.current = handlers;
   const applyRef = useRef(applyDelta);
+  // eslint-disable-next-line react-hooks/refs -- latest-callback refs, written each render so a drag sees the newest closure
   applyRef.current = applyDelta;
   const getRef = useRef(getCurrent);
+  // eslint-disable-next-line react-hooks/refs -- latest-callback refs, written each render so a drag sees the newest closure
   getRef.current = getCurrent;
 
   return useCallback(

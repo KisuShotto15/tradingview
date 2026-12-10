@@ -883,6 +883,7 @@ export function OrderLinesLayer({
       const dir = (form.side === "BUY") === favourable ? 1 : -1;
       return (entryPrice * (1 + dir * pct)).toFixed(pricePrecision);
     };
+    // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
     lines.push({
       kind: "LIMIT",
       price: entryPrice,
@@ -1025,6 +1026,7 @@ export function OrderLinesLayer({
         const dir = isLong === favourable ? 1 : -1;
         const dflt = pos.entryPrice * (1 + dir * pct);
         setPreview({ id, price: dflt });
+        // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
         startDrag(
           e,
           (p) => setPreview({ id, price: p }),
@@ -1046,6 +1048,7 @@ export function OrderLinesLayer({
       ? ((pos.markPrice - pos.entryPrice) / pos.entryPrice) * 100
       : 0;
     const pricePct = isLong ? rawPricePct : -rawPricePct;
+    // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
     lines.push({
       kind: "LIMIT",
       price: pos.entryPrice,
@@ -1261,6 +1264,7 @@ export function OrderLinesLayer({
                   onPlaceSl={line.onPlaceSl}
                   onCancel={line.onCancel}
                   onPointerDown={(e) => {
+                    // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
                     if (line.onDrag) startDrag(e, line.onDrag, line.onCommit);
                   }}
                 />

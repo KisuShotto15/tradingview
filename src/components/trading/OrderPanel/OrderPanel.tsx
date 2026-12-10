@@ -725,7 +725,7 @@ function SizingControl({
 }
 
 function ExitsSection({
-  form, tickSize, pricePrecision, qtyNum, rr, referencePrice, balanceUsd, onPatch,
+  form, tickSize, pricePrecision, qtyNum, rr, referencePrice, onPatch,
 }: {
   form: ReturnType<typeof useTradingStore.getState>["form"];
   tickSize: number;

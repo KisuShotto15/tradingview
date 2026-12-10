@@ -65,6 +65,7 @@ export function DrawingsLayer({
   // Force re-render when symbol or renderTick changes
   const [, setTick] = useState(0);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- deliberate re-render on a new symbol or render tick
     setTick((t) => t + 1);
   }, [renderTick, symbol]);
 

@@ -209,6 +209,7 @@ export function WatchlistScreen() {
   // Live ticks — same split-by-source WS subscription as desktop.
   useEffect(() => {
     if (symbols.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the rows of an emptied list
       setRows({});
       return;
     }

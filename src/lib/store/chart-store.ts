@@ -1366,7 +1366,7 @@ export const useChartStore = create<ChartState>()(
         if (opts?.saveCurrent ?? st.layoutAutosave) get().saveLayout();
         const now = Date.now();
         withoutHistory(() => {
-          set((cur) => ({
+          set(() => ({
             ...applyLayoutState(
               withLayoutDefaults(target.state, useChartStore.getInitialState()),
               useChartStore.getInitialState(),

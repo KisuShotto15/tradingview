@@ -7,12 +7,6 @@ import { timeframeLabel } from "@/lib/chart/coords";
 import { cn } from "@/lib/utils";
 import { Plus, Star } from "lucide-react";
 
-const ALL_TIMEFRAMES: Timeframe[] = [
-  "1m", "3m", "5m", "15m", "30m",
-  "1h", "2h", "4h", "6h", "8h", "12h",
-  "1d", "3d", "1w", "1M",
-];
-
 const TF_SECONDS: Record<Timeframe, number> = {
   "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
   "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600,

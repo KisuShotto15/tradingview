@@ -118,6 +118,7 @@ function Form({
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setColor(drawing.color ?? "#d1d4dc");
     setLineWidth(drawing.lineWidth ?? 1);
     setLineStyle(drawing.lineStyle ?? 0);
@@ -525,6 +526,7 @@ function PriceField({
 }) {
   const [draft, setDraft] = useState(value.toString());
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setDraft(value.toString());
   }, [value]);
   return (

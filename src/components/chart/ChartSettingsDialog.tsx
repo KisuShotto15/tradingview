@@ -31,6 +31,7 @@ export function ChartSettingsDialog() {
   const setFinnhubKey = useFinnhubStore((s) => s.setKey);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setDraft(chartColors);
   }, [chartColors, open]);
 

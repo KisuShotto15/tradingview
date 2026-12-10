@@ -21,7 +21,6 @@ import {
 import {
   useChartStore,
   DEFAULT_CONFIG,
-  DEFAULT_ADX_STYLE,
   DEFAULT_SQUEEZE_STYLE,
   DEFAULT_KEY_LEVELS,
   DEFAULT_VWAP_STYLE,
@@ -126,6 +125,7 @@ function EMAForm({
   const [lineWidth, setLineWidth] = useState(instance.lineWidth);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setPeriod(instance.period);
     setColor(instance.color);
     setLineWidth(instance.lineWidth);
@@ -205,6 +205,7 @@ function SettingsForm({ target, config, onSave, onReset }: FormProps) {
   const [draft, setDraft] = useState<IndicatorConfig>({ ...config });
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setDraft({ ...config });
   }, [config, target]);
 
@@ -714,35 +715,39 @@ function OverlaySection({ target }: { target: IndicatorKey }) {
   );
 }
 
+/** Line-width buttons for the ADX style rows. Declared at module level: a
+ *  component defined inside another is a new type on every render, which
+ *  remounts it each time. */
+function WidthPicker({ value, onChange }: { value: 1 | 2 | 3 | 4; onChange: (v: 1 | 2 | 3 | 4) => void }) {
+  return (
+    <div className="flex items-center gap-1">
+      {([1, 2, 3, 4] as const).map((w) => (
+        <button
+          key={w}
+          onClick={() => onChange(w)}
+          className={`h-6 w-6 rounded text-[10px] ${
+            value === w ? "bg-tv-text/15 text-tv-text" : "text-tv-text-muted hover:bg-tv-panel-hover"
+          }`}
+        >
+          {w}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AdxStyleSection() {
   const style = useChartStore((s) => s.adxStyle);
   const setAdxStyle = useChartStore((s) => s.setAdxStyle);
   const [draft, setDraft] = useState<AdxStyle>(style);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
   useEffect(() => { setDraft(style); }, [style]);
 
   function commit(patch: Partial<AdxStyle>) {
     const next = { ...draft, ...patch };
     setDraft(next);
     setAdxStyle(patch);
-  }
-
-  function WidthPicker({ value, onChange }: { value: 1 | 2 | 3 | 4; onChange: (v: 1 | 2 | 3 | 4) => void }) {
-    return (
-      <div className="flex items-center gap-1">
-        {([1, 2, 3, 4] as const).map((w) => (
-          <button
-            key={w}
-            onClick={() => onChange(w)}
-            className={`h-6 w-6 rounded text-[10px] ${
-              value === w ? "bg-tv-text/15 text-tv-text" : "text-tv-text-muted hover:bg-tv-panel-hover"
-            }`}
-          >
-            {w}
-          </button>
-        ))}
-      </div>
-    );
   }
 
   return (
@@ -786,6 +791,7 @@ function SqueezeStyleSection() {
   const [draft, setDraft] = useState<SqueezeStyle>(style);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setDraft(style);
   }, [style]);
 

@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { X, AlertTriangle } from "lucide-react";
 import {
   Dialog,
-  DialogContent,
   DialogPortal,
   DialogOverlay,
 } from "@/components/ui/dialog";
@@ -85,6 +84,7 @@ export function CreateAlertDialog() {
   useEffect(() => {
     if (!open) return;
     if (editingAlert) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
       setSource(editingAlert.source ?? "price");
       setValue(String(editingAlert.value));
       setCondition(editingAlert.condition);
@@ -123,6 +123,7 @@ export function CreateAlertDialog() {
 
   useEffect(() => {
     if (!autoMessage) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setMessage(autoMsg(symbol, source, condition, parseFloat(value) || 0));
   }, [autoMessage, symbol, source, condition, value]);
 

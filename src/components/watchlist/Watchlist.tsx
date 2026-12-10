@@ -199,6 +199,7 @@ export function Watchlist() {
 
   useEffect(() => {
     if (symbols.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the rows of an emptied list
       setRows({});
       return;
     }
@@ -368,14 +369,17 @@ export function Watchlist() {
 
   // Build visible items respecting collapsed sections
   const visibleItems = useMemo(() => {
-    let hidingUnder: string | null = null;
-    return items.filter((item) => {
+    const out: typeof items = [];
+    let hiding = false;
+    for (const item of items) {
       if (item.type === "label") {
-        hidingUnder = collapsed.has(item.id) ? item.id : null;
-        return true;
+        hiding = collapsed.has(item.id);
+        out.push(item);
+      } else if (!hiding) {
+        out.push(item);
       }
-      return hidingUnder === null;
-    });
+    }
+    return out;
   }, [items, collapsed]);
 
   // Apply active sort (manual = unchanged; price/change = flat sorted symbols).

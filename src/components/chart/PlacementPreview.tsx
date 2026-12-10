@@ -328,8 +328,6 @@ export function MagnetIndicator({
   candleSeries,
   candles,
   intervalSec,
-  width,
-  height,
 }: MagnetProps) {
   if (!target || !chart || !candleSeries) return null;
   const x = timeToX(chart, target.time, candles, intervalSec);

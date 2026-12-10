@@ -142,6 +142,7 @@ export function SymbolSelector({ noTrigger = false }: { noTrigger?: boolean } = 
 
   useEffect(() => {
     if (open && symbolDialogInitialQuery) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
       setQuery(symbolDialogInitialQuery);
       setSymbolDialogInitialQuery("");
     }

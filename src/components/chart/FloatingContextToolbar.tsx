@@ -487,6 +487,7 @@ function SaveAsDefaultButton({ drawing }: { drawing: Drawing }) {
   // Reset the confirmation when the selection moves to another drawing, so a
   // stale check mark never suggests the new one was saved too.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-seeds local state when its source changes; intended
     setSaved(false);
   }, [drawing.id]);
 
