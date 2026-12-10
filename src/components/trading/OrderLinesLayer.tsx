@@ -29,6 +29,8 @@ interface Props {
   width: number;
   mainPaneHeight: number;
   renderTick: number;
+  /** The chart's own last price, off its socket, or null when unknown. */
+  livePrice?: number | null;
 }
 
 interface LineSpec {
@@ -683,6 +685,7 @@ export function OrderLinesLayer({
   width,
   mainPaneHeight,
   renderTick,
+  livePrice = null,
 }: Props) {
   const symbol = useChartStore((s) => s.symbol);
   const tradingExchange = useTradingStore((s) => s.exchange);
@@ -1033,8 +1036,14 @@ export function OrderLinesLayer({
     // The true ROI still drives the positions table. Flipped for shorts: price
     // rising is a loss on a short, so the sign has to track direction rather
     // than raw price delta, or it'd contradict the USD PnL shown right next to it.
+    // The gateway's mark and P&L come from a status read every 20s, which it
+    // answers from a context cached for up to a minute: the line lagged the
+    // candles by that much. The chart's own last price is live, so the line
+    // is priced from it; the gateway's figures stay the fallback.
+    const mark = livePrice != null && livePrice > 0 ? livePrice : pos.markPrice;
+    const livePnl = mark === pos.markPrice ? pos.unrealizedProfit : (mark - pos.entryPrice) * pos.positionAmt;
     const rawPricePct = pos.entryPrice > 0
-      ? ((pos.markPrice - pos.entryPrice) / pos.entryPrice) * 100
+      ? ((mark - pos.entryPrice) / pos.entryPrice) * 100
       : 0;
     const pricePct = isLong ? rawPricePct : -rawPricePct;
     // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
@@ -1044,7 +1053,7 @@ export function OrderLinesLayer({
       qty,
       side: posSide,
       isPosition: true,
-      livePnl: pos.unrealizedProfit,
+      livePnl,
       livePct: pricePct,
       onClose: () => void closePosition(symbol, pos),
       onPlaceTp: effTp && effTp > 0 ? undefined : startPlace(tpId, 0.02, true),

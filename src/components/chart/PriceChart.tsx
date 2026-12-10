@@ -5492,6 +5492,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         width={containerSize.width}
         mainPaneHeight={paneOffsets[0]?.height ?? containerSize.height}
         renderTick={renderTick}
+        livePrice={active ? (lastPrice?.value ?? null) : null}
       />
 
       {indicators.vrvp && (
