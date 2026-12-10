@@ -65,7 +65,19 @@ test("dragging inside a fib, selected or not, pans the chart; its lines still se
     await page.waitForTimeout(300);
     const panned = await g.boundingBox();
     assert.ok(sel.x - panned.x > 60, `a selected fib does not block panning (${sel.x} → ${panned.x})`);
-    await page.mouse.click(mx, my);
+    // The pan rescales the pane (auto scale), which moves the levels, so the
+    // empty spot is measured again: midway between the two widest-apart
+    // neighbouring level lines.
+    const gap = await page.evaluate(() => {
+      const ys = [...document.querySelectorAll("[data-drawing-id] line.chart-hit-line")]
+        .map((l) => { const r = l.getBoundingClientRect(); return r.top + r.height / 2; })
+        .sort((a, b) => a - b);
+      let best = null;
+      for (let i = 1; i < ys.length; i++) if (!best || ys[i] - ys[i - 1] > best.h) best = { y: (ys[i] + ys[i - 1]) / 2, h: ys[i] - ys[i - 1] };
+      return best;
+    });
+    assert.ok(gap && gap.h > 20, `room between two levels: ${JSON.stringify(gap)}`);
+    await page.mouse.click(panned.x + panned.width / 2, gap.y);
     await page.waitForTimeout(200);
     assert.equal(await g.getAttribute("data-selected"), "false", "a click in its empty space deselects it");
     assert.deepEqual(app.errors, []);

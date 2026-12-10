@@ -29,7 +29,6 @@ import { visibleHighLow } from "@/lib/chart/high-low";
 import { TAG_H, overlapsPlate, tagTopBeside } from "@/lib/chart/plate-order";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
-import { rangeForSetVisibleRange, wheelFactor, zoomPriceRange } from "@/lib/chart/price-zoom";
 import { getBybitWS } from "@/lib/bybit/ws";
 import { getBitgetWS } from "@/lib/bitget/ws";
 import {
@@ -114,6 +113,8 @@ import { FIB_EXT_RATIOS_DEFAULT } from "@/lib/drawings/fib";
 import { useAlertMonitor } from "@/hooks/useAlertMonitor";
 import { PaneScaleButtons } from "./PaneScaleButtons";
 import { useFreehandDrawing } from "./useFreehandDrawing";
+import { usePriceAxisWheelZoom } from "./usePriceAxisWheelZoom";
+import { usePaneStretchPersistence } from "./usePaneStretchPersistence";
 import { durationLabel, constrainToAxis, smaOf } from "@/lib/chart/price-chart-math";
 import {
   type MeasureState,
@@ -2224,72 +2225,10 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     };
   }, []);
 
-  const wheelBaseRef = useRef(new Map<number, { from: number; to: number }>());
-  // Mouse wheel over a price axis zooms that pane's scale around the price
-  // under the cursor, as TradingView does. The library only wheels the time
-  // axis, so the wheel over the axis did nothing.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      const chart = chartRef.current;
-      if (!chart) return;
-      const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      if (x <= chart.timeScale().width()) return; // the plot: the library's own wheel
-      const offsets = paneOffsetsRef.current;
-      const idx = offsets.findIndex((o) => y >= o.top && y < o.top + o.height);
-      if (idx < 0) return;
-      const series =
-        idx === 0 ? candleSeriesRef.current : chart.panes()[idx]?.getSeries()[0] ?? null;
-      if (!series) return;
-      const scale = series.priceScale();
-      const range = scale.getVisibleRange();
-      const focus = series.coordinateToPrice(y - offsets[idx].top);
-      if (!range || focus === null) return;
-      // Over the axis the wheel is ours alone: without this the library also
-      // zooms the time axis under the same notch.
-      e.preventDefault();
-      e.stopPropagation();
-      // Percentage and indexed-to-100 scales store their range in their own
-      // units; only price and log scales are zoomed.
-      const mode = scale.options().mode;
-      if (mode !== PriceScaleMode.Normal && mode !== PriceScaleMode.Logarithmic) return;
-      const log = mode === PriceScaleMode.Logarithmic;
-      // Bound the span against the data, or a spinning wheel (dozens of
-      // events a second) overshoots to a range where no candle is drawn.
-      let dataRange: { from: number; to: number } | null = null;
-      if (idx === 0) {
-        const bars = candlesRef.current.slice(-300);
-        if (bars.length > 1) {
-          const hi = Math.max(...bars.map((c) => c.high));
-          const lo = Math.min(...bars.map((c) => c.low));
-          if (hi > lo) dataRange = { from: lo, to: hi };
-        }
-      }
-      if (!dataRange) {
-        const seen = wheelBaseRef.current.get(idx) ?? range;
-        wheelBaseRef.current.set(idx, seen);
-        dataRange = seen;
-      }
-      const next = zoomPriceRange(
-        range,
-        focus as number,
-        wheelFactor(e.deltaY, e.deltaMode),
-        dataRange.to - dataRange.from,
-        log,
-      );
-      if (!next) return;
-      // On a log scale `setVisibleRange` wants the library's internal log
-      // values, not prices (see price-zoom.ts).
-      scale.setVisibleRange(rangeForSetVisibleRange(next, log, dataRange));
-      requestAnimationFrame(() => resyncAutoScaleStates());
-    };
-    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => el.removeEventListener("wheel", onWheel, { capture: true });
-     
-  }, []);
+  usePriceAxisWheelZoom(
+    { containerRef, chartRef, candleSeriesRef, candlesRef, paneOffsetsRef },
+    resyncAutoScaleStates,
+  );
 
   // Collapse/expand sub-panes (dblclick on empty chart background).
   // setHeight() is clamped to MIN_PANE_HEIGHT=30 inside lightweight-charts.
@@ -4636,86 +4575,19 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     }
   }, [mainPaneStretch, indicators]);
 
-  // Pane heights dragged by hand survive a reload.
-  //
-  // lightweight-charts resizes two neighbouring panes when its separator is
-  // dragged, by changing their stretch factors, and says nothing about it; a
-  // reload then rebuilt every sub-pane at its default height. The factors are
-  // saved per owning study (indices shift as studies come and go) and relative
-  // to the price pane, whose own factor differs between phone and desktop.
-  // Saved on release of a separator drag only, so a default height is never
-  // written down as a choice. Applied after the sub-pane builders, which give
-  // every new pane its default, and before the maximize effect.
+  // Pane heights dragged by hand survive a reload (see the hook). Declared
+  // here on purpose: after the sub-pane builders, before the maximize effect.
   const paneOwners: (IndicatorKey | null)[] = [null];
   for (const k of ["rsi", "stochrsi", "macd", "adx", "squeeze", "vumanchu", "obv"] as const) {
     if (!indicators[k]) continue;
     const i = panelIndexFor(k);
     if (paneOwners[i] === undefined || paneOwners[i] === null) paneOwners[i] = k;
   }
-  const paneOwnersRef = useRef(paneOwners);
-  paneOwnersRef.current = paneOwners;
-  const paneLayoutRef = useRef({ subPanesHidden, maximizedPane });
-  paneLayoutRef.current = { subPanesHidden, maximizedPane };
-
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart || subPanesHidden || maximizedPane) return;
-    const saved = useChartStore.getState().paneStretch;
-    const panes = chart.panes();
-    let changed = false;
-    try {
-      panes.forEach((p, i) => {
-        const key = paneOwnersRef.current[i];
-        const r = key ? saved[key] : undefined;
-        if (i === 0 || !r || !(r > 0)) return;
-        p.setStretchFactor(r * mainPaneStretch);
-        changed = true;
-      });
-    } catch {
-      return;
-    }
-    if (changed) requestAnimationFrame(() => recomputePaneOffsets());
-     
-  }, [indicators, indicatorOverlays, mainPaneStretch, subPanesHidden, maximizedPane]);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    let resizing = false;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as HTMLElement | null;
-      resizing = !!t && el.contains(t) && t.style?.cursor === "row-resize";
-    };
-    const onUp = () => {
-      if (!resizing) return;
-      resizing = false;
-      requestAnimationFrame(() => {
-        const chart = chartRef.current;
-        const { subPanesHidden: hiddenNow, maximizedPane: maxNow } = paneLayoutRef.current;
-        if (!chart || hiddenNow || maxNow) return;
-        const panes = chart.panes();
-        const main = panes[0]?.getStretchFactor() ?? 0;
-        if (!(main > 0)) return;
-        const next = { ...useChartStore.getState().paneStretch };
-        panes.forEach((p, i) => {
-          const key = paneOwnersRef.current[i];
-          const f = p.getStretchFactor();
-          if (i > 0 && key && f > 0) next[key] = f / main;
-        });
-        // The price pane may have been dragged too: re-express every pane
-        // against the factor the price pane is put back to on the next load.
-        useChartStore.getState().setPaneStretch(next);
-      });
-    };
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("pointerup", onUp, true);
-    window.addEventListener("pointercancel", onUp, true);
-    return () => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("pointerup", onUp, true);
-      window.removeEventListener("pointercancel", onUp, true);
-    };
-  }, []);
+  usePaneStretchPersistence(
+    { containerRef, chartRef },
+    { paneOwners, subPanesHidden, maximizedPane, mainPaneStretch, indicators, indicatorOverlays },
+    recomputePaneOffsets,
+  );
 
   // Maximize / restore a sub-pane. Declared after every effect that sets a
   // pane's stretch (the sub-pane builders and the price pane's share above),
