@@ -21,8 +21,13 @@
 import { parseBinanceDepth, parseCoinbaseBook, snapshotOf, type BookLevels } from "../../../src/lib/orderbook/server-history";
 
 interface Env {
-  SUPABASE_URL: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
+  /** Old kisu-charts project, written with its service key while it is kept. */
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  /** Shared project (Portfolio): written through record_order_walls with the
+   * trigger token, so no service key lives here. Public values, in wrangler.toml. */
+  PORTFOLIO_URL?: string;
+  PORTFOLIO_KEY?: string;
   /** Shared with the Supabase pg_cron job that calls /run; see README. */
   TRIGGER_TOKEN?: string;
 }
@@ -77,24 +82,39 @@ async function run(env: Env, cron: string, nowMs: number): Promise<void> {
       }
     }),
   );
-  const base = env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/order_wall_snapshots";
-  const headers = {
-    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-    Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-    "Content-Type": "application/json",
-  };
-  if (rows.length) {
-    const r = await fetch(base, {
-      method: "POST",
-      headers: { ...headers, Prefer: "return=minimal,resolution=ignore-duplicates" },
-      body: JSON.stringify(rows),
-    });
-    if (!r.ok) console.error(`insert ${r.status} ${await r.text()}`);
+  const prune = new Date(t).getUTCMinutes() === 0 && cron === SOURCES[0].cron;
+  const cutoff = t - KEEP_DAYS * 86_400_000;
+  const writes: Promise<void>[] = [];
+  if (env.PORTFOLIO_URL && env.PORTFOLIO_KEY && env.TRIGGER_TOKEN && (rows.length || prune)) {
+    writes.push((async () => {
+      const r = await fetch(env.PORTFOLIO_URL!.replace(/\/$/, "") + "/rest/v1/rpc/record_order_walls", {
+        method: "POST",
+        headers: { apikey: env.PORTFOLIO_KEY!, "Content-Type": "application/json" },
+        body: JSON.stringify({ token: env.TRIGGER_TOKEN, rows, prune_before: prune ? cutoff : null }),
+      });
+      if (!r.ok) console.error(`portfolio ${r.status} ${await r.text()}`);
+    })());
   }
-  if (new Date(t).getUTCMinutes() === 0 && cron === SOURCES[0].cron) {
-    const cutoff = t - KEEP_DAYS * 86_400_000;
-    await fetch(`${base}?t=lt.${cutoff}`, { method: "DELETE", headers });
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    const base = env.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/order_wall_snapshots";
+    const headers = {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+    };
+    writes.push((async () => {
+      if (rows.length) {
+        const r = await fetch(base, {
+          method: "POST",
+          headers: { ...headers, Prefer: "return=minimal,resolution=ignore-duplicates" },
+          body: JSON.stringify(rows),
+        });
+        if (!r.ok) console.error(`insert ${r.status} ${await r.text()}`);
+      }
+      if (prune) await fetch(`${base}?t=lt.${cutoff}`, { method: "DELETE", headers });
+    })());
   }
+  await Promise.all(writes);
 }
 
 /** Constant-time string comparison, so the token cannot be guessed by timing. */

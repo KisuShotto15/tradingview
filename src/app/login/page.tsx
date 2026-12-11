@@ -3,51 +3,50 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-type Mode = "magic" | "password" | "signup";
+type Mode = "code" | "password";
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<Mode>("magic");
+  const [mode, setMode] = useState<Mode>("code");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [status, setStatus] = useState<"idle" | "loading" | "sent" | "error">("idle");
   const [error, setError] = useState("");
   const supabase = createClient();
 
+  // Una sola cuenta para todas las apps de kisushotto: el codigo llega por correo
+  // (como en Portfolio y Health). No se crean cuentas nuevas desde aqui.
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setStatus("loading");
     setError("");
 
-    if (mode === "magic") {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: `${location.origin}/auth/callback` },
-      });
+    if (mode === "code") {
+      if (!codeSent) {
+        const { error } = await supabase.auth.signInWithOtp({
+          email,
+          options: { shouldCreateUser: false },
+        });
+        if (error) {
+          setError(error.message);
+          setStatus("error");
+        } else {
+          setCodeSent(true);
+          setStatus("idle");
+        }
+        return;
+      }
+      const { error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: "email" });
       if (error) {
         setError(error.message);
         setStatus("error");
       } else {
-        setStatus("sent");
+        location.href = "/";
       }
       return;
     }
 
-    if (mode === "signup") {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: `${location.origin}/auth/callback` },
-      });
-      if (error) {
-        setError(error.message);
-        setStatus("error");
-      } else {
-        setStatus("sent");
-      }
-      return;
-    }
-
-    // password login
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       setError(error.message);
@@ -78,26 +77,24 @@ export default function LoginPage() {
 
         {status === "sent" ? (
           <div className="rounded-lg border border-tv-green/30 bg-tv-green/10 p-4 text-center text-sm text-tv-green">
-            {mode === "magic"
-              ? "Check your email — we sent you a sign-in link."
-              : "Account created. Check your email to confirm."}
+            Check your email.
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Mode tabs */}
             <div className="flex rounded-lg border border-tv-border bg-tv-panel p-1">
-              {(["magic", "password", "signup"] as Mode[]).map((m) => (
+              {(["code", "password"] as Mode[]).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => { setMode(m); setError(""); setStatus("idle"); }}
+                  onClick={() => { setMode(m); setError(""); setStatus("idle"); setCodeSent(false); }}
                   className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors ${
                     mode === m
                       ? "bg-tv-green text-black"
                       : "text-tv-text-muted hover:text-tv-text"
                   }`}
                 >
-                  {m === "magic" ? "Magic Link" : m === "password" ? "Password" : "Sign up"}
+                  {m === "code" ? "Email code" : "Password"}
                 </button>
               ))}
             </div>
@@ -112,7 +109,20 @@ export default function LoginPage() {
                 className="w-full rounded-lg border border-tv-border bg-tv-panel px-3 py-2.5 text-sm text-tv-text placeholder-tv-text-muted outline-none transition-colors focus:border-tv-green"
               />
 
-              {(mode === "password" || mode === "signup") && (
+              {mode === "code" && codeSent && (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="Code from your email"
+                  required
+                  className="w-full rounded-lg border border-tv-border bg-tv-panel px-3 py-2.5 text-sm text-tv-text placeholder-tv-text-muted outline-none transition-colors focus:border-tv-green"
+                />
+              )}
+
+              {mode === "password" && (
                 <input
                   type="password"
                   value={password}
@@ -134,10 +144,8 @@ export default function LoginPage() {
             >
               {status === "loading"
                 ? "Loading…"
-                : mode === "magic"
-                ? "Send link"
-                : mode === "signup"
-                ? "Create account"
+                : mode === "code" && !codeSent
+                ? "Send code"
                 : "Sign in"}
             </button>
           </form>

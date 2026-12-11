@@ -17,3 +17,9 @@ crons = []
 #   SUPABASE_URL               https://<project>.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY  Settings → API → service_role
 #   TRIGGER_TOKEN              random string, also in the pg_cron job
+
+# Proyecto compartido (Portfolio): valores publicos. La escritura va por la funcion
+# record_order_walls con TRIGGER_TOKEN; no hace falta service key.
+[vars]
+PORTFOLIO_URL = "https://fcrqrfpjpuscorbogjho.supabase.co"
+PORTFOLIO_KEY = "sb_publishable_1ru1s3pT8wJ75GEKa2ag5A_jlz0y1GQ"
