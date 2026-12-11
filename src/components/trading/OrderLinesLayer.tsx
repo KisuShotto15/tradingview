@@ -498,7 +498,7 @@ function EntryToolbarRow({
  */
 function PreviewOrderRow({
   y, width, qty, side, typeLabel,
-  onPlaceTp, onPlaceSl, onCancel, onPointerDown,
+  onPlaceTp, onPlaceSl, onCancel, onPointerDown, draggable = true,
 }: {
   y: number;
   width: number;
@@ -510,6 +510,8 @@ function PreviewOrderRow({
   onPlaceSl?: (e: React.PointerEvent) => void;
   onCancel?: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
+  /** A market entry sits on the live price and cannot be moved. */
+  draggable?: boolean;
 }) {
   const H = 20;
   const GAP = 4;
@@ -580,7 +582,7 @@ function PreviewOrderRow({
       <line
         x1={0} x2={width} y1={y} y2={y}
         stroke="transparent" strokeWidth={10}
-        style={{ pointerEvents: "stroke", cursor: "ns-resize" }}
+        style={{ pointerEvents: draggable ? "stroke" : "none", cursor: "ns-resize" }}
         onPointerDown={onPointerDown}
       />
       <line
@@ -869,12 +871,16 @@ export function OrderLinesLayer({
   const zones: { y1: number; y2: number; color: string; opacity: number }[] = [];
 
   /* ── Preview lines from the form (while the panel is open) ───────── */
-  const entryPrice = parseFloat(form.price);
+  // A market order fills at the live price, so its staged line sits there
+  // (and follows it): without it a market ticket had no line to drop the
+  // TP/SL from, and they could only be typed.
+  const isMarket = form.type === "MARKET";
+  const entryPrice = isMarket ? (livePrice ?? 0) : parseFloat(form.price);
   const slPrice = parseFloat(form.sl);
   const tpPrice = parseFloat(form.tp);
   const qtyNum = previewQty;
 
-  const hasPreviewEntry = tradingPanelOpen && form.type !== "MARKET" && entryPrice > 0;
+  const hasPreviewEntry = tradingPanelOpen && entryPrice > 0;
   const hasPreviewSL = tradingPanelOpen && perp && form.slEnabled && slPrice > 0;
   const hasPreviewTP = tradingPanelOpen && perp && form.tpEnabled && tpPrice > 0;
 
@@ -894,7 +900,8 @@ export function OrderLinesLayer({
       side: form.side,
       isPreviewOrder: true,
       typeLabel:
-        form.type === "STOP_LIMIT" || form.type === "STOP" ? "Stop"
+        isMarket ? "Market"
+        : form.type === "STOP_LIMIT" || form.type === "STOP" ? "Stop"
         : form.type === "STOP_MARKET" ? "Stop mkt"
         : "Limit",
       // TP/SL brackets are perp-only (see placeOrder). Pressing the chip drops
@@ -928,8 +935,10 @@ export function OrderLinesLayer({
           : undefined,
       // Clearing the price drops the staged order (and its brackets) from the
       // chart without touching the panel's other settings.
-      onCancel: () => updateForm({ price: "", tp: "", sl: "" }),
-      onDrag: (p) => updateForm({ price: p.toFixed(pricePrecision) }),
+      // A market entry is the live price: it cannot be dragged, and × only
+      // drops the brackets.
+      onCancel: () => updateForm(isMarket ? { tp: "", sl: "" } : { price: "", tp: "", sl: "" }),
+      onDrag: isMarket ? undefined : (p) => updateForm({ price: p.toFixed(pricePrecision) }),
     });
   }
   if (hasPreviewTP) {
@@ -1253,6 +1262,7 @@ export function OrderLinesLayer({
                   onPlaceTp={line.onPlaceTp}
                   onPlaceSl={line.onPlaceSl}
                   onCancel={line.onCancel}
+                  draggable={!!line.onDrag}
                   onPointerDown={(e) => {
                     // eslint-disable-next-line react-hooks/refs -- built during render, but the ref is only read when the handler runs
                     if (line.onDrag) startDrag(e, line.onDrag, line.onCommit);
