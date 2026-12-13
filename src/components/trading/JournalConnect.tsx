@@ -40,7 +40,8 @@ export function JournalTokenForm({ rejected }: { rejected?: boolean }) {
       <p className="text-[10px] leading-relaxed text-tv-text-dim">
         Sign in at the journal, then copy <code>tj_jwt</code> from its
         localStorage. This is a different origin, so the session does not
-        carry over on its own.
+        carry over on its own. Once accepted, the token is kept in a secure
+        cookie that page scripts cannot read.
       </p>
       <input
         type="password"

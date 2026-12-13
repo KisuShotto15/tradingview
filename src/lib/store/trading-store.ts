@@ -5,7 +5,9 @@ import { persist } from "zustand/middleware";
 import { isPerp, cleanSym } from "@/lib/binance/rest";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
-import { JournalError, journalToken, setJournalToken } from "@/lib/journal/client";
+import {
+  JournalError, clearJournalSession, hasJournalSession, journalToken, openCookieSession, setJournalToken,
+} from "@/lib/journal/client";
 import {
   accountView,
   execCancel,
@@ -217,20 +219,26 @@ export const useTradingStore = create<TradingState>()(
           if (st) apply(st, useChartStore.getState().symbol);
         },
         connect: async (token, symbol) => {
-          setJournalToken(token.trim());
-          set({ hasToken: !!token.trim(), lastError: null });
+          const t = token.trim();
+          if (!(await openCookieSession(t))) setJournalToken(t);
+          set({ hasToken: hasJournalSession(), lastError: null });
           await get().syncAccount(symbol, true);
           const { isConnected, lastError } = get();
           return isConnected ? { ok: true } : { ok: false, error: lastError ?? "Could not reach the journal" };
         },
         disconnect: () => {
-          setJournalToken("");
+          clearJournalSession();
           set({
             hasToken: false, isConnected: false, status: null, account: null,
             orders: [], positions: [], allPositions: [], balance: [], preview: null,
           });
         },
-        refreshToken: () => set({ hasToken: !!journalToken() }),
+        refreshToken: () => {
+          set({ hasToken: hasJournalSession() });
+          // A token stored by an older build is moved into the cookie once.
+          const legacy = journalToken();
+          if (legacy) void openCookieSession(legacy);
+        },
         setTradingPanelOpen: (v) => set({ tradingPanelOpen: v }),
         setConnectDialogOpen: (v) => set({ connectDialogOpen: v }),
         openPositionEdit: (symbol, position) => {
@@ -261,7 +269,7 @@ export const useTradingStore = create<TradingState>()(
         },
 
         syncAccount: async (symbol, fresh = false) => {
-          if (!journalToken()) {
+          if (!hasJournalSession()) {
             set({ hasToken: false, isConnected: false });
             return;
           }
@@ -270,7 +278,7 @@ export const useTradingStore = create<TradingState>()(
           } catch (e) {
             const auth = e instanceof JournalError && (e.status === 401 || e.status === 403);
             set({ isConnected: false, lastError: message(e), ...(auth ? { hasToken: false } : {}) });
-            if (auth) setJournalToken("");
+            if (auth) clearJournalSession();
           }
         },
 

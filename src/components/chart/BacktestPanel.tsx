@@ -5,7 +5,7 @@ import { useReplayStore } from "@/lib/replay/replay-store";
 import { costModel, useBacktestStore, type BacktestSettings } from "@/lib/backtest/backtest-store";
 import { openR } from "@/lib/backtest/engine";
 import { BT_CONFLUENCES, BT_ERRORS, toJournalTrade } from "@/lib/backtest/journal-payload";
-import { JournalError, journalPost, journalToken } from "@/lib/journal/client";
+import { JournalError, hasJournalSession, journalPost } from "@/lib/journal/client";
 import { cn } from "@/lib/utils";
 import { NumberInput } from "@/components/ui/number-input";
 
@@ -157,7 +157,7 @@ function Review() {
     // The journal requires the entry reasoning; on a phone it is far easier
     // to write once the trade is over than while setting it up.
     if (reasoning.trim().length < 10) { setMsg("Write why you entered (at least 10 characters)."); return; }
-    if (!journalToken()) { setMsg("Paste your journal token in the Journal tab first."); return; }
+    if (!hasJournalSession()) { setMsg("Paste your journal token in the Journal tab first."); return; }
     setBusy(true); setMsg(null);
     try {
       await journalPost(
