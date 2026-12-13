@@ -130,6 +130,15 @@ export async function GET(req: Request) {
         seriesById[id] = await fetchMarketCaps(id, days);
       }
 
+      // A coin CoinGecko refused (429) would leave a hole in the sum, and the
+      // wrong series would then sit in the CDN for an hour. Fail uncached.
+      if (ids.some((id) => seriesById[id].length === 0)) {
+        return NextResponse.json(
+          { error: "CoinGecko returned partial data (likely rate-limited)" },
+          { status: 503 },
+        );
+      }
+
       // Longest series is the time axis.
       const base = ids.reduce(
         (best, id) => (seriesById[id].length > best.length ? seriesById[id] : best),
@@ -175,6 +184,15 @@ export async function GET(req: Request) {
     const topSeriesById: Record<string, Array<[number, number]>> = {};
     for (const id of TOP_COINS) {
       topSeriesById[id] = id === coin ? coinSeries : await fetchMarketCaps(id, days);
+    }
+
+    // Without every coin of the denominator the dominance comes out too high,
+    // and would be cached that way. Fail uncached instead.
+    if (TOP_COINS.some((id) => topSeriesById[id].length === 0)) {
+      return NextResponse.json(
+        { error: "CoinGecko returned partial data (likely rate-limited)" },
+        { status: 503 },
+      );
     }
 
     // Compute the coverage factor from the most recent data point.

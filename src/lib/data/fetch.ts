@@ -7,6 +7,7 @@ import { fetchCoinGeckoCandles } from "@/lib/providers/coingecko";
 import { fetchBybitKlines } from "@/lib/bybit/public";
 import { fetchBitgetKlines } from "@/lib/bitget/public";
 import { resolveSource } from "@/lib/symbols/source";
+import { orderCandles } from "./candle-order";
 
 /**
  * One-shot candle fetcher that auto-dispatches to the correct provider.
@@ -19,6 +20,14 @@ export async function fetchCandles(
   symbol: string,
   interval: Timeframe,
   limit = 1000,
+): Promise<Candle[]> {
+  return orderCandles(await fetchCandlesRaw(symbol, interval, limit));
+}
+
+async function fetchCandlesRaw(
+  symbol: string,
+  interval: Timeframe,
+  limit: number,
 ): Promise<Candle[]> {
   const src = resolveSource(symbol);
   switch (src.kind) {
@@ -51,6 +60,15 @@ export async function fetchOlderCandles(
   interval: Timeframe,
   beforeTimeSec: number,
   limit = 1000,
+): Promise<Candle[]> {
+  return orderCandles(await fetchOlderRaw(symbol, interval, beforeTimeSec, limit));
+}
+
+async function fetchOlderRaw(
+  symbol: string,
+  interval: Timeframe,
+  beforeTimeSec: number,
+  limit: number,
 ): Promise<Candle[]> {
   const src = resolveSource(symbol);
   // endTime is exclusive-ish; step back 1ms so we don't refetch the boundary bar.

@@ -1,4 +1,5 @@
 import { cleanYahooIntraday } from "@/lib/providers/yahoo-clean";
+import { resampleEpoch, resampleSession } from "@/lib/providers/resample";
 import { NextResponse } from "next/server";
 
 /**
@@ -32,20 +33,31 @@ interface YahooChart {
 /** Map our timeframe codes to Yahoo's accepted intervals. */
 const TF_MAP: Record<string, string> = {
   "1m": "1m",
-  "3m": "5m",   // Yahoo doesn't support 3m → use 5m
+  "3m": "1m",   // Yahoo has no 3m: built from 1m (see RESAMPLE)
   "5m": "5m",
   "15m": "15m",
   "30m": "30m",
   "1h": "60m",
-  "2h": "60m",  // Yahoo doesn't have 2h; client can resample if needed
-  "4h": "60m",  // Same; closest available
-  "6h": "1d",
-  "8h": "1d",
-  "12h": "1d",
+  "2h": "60m",  // built from 60m, anchored to the session (see RESAMPLE)
+  "4h": "60m",
+  "6h": "60m",
+  "8h": "60m",
+  "12h": "60m",
   "1d": "1d",
-  "3d": "1d",
+  "3d": "1d",   // built from 1d, anchored to the epoch
   "1w": "1wk",
   "1M": "1mo",
+};
+
+/** Intervals Yahoo lacks, built here from the source interval in TF_MAP. */
+const RESAMPLE: Record<string, { base: number; target: number; epoch?: boolean }> = {
+  "3m": { base: 60, target: 180 },
+  "2h": { base: 3600, target: 7200 },
+  "4h": { base: 3600, target: 14400 },
+  "6h": { base: 3600, target: 21600 },
+  "8h": { base: 3600, target: 28800 },
+  "12h": { base: 3600, target: 43200 },
+  "3d": { base: 86400, target: 259200, epoch: true },
 };
 
 const SHORT_RANGES = new Set(["1d", "5d", "1mo"]);
@@ -138,11 +150,15 @@ export async function GET(req: Request) {
     // zero-volume bar, which threw the VWAP off; see `cleanYahooIntraday`.
     const intraday = yfInterval.endsWith("m") && yfInterval !== "1mo";
     const cleaned = intraday ? cleanYahooIntraday(candles) : candles;
+    const rs = RESAMPLE[interval];
+    const out = !rs ? cleaned : rs.epoch
+      ? resampleEpoch(cleaned, rs.target)
+      : resampleSession(cleaned, rs.base, rs.target);
     // Public market data, identical for every viewer — let the CDN answer
     // repeat polls (the client re-polls this every 5s) instead of invoking
     // the function each time. Matches the 15s upstream revalidate above.
     return NextResponse.json(
-      { candles: cleaned },
+      { candles: out },
       {
         headers: {
           "Cache-Control": "public, max-age=5, s-maxage=15, stale-while-revalidate=60",

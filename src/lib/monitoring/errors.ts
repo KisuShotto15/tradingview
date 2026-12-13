@@ -26,6 +26,11 @@ export function shouldIgnore(message: string, stack: string | null): boolean {
   if (/^(TypeError: )?(Failed to fetch|NetworkError|Load failed|The network connection was lost)/i.test(m)) return true;
   if (/AbortError|The user aborted a request|signal is aborted/i.test(m)) return true;
   if (stack && /(chrome|moz|safari(-web)?)-extension:\/\//.test(stack)) return true;
+  // A rejection that is not an Error arrives JSON-encoded in the message, its
+  // stack inside it; and wallet extensions inject an EIP-1193 provider into
+  // every page, whose "disconnected" rejections (code 4900/4901) are theirs.
+  if (/(chrome|moz|safari(-web)?)-extension:\/\//.test(m)) return true;
+  if (/"code":\s*490[01]\b|disconnected from all chains/i.test(m)) return true;
   return false;
 }
 

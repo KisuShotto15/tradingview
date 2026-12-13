@@ -40,3 +40,9 @@ describe("toReport", () => {
     expect(toReport({ code: 1 }, "promise", "https://x", null).stack).toBe(null);
   });
 });
+
+it("wallet extension rejections are noise", () => {
+  expect(shouldIgnore('{"code":4900,"message":"The provider is disconnected from all chains."}', null)).toBe(true);
+  expect(shouldIgnore('{"message":"x","stack":"Error: x\\n at s (chrome-extension://abc/background.js:1:2)"}', null)).toBe(true);
+  expect(shouldIgnore("Error: Value is null", null)).toBe(false);
+});
