@@ -68,7 +68,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Missing symbol" }, { status: 400 });
   }
 
-  const yfInterval = TF_MAP[interval] ?? interval;
+  // Only the intervals we map: a raw value went into Yahoo's query string
+  // unescaped and let anyone fan the CDN cache out across arbitrary keys.
+  const yfInterval = TF_MAP[interval];
+  if (!yfInterval) {
+    return NextResponse.json({ error: "Unsupported interval" }, { status: 400 });
+  }
   // A short explicit range for callers that only need the latest bars — the
   // watchlist's quote of a stock is the last two daily closes, and the
   // default daily range is ten years. Whitelisted so the CDN cache can't be
