@@ -5575,6 +5575,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
       {/* Standalone price alerts, drawn the moment one is created. */}
       <AlertPriceLines
+        chart={chartRef.current}
         candleSeries={candleSeriesRef.current}
         symbol={symbol}
         color="#ffb74d"
