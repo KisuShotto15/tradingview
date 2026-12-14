@@ -17,6 +17,7 @@ import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { useAlertsStore } from "@/lib/store/alerts-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
 import { cn } from "@/lib/utils";
+import { AppSwitch } from "@/components/layout/AppSwitch";
 
 /**
  * Mobile Menu tab — vertical list of settings entries.
@@ -57,6 +58,7 @@ export function MenuScreen() {
             {connected ? `${exLabel} via journal${dryRun ? " · dry run" : ""}` : "Connect the trade journal to trade"}
           </span>
         </div>
+        <AppSwitch className="ml-auto" />
       </header>
 
       {/* Sections */}

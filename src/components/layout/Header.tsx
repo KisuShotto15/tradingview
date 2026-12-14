@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useDrawings } from "@/lib/supabase/use-drawings";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useReplayStore } from "@/lib/replay/replay-store";
+import { AppSwitch } from "@/components/layout/AppSwitch";
 
 export function Header() {
   const { user, signOut } = useAuth();
@@ -35,6 +36,8 @@ export function Header() {
           height={28}
           className="mr-1 rounded-md"
         />
+        <AppSwitch className="mr-1" />
+        <Separator orientation="vertical" className="mx-2 h-6 bg-tv-border" />
         <SymbolSelector />
         <Separator orientation="vertical" className="h-6 bg-tv-border" />
         <TimeframeSelector />
