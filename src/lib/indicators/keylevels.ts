@@ -66,10 +66,18 @@ function floor4H(ts: number): number {
   return Math.floor(ts / (4 * 3600)) * (4 * 3600);
 }
 
-/** Group candles by the given period-start function and produce sorted aggregates. */
-function aggregate(candles: Candle[], floor: (t: number) => number): PeriodAgg[] {
+interface Bar {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+/** Group bars by the given period-start function and produce sorted aggregates. */
+function aggregate(bars: readonly Bar[], floor: (t: number) => number): PeriodAgg[] {
   const buckets = new Map<number, PeriodAgg>();
-  for (const c of candles) {
+  for (const c of bars) {
     const start = floor(c.time);
     const prev = buckets.get(start);
     if (!prev) {
@@ -83,6 +91,63 @@ function aggregate(candles: Candle[], floor: (t: number) => number): PeriodAgg[]
   return Array.from(buckets.values()).sort((a, b) => a.startTime - b.startTime);
 }
 
+const asBars = (aggs: readonly PeriodAgg[]): Bar[] =>
+  aggs.map((a) => ({ time: a.startTime, open: a.open, high: a.high, low: a.low, close: a.close }));
+
+/**
+ * Higher-timeframe candles fetched from the exchange for the levels, so a
+ * level does not depend on how much history the chart's own timeframe has
+ * loaded. On 1m the chart holds ~16 hours, and the "monthly open" was the open
+ * of the first loaded minute — a different price on every timeframe.
+ */
+export interface KeyLevelSources {
+  /** Daily candles (00:00 UTC) — daily, weekly and Monday levels. */
+  daily?: readonly Candle[];
+  /** 4h candles — 4H levels. */
+  fourHour?: readonly Candle[];
+  /** Monthly candles — monthly, quarterly and yearly levels. */
+  monthly?: readonly Candle[];
+}
+
+/**
+ * Period buckets from the exchange's higher-timeframe candles, kept live with
+ * the chart's own candles. Only chart bars that fit inside the period (their
+ * length divides `unitSec`) are merged — a 3d or 1w bar straddles period edges
+ * and would smear another period's range into this one. Without source
+ * candles it falls back to the chart's candles alone.
+ */
+function buildBuckets(
+  source: readonly Bar[] | undefined,
+  chart: readonly Candle[],
+  chartTfSec: number,
+  floor: (t: number) => number,
+  unitSec: number,
+): PeriodAgg[] {
+  if (!source || source.length === 0) return aggregate(chart, floor);
+  const buckets = aggregate(source, floor);
+  const canMerge = chartTfSec > 0 && chartTfSec <= unitSec && unitSec % chartTfSec === 0;
+  if (!canMerge || buckets.length === 0) return buckets;
+  const lastStart = buckets[buckets.length - 1].startTime;
+  const byStart = new Map(buckets.map((b) => [b.startTime, b]));
+  for (const c of chart) {
+    const start = floor(c.time);
+    if (start < lastStart) continue;
+    const b = byStart.get(start);
+    if (!b) {
+      // A period the fetch has not seen yet (it began after the fetch): the
+      // chart's first bar in it is its open.
+      const nb = { open: c.open, high: c.high, low: c.low, close: c.close, startTime: start };
+      byStart.set(start, nb);
+      buckets.push(nb);
+    } else {
+      if (c.high > b.high) b.high = c.high;
+      if (c.low < b.low) b.low = c.low;
+      if (c.time >= b.startTime) b.close = c.close;
+    }
+  }
+  return buckets.sort((a, b) => a.startTime - b.startTime);
+}
+
 /** Pull the current and previous bucket; safe with sparse data. */
 function lastTwo(buckets: PeriodAgg[]): { curr: PeriodAgg | null; prev: PeriodAgg | null } {
   if (buckets.length === 0) return { curr: null, prev: null };
@@ -92,38 +157,37 @@ function lastTwo(buckets: PeriodAgg[]): { curr: PeriodAgg | null; prev: PeriodAg
   };
 }
 
-/** Find the most recent Monday bucket (current week's Monday day). */
-function findMonday(candles: Candle[]): PeriodAgg | null {
-  if (candles.length === 0) return null;
-  const lastTime = candles[candles.length - 1].time;
-  const mondayStart = floorWeek(lastTime); // start of current week = Monday
-  const mondayEnd = mondayStart + 86400;
-  let open = NaN, high = -Infinity, low = Infinity, close = NaN;
-  for (const c of candles) {
-    if (c.time < mondayStart) continue;
-    if (c.time >= mondayEnd) break;
-    if (isNaN(open)) open = c.open;
-    if (c.high > high) high = c.high;
-    if (c.low < low) low = c.low;
-    close = c.close;
-  }
-  if (isNaN(open)) return null;
-  return { open, high, low, close, startTime: mondayStart };
+/** The current week's Monday, from daily buckets. */
+function findMonday(daily: PeriodAgg[], latestTime: number): PeriodAgg | null {
+  const mondayStart = floorWeek(latestTime);
+  return daily.find((d) => d.startTime === mondayStart) ?? null;
 }
+
+const DAY = 86400;
 
 export function computeKeyLevels(
   candles: Candle[],
   cfg: KeyLevelsConfig,
+  sources?: KeyLevelSources,
+  /** Seconds per bar of the chart's timeframe (0 = unknown). */
+  chartTfSec = 0,
 ): KeyLevel[] {
   if (candles.length === 0) return [];
 
-  const daily = aggregate(candles, floorDay);
-  const weekly = aggregate(candles, floorWeek);
-  const monthly = aggregate(candles, floorMonth);
-  const quarterly = aggregate(candles, floorQuarter);
-  const yearly = aggregate(candles, floorYear);
-  const fourH = aggregate(candles, floor4H);
-  const monday = findMonday(candles);
+  const tf = chartTfSec > 0 ? chartTfSec : inferTfSec(candles);
+  const daily = buildBuckets(sources?.daily, candles, tf, floorDay, DAY);
+  const monthly = buildBuckets(sources?.monthly, candles, tf, floorMonth, DAY);
+  const fourH = buildBuckets(sources?.fourHour, candles, tf, floor4H, 4 * 3600);
+  // Weeks are built from days (00:00 UTC, Monday start) and quarters and
+  // years from months, so every venue's own weekly/monthly alignment is moot.
+  const weekly = aggregate(asBars(daily), floorWeek);
+  const quarterly = aggregate(asBars(monthly), floorQuarter);
+  const yearly = aggregate(asBars(monthly), floorYear);
+  const latest = Math.max(
+    candles[candles.length - 1].time,
+    daily.length ? daily[daily.length - 1].startTime : 0,
+  );
+  const monday = findMonday(daily, latest);
 
   const out: KeyLevel[] = [];
 
@@ -236,4 +300,14 @@ export function computeKeyLevels(
   }
 
   return out;
+}
+
+/** Smallest positive gap between the last few bars, as a stand-in timeframe. */
+function inferTfSec(candles: readonly Candle[]): number {
+  let best = 0;
+  for (let i = Math.max(1, candles.length - 20); i < candles.length; i++) {
+    const g = candles[i].time - candles[i - 1].time;
+    if (g > 0 && (best === 0 || g < best)) best = g;
+  }
+  return best;
 }

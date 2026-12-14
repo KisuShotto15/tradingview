@@ -79,6 +79,7 @@ import { DrawingAxisLabels } from "./drawings/DrawingAxisLabels";
 import { KeyLevelsOverlay } from "./KeyLevelsOverlay";
 import { VolumeProfileOverlay } from "./VolumeProfileOverlay";
 import { computeKeyLevels } from "@/lib/indicators/keylevels";
+import { useKeyLevelSources } from "@/hooks/useKeyLevelSources";
 import type { SqueezePoint } from "@/lib/indicators/squeeze";
 import { xToTime, timeToX, timeframeToSeconds, timeframeLabel } from "@/lib/chart/coords";
 import { volumeColor } from "@/lib/chart/volume-color";
@@ -416,6 +417,11 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   const vwapShown = indicators.vwap && timeframe.endsWith("m");
   const vrvpStyle = useChartStore((s) => s.vrvpStyle);
   const keyLevelsCfg = useChartStore((s) => s.keyLevels);
+  /** Daily/4h/monthly candles from the exchange, so the levels don't depend on
+   *  how much history the chart's timeframe has loaded. */
+  const keyLevelSources = useKeyLevelSources(symbol, indicators.keylevels);
+  const keyLevelSourcesRef = useRef(keyLevelSources);
+  keyLevelSourcesRef.current = keyLevelSources;
   const chartColors = useChartStore((s) => s.chartColors);
   chartColorsRef.current = chartColors;
   /** Volume bar colour for a candle: the candle palette's own, see `volumeColor`. */
@@ -1950,7 +1956,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         }
         // Open Key Levels settings if click is near a key level line (within 8px)
         if (state.indicators.keylevels && !state.hidden.keylevels && candleSeriesRef.current) {
-          const levels = computeKeyLevels(candlesRef.current, state.keyLevels);
+          const levels = computeKeyLevels(candlesRef.current, state.keyLevels, keyLevelSourcesRef.current, timeframeToSeconds(timeframeRef.current));
           for (const lvl of levels) {
             const yCoord = candleSeriesRef.current.priceToCoordinate(lvl.price);
             if (yCoord !== null && Math.abs((yCoord as number) - relY) <= 8) {
@@ -5399,7 +5405,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         <KeyLevelsOverlay
           chart={chartRef.current}
           candleSeries={candleSeriesRef.current}
-          levels={computeKeyLevels(candlesRef.current, keyLevelsCfg)}
+          levels={computeKeyLevels(candlesRef.current, keyLevelsCfg, keyLevelSources, timeframeToSeconds(timeframe))}
           chartAreaWidth={chartRef.current ? chartRef.current.timeScale().width() : containerSize.width}
           chartHeight={containerSize.height}
           mainPaneHeight={paneOffsets[0]?.height ?? containerSize.height}
