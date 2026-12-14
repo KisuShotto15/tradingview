@@ -13,6 +13,7 @@ import { formatPrice } from "@/lib/format";
 import { useSymbolInfo } from "@/lib/trading/symbol-info";
 import { pnlAtExit } from "@/lib/trading/sizing";
 import type { Order, Position } from "@/lib/binance/trading-types";
+import { crispHLine } from "@/lib/chart/crisp-line";
 
 /** Bybit-style colors. Limit is always blue regardless of side. */
 const LIMIT_COLOR = "#2962ff";
@@ -181,6 +182,7 @@ function LineRow({
   const boxRight = width - AXIS_GAP;
   const boxLeft = boxRight - labelW - actionW;
   const dividerX = boxRight - actionW;
+  const crisp = crispHLine(y);
 
   return (
     <g style={{ opacity: modifying ? 0.55 : 1 }}>
@@ -199,14 +201,14 @@ function LineRow({
         }}
         onPointerDown={onPointerDown}
       />
-      {/* Visible line */}
+      {/* Visible line — on the native price line's pixels, at its width. */}
       <line
         x1={0}
         x2={boxLeft - 4}
-        y1={y}
-        y2={y}
+        y1={crisp.y}
+        y2={crisp.y}
         stroke={color}
-        strokeWidth={line.isPosition && line.kind === "LIMIT" ? 1.6 : 1.2}
+        strokeWidth={crisp.strokeWidth}
         strokeDasharray={dashed ? "5,4" : undefined}
         style={{ pointerEvents: "none" }}
       />
@@ -481,10 +483,11 @@ function EntryToolbarRow({
     x -= GAP;
   }
   const lineEnd = Math.max(0, x);
+  const crisp = crispHLine(y);
 
   return (
     <g>
-      <line x1={0} x2={lineEnd} y1={y} y2={y} stroke={entryColor} strokeWidth={1.6} style={{ pointerEvents: "none" }} />
+      <line x1={0} x2={lineEnd} y1={crisp.y} y2={crisp.y} stroke={entryColor} strokeWidth={crisp.strokeWidth} style={{ pointerEvents: "none" }} />
       {placed}
     </g>
   );
@@ -575,6 +578,7 @@ function PreviewOrderRow({
     x -= GAP;
   }
   const lineEnd = Math.max(0, x);
+  const crisp = crispHLine(y);
 
   return (
     <g>
@@ -586,8 +590,8 @@ function PreviewOrderRow({
         onPointerDown={onPointerDown}
       />
       <line
-        x1={0} x2={lineEnd} y1={y} y2={y}
-        stroke={LIMIT_COLOR} strokeWidth={1.2} strokeDasharray="5,4"
+        x1={0} x2={lineEnd} y1={crisp.y} y2={crisp.y}
+        stroke={LIMIT_COLOR} strokeWidth={crisp.strokeWidth} strokeDasharray="5,4"
         style={{ pointerEvents: "none" }}
       />
       {placed}

@@ -16,6 +16,7 @@ import { useDrawings } from "@/lib/supabase/use-drawings";
 import { formatPrice } from "@/lib/format";
 import { xToTime, timeframeToSeconds } from "@/lib/chart/coords";
 import { positionProgress } from "@/lib/chart/position-box";
+import { crispHLine } from "@/lib/chart/crisp-line";
 import { useChartStore } from "@/lib/store/chart-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 
@@ -284,6 +285,8 @@ export function PositionDraw({
     }
   }
 
+  const entryLine = crispHLine(yEntry, drawing.lineWidth ?? 1);
+
   // Pill labels
   const targetPillText = `${formatPrice(drawing.target)}  ${isLong ? "+" : "-"}${pctProfit.toFixed(2)}%`;
   const stopPillText = `${formatPrice(drawing.stop)}  ${isLong ? "-" : "+"}${pctLoss.toFixed(2)}%`;
@@ -353,26 +356,31 @@ export function PositionDraw({
       )}
 
       {/* 1R/2R/3R… guide lines */}
-      {rLevels.map(({ n, y }) => (
-        <g key={`r${n}`} style={{ pointerEvents: "none" }}>
-          <line
-            x1={left} x2={right} y1={y} y2={y}
-            stroke={profitColor} strokeWidth={1} strokeDasharray="2,3" opacity={0.5}
-          />
-          <text
-            x={left + 4} y={y - 3}
-            fill={profitColor} fontSize={9} opacity={0.65}
-            fontFamily="var(--font-mono), monospace"
-          >
-            {n}R
-          </text>
-        </g>
-      ))}
+      {rLevels.map(({ n, y }) => {
+        const r = crispHLine(y);
+        return (
+          <g key={`r${n}`} style={{ pointerEvents: "none" }}>
+            <line
+              x1={left} x2={right} y1={r.y} y2={r.y}
+              stroke={profitColor} strokeWidth={r.strokeWidth} strokeDasharray="2,3" opacity={0.5}
+            />
+            <text
+              x={left + 4} y={y - 3}
+              fill={profitColor} fontSize={9} opacity={0.65}
+              fontFamily="var(--font-mono), monospace"
+            >
+              {n}R
+            </text>
+          </g>
+        );
+      })}
 
-      {/* Entry line */}
+      {/* Entry line — 1px on whole device pixels, like the chart's own price
+          lines. It was 1.5px at a fractional y, which smeared it over three
+          pixel rows and made it read heavier than every line next to it. */}
       <line
-        x1={left} x2={right} y1={yEntry} y2={yEntry}
-        stroke={entryColor} strokeWidth={drawing.lineWidth ?? 1.5}
+        x1={left} x2={right} y1={entryLine.y} y2={entryLine.y}
+        stroke={entryColor} strokeWidth={entryLine.strokeWidth}
         style={{ pointerEvents: "none" }}
       />
 
