@@ -231,3 +231,44 @@ test("a market ticket shows its line on the chart and places TP/SL from it", asy
     await app.close();
   }
 });
+
+// The × on a market ticket's line only dropped the TP/SL: the line on the
+// live price and its box stayed on the chart however many times it was pressed.
+test("the × on a market ticket's line takes the line off the chart", async () => {
+  const log = [];
+  const app = await openApp({
+    state: {
+      rightSidebarTab: "trade",
+      symbol: "BTCUSDT.P",
+      panes: [{ id: "p1", symbol: "BTCUSDT.P", timeframe: "5m" }],
+    },
+    routes: async (page) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("tj_jwt", "jwt-123");
+        localStorage.setItem("trading-store", JSON.stringify({ version: 3, state: { exchange: "binance", tradingPanelOpen: true } }));
+      });
+      await gateway(log)(page);
+    },
+  });
+  const { page } = app;
+  try {
+    await page.getByText("You can trade").waitFor({ timeout: 15000 });
+    await page.getByRole("button", { name: "Market", exact: true }).click();
+    const marketTag = page.locator("svg text", { hasText: /^Market$/ });
+    await marketTag.waitFor({ timeout: 10000 });
+
+    const close = page.locator("g", { has: marketTag }).last().locator("rect").last();
+    const box = await close.boundingBox();
+    assert.ok(box, "the × is on the line");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await marketTag.waitFor({ state: "detached", timeout: 5000 });
+    assert.strictEqual(await page.locator("svg text", { hasText: /^Buy$/ }).count(), 0, "the line's Buy chip is gone too");
+
+    // The Buy button brings the ticket and its line back.
+    await page.getByTitle("Open a buy ticket").click();
+    await marketTag.waitFor({ timeout: 10000 });
+    assert.deepStrictEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

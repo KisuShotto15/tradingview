@@ -709,6 +709,7 @@ export function OrderLinesLayer({
   const rawOrders = useTradingStore((s) => s.orders);
   const rawPositions = useTradingStore((s) => s.positions);
   const updateForm = useTradingStore((s) => s.updateForm);
+  const setTradingPanelOpen = useTradingStore((s) => s.setTradingPanelOpen);
   const cancelOrder = useTradingStore((s) => s.cancelOrder);
   // The gateway sizes the order; its dry run says how much.
   const previewQty = useTradingStore((s) => s.preview?.plan?.qty ?? 0);
@@ -935,9 +936,17 @@ export function OrderLinesLayer({
           : undefined,
       // Clearing the price drops the staged order (and its brackets) from the
       // chart without touching the panel's other settings.
-      // A market entry is the live price: it cannot be dragged, and × only
-      // drops the brackets.
-      onCancel: () => updateForm(isMarket ? { tp: "", sl: "" } : { price: "", tp: "", sl: "" }),
+      // A market entry is the live price, so there is no price to clear: ×
+      // closes the ticket instead, as the "▶ Panel" button does. It used to
+      // drop only the brackets, which left the line and its box on the chart.
+      onCancel: () => {
+        if (!isMarket) return updateForm({ price: "", tp: "", sl: "" });
+        updateForm({ tp: "", sl: "" });
+        setTradingPanelOpen(false);
+        if (useChartStore.getState().rightSidebarTab === "trade") {
+          useChartStore.getState().setRightSidebarTab("watchlist");
+        }
+      },
       onDrag: isMarket ? undefined : (p) => updateForm({ price: p.toFixed(pricePrecision) }),
     });
   }
