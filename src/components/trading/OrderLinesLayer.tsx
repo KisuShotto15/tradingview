@@ -1146,23 +1146,8 @@ export function OrderLinesLayer({
       });
     }
 
-    // Shaded target zone for the open position (entry↔TP). The entry↔SL side is
-    // intentionally left unshaded. While a line is being dragged/pending, the
-    // zone tracks its effective price.
-    const yEntryPos = candleSeries.priceToCoordinate(pos.entryPrice);
-    if (yEntryPos !== null) {
-      if (effTp && effTp > 0) {
-        const yTp = candleSeries.priceToCoordinate(effTp);
-        if (yTp !== null) {
-          zones.push({
-            y1: Math.min(yEntryPos as number, yTp as number),
-            y2: Math.max(yEntryPos as number, yTp as number),
-            color: TP_COLOR,
-            opacity: 0.07,
-          });
-        }
-      }
-    }
+    // No shaded zone for an open position: the user asked for the entry↔TP
+    // band across the whole chart to go (14-dic-2026). The SL side never had one.
   }
 
   /* ── Shaded target zone for the form preview (entry↔TP only) ── */
