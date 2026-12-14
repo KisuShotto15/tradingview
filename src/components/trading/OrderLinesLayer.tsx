@@ -14,6 +14,7 @@ import { useSymbolInfo } from "@/lib/trading/symbol-info";
 import { pnlAtExit } from "@/lib/trading/sizing";
 import type { Order, Position } from "@/lib/binance/trading-types";
 import { crispHLine } from "@/lib/chart/crisp-line";
+import { clampStop, widensStop, STOP_ONLY_TIGHTENS } from "@/lib/trading/stop-move";
 
 /** Bybit-style colors. Limit is always blue regardless of side. */
 const LIMIT_COLOR = "#2962ff";
@@ -222,9 +223,13 @@ function LineRow({
         stroke={pillStroke}
         rx={2}
         style={{
-          pointerEvents: line.tooltip || line.onContextMenu ? "all" : "none",
-          cursor: line.onContextMenu ? "context-menu" : undefined,
+          pointerEvents: line.tooltip || line.onContextMenu || line.onDrag ? "all" : "none",
+          cursor: line.onDrag ? "ns-resize" : line.onContextMenu ? "context-menu" : undefined,
         }}
+        // The label is where a finger lands to move a level, so a press on it
+        // drags like a press on the line. It used to take the press for its
+        // tooltip and context menu only, and the level did not move.
+        onPointerDown={line.onDrag ? (e) => { if (e.button === 0) onPointerDown(e); } : undefined}
         onMouseEnter={() => line.tooltip && setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         onContextMenu={line.onContextMenu}
@@ -1132,9 +1137,16 @@ export function OrderLinesLayer({
         side: posSide,
         entryPrice: pos.entryPrice,
         isPosition: true,
-        onDrag: (p) => setPreview({ id: slId, price: p }),
+        // The stop only moves toward less risk (the journal's rule, enforced
+        // by the gateway): the line stops at its current level instead of
+        // following the finger the other way, and a release there says why.
+        onDrag: (p) => setPreview({ id: slId, price: clampStop(isLong, slPrice, p) }),
         onCommit: (p) => {
           setPreview(null);
+          if (widensStop(isLong, slPrice, p)) {
+            useToastStore.getState().push({ title: "Stop not moved", message: STOP_ONLY_TIGHTENS, variant: "info", ttlMs: 6_000 });
+            return;
+          }
           if (slPrice === null || Math.abs(p - slPrice) > 1e-9) setPending({ id: slId, price: p });
         },
         confirm: async (p) => { tpSlResult(await setPositionTpSl(symbol, pos, { sl: p })); },
