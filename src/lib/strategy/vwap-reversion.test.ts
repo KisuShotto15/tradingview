@@ -105,7 +105,7 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const res = runBacktest(m, bars, [], { riskGates: true, entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 });
+    const res = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, riskGates: true, entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 });
     expect(res.trades.length > 0).toBe(true);
     const tr = res.trades[0];
     expect(tr.side).toBe("long");
@@ -125,8 +125,8 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const before = runBacktest(m, bars, [], { entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
-    const tr = runBacktest(m, bars, [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
+    const before = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
+    const tr = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     expect(tr.side).toBe("long");
     // The signal bar's own close can be the entry, and it is never later than two bars.
     expect(tr.entryTime >= tr.signalTime + 300).toBe(true);
@@ -143,7 +143,7 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const tr = runBacktest(m, bars, [], {}).trades[0];
+    const tr = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true }).trades[0];
     expect(tr.stopCut).toBe(false);
     expect(tr.stopPct > 0.5).toBe(true); // the sell-off's low is far below
     expect(Math.abs(tr.riskUsd - 8) < 1e-6).toBe(true); // still 2 % of 400
@@ -151,9 +151,28 @@ describe("vwap-reversion simulation", () => {
     // Liquidation at least twice as far as the stop.
     expect(tr.entry - tr.liq >= 2 * (tr.entry - tr.stop) - 1e-6).toBe(true);
     // A limit under that stop skips the trade instead of cutting its stop.
-    const res = runBacktest(m, bars, [], { maxStopPct: 0.004 });
+    const res = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, maxStopPct: 0.004 });
     expect(res.trades.some((t) => t.entryTime === tr.entryTime)).toBe(false);
     expect(res.skipped.some((k) => k.why === "stop_too_wide")).toBe(true);
+  });
+
+  it("skips an entry that closes past the first part of the gap between bands", () => {
+    const rows = scenario((p, i) => {
+      const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p * 1.0004;
+      return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+    });
+    const m = m1From(rows);
+    const bars = toBars5(m);
+    const tr = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true }).trades[0];
+    const i = bars.findIndex((b) => b.t + 300 === tr.entryTime);
+    const { vwap, sd } = vwapArr(bars);
+    const x = (bars[i].c - vwap[i]) / sd[i];
+    const frac = x - Math.floor(x);
+    const out = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: frac - 0.01, closeAtDayEnd: true });
+    expect(out.trades.some((t) => t.entryTime === tr.entryTime)).toBe(false);
+    expect(out.skipped.some((k) => k.why === "mid_band" && k.time === tr.entryTime)).toBe(true);
+    const inn = runBacktest(m, bars, [], { stopVolume: "off", maxEntryBandFrac: Math.min(1, frac + 0.01), closeAtDayEnd: true });
+    expect(inn.trades.some((t) => t.entryTime === tr.entryTime)).toBe(true);
   });
 
   it("moves the stop just past the entry once the trade reaches +1R", () => {
@@ -162,7 +181,7 @@ describe("vwap-reversion simulation", () => {
       return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
     };
     const flat = m1From(scenario(base));
-    const first = runBacktest(flat, toBars5(flat), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
+    const first = runBacktest(flat, toBars5(flat), [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     const dist = first.entry - first.stop;
     // One wick to +1.2R (short of the first target), then a slide well under the entry.
     expect(first.entry + 1.2 * dist < first.target0).toBe(true);
@@ -175,14 +194,14 @@ describe("vwap-reversion simulation", () => {
       return [p, p + 1, c - 1, c];
     });
     const m = m1From(rows);
-    const tr = runBacktest(m, toBars5(m), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
+    const tr = runBacktest(m, toBars5(m), [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     expect(tr.entryTime).toBe(first.entryTime);
     expect(tr.reason).toBe("breakeven");
     expect(tr.beTime).toBe(start + (wickAt + 1) * 60);
     expect(tr.exit > tr.entry).toBe(true); // 0.06 % past the entry, less slippage
     expect(tr.r > -0.5 && tr.r < 0).toBe(true); // only the fees are lost
     // With the move to break even turned off the same path is a full loss.
-    const off = runBacktest(m, toBars5(m), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51, beAtR: 0 }).trades[0];
+    const off = runBacktest(m, toBars5(m), [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51, beAtR: 0 }).trades[0];
     expect(off.reason).toBe("stop");
     expect(off.beTime).toBe(0);
   });
@@ -198,7 +217,7 @@ describe("vwap-reversion simulation", () => {
       return [p, p + 1, p - 1, p];
     });
     const m = m1From(rows);
-    const res = runBacktest(m, toBars5(m), [], { exitMode: "vwap", entryRule: "confirm2", minStopPct: 0 });
+    const res = runBacktest(m, toBars5(m), [], { stopVolume: "off", maxEntryBandFrac: 0, closeAtDayEnd: true, exitMode: "vwap", entryRule: "confirm2", minStopPct: 0 });
     const tr = res.trades[0];
     expect(tr.entryTime).toBe(Date.UTC(2025, 0, 15, 14, 50) / 1000);
     expect(tr.exitTime).toBe(Date.UTC(2025, 0, 15, 15, 1) / 1000);

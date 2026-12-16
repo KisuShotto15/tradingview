@@ -4833,7 +4833,14 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         // History ending at the UTC close of the day, not the window's 17:00
         // New York, so a trade still open at the cash close can play out:
         // 1000 bars is still ~3 days of context on 5m and ~10 on 15m.
-        const arr = await fetchOlderCandles(symbol, timeframe, sessionDataEnd(date), 1000);
+        // A backtest trade still open at 00:00 UTC asks to reveal past the day's
+        // close: then the history runs half a day beyond that point instead.
+        const reveal = useReplayStore.getState().sessionRevealedUntil;
+        const dataEnd =
+          reveal !== null && reveal > sessionDataEnd(date)
+            ? Math.min(Math.floor(Date.now() / 1000) + tfSec, reveal + 12 * 3600)
+            : sessionDataEnd(date);
+        const arr = await fetchOlderCandles(symbol, timeframe, dataEnd, 1000);
         if (cancelled || useReplayStore.getState().sessionNonce !== replaySessionNonce) return;
         const keep = useReplayStore.getState().sessionRevealedUntil;
         const idx =
@@ -4886,6 +4893,48 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayActive, replaySessionNonce, active]);
+
+  // A day session loads history only up to that day's UTC close. When the
+  // playhead gets near the last loaded bar, fetch the bars after it, so a
+  // replay (or a backtest trade) can keep going into the next days.
+  useEffect(() => {
+    if (!replayActive || !active) return;
+    let busy = false;
+    let cancelled = false;
+    const tfSec = timeframeToSeconds(timeframe);
+    const check = () => {
+      const st = useReplayStore.getState();
+      if (busy || !st.sessionDate || st.loading || st.picking) return;
+      const full = replayFullRef.current;
+      if (!full.length || st.cursorIndex < full.length - 60) return;
+      const lastT = full[full.length - 1].time as number;
+      const now = Math.floor(Date.now() / 1000);
+      if (lastT + 2 * tfSec > now) return; // already at the present
+      busy = true;
+      const nonce = st.sessionNonce;
+      const end = Math.min(now + tfSec, lastT + 1001 * tfSec);
+      fetchOlderCandles(symbol, timeframe, end, 1000)
+        .then((more) => {
+          if (cancelled || useReplayStore.getState().sessionNonce !== nonce || replayFullRef.current !== full) return;
+          const extra = more.filter((c) => (c.time as number) > lastT);
+          if (!extra.length) return;
+          const next = full.concat(extra);
+          replayFullRef.current = next;
+          useBacktestStore.getState().setCandles(next);
+          useReplayStore.getState().setTotal(next.length);
+        })
+        .catch((e) => console.error("Replay forward fetch failed:", e))
+        .finally(() => {
+          busy = false;
+        });
+    };
+    check();
+    const unsub = useReplayStore.subscribe(check);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [replayActive, active, symbol, timeframe]);
 
   // Changing symbol cancels replay (the load effect reloads fresh data). So
   // does changing timeframe — except in a day session, which reloads the same

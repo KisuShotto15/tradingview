@@ -83,8 +83,11 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", aliases: ["dynamic"], note: "Stop at the swing plus 0.1%, no cap; leverage up to 20x; break even at +1R.", params: { exitMode: "dynamic" } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic-cut"], note: "Same rule, but stops over 0.5% cut to 0.5% at 51x.", params: { exitMode: "dynamic", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "current", label: "Current version", group: "main", note: "Needs stopping volume (a bar among the 3 largest of the last 48 h) from the leg's start to the entry, and an entry close in the first 25% of the gap past the band behind it. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%, leverage up to 20x, break even at +1R.", params: { exitMode: "dynamic" } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "No stopping volume or band-gap filter, and a trade still open at 00:00 UTC was closed there.", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off" } },
+  { key: "cur-no25", label: "Current, no 25% band filter", group: "more", params: { exitMode: "dynamic", maxEntryBandFrac: 0 } },
+  { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
+  { key: "cur-nostoch", label: "Current, stochastic not required", group: "more", params: { exitMode: "dynamic", requireCross: false } },
   { key: "band1", label: "Exit at band 1 only", group: "more", params: { exitMode: "band1" } },
   { key: "vwap", label: "Exit at VWAP only", group: "more", params: { exitMode: "vwap" } },
   { key: "dynamic-div", label: "Current, divergence only", group: "more", params: { exitMode: "dynamic", requireDivergence: true } },
@@ -92,14 +95,22 @@ const variants: VariantDef[] = [
   { key: "vwap-div", label: "VWAP, divergence only", group: "more", params: { exitMode: "vwap", requireDivergence: true } },
   { key: "dynamic-max1", label: "Current, skip stops over 1%", group: "more", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
   { key: "dynamic-atr2", label: "Current, skip stops over 2 ATR", group: "more", params: { exitMode: "dynamic", maxStopAtr: 2 } },
-  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-cut", label: "Older: stop cut to 0.5% at 51x", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
+// Printed only. Each change alone against the previous version, then together.
+const OLD: Partial<Params> = { closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off" };
 const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "skip>1.5ATR", params: { maxStopAtr: 1.5 } },
-  { key: "skip>3ATR", params: { maxStopAtr: 3 } },
-  { key: "skip>2%", params: { maxStopPct: 0.02 } },
+  { key: "solo-00utc", params: { ...OLD, closeAtDayEnd: false } },
+  { key: "solo-25pct", params: { ...OLD, maxEntryBandFrac: 0.25 } },
+  { key: "solo-vol-dia", params: { ...OLD, stopVolume: "day" } },
+  { key: "solo-vol-48h", params: { ...OLD, stopVolume: "48h" } },
+  { key: "solo-sin-esto", params: { ...OLD, requireCross: false } },
+  { key: "00+25", params: { stopVolume: "off" } },
+  { key: "00+48h", params: { maxEntryBandFrac: 0 } },
+  { key: "vivo-niveles", params: { levelsAfterDayEnd: "live" } },
 ];
 
 const out = {

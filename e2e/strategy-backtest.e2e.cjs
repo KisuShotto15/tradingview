@@ -9,9 +9,13 @@ const { openApp, klines, JSON_HEADERS } = require("./lib.cjs");
 
 const report = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/backtest/vwap-reversion.json"), "utf8"));
 const newest = report.variants[0].trades.at(-1);
+// A trade still open at 00:00 UTC, which now carries on into the next day.
+const carried = report.variants[0].trades.find((t) => Math.floor(t.exitTime / 86400) > Math.floor(t.entryTime / 86400) && t.exitTime - t.entryTime < 86400);
 const GRAN = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "1h", "4H": "4h", "1Dutc": "1d", "1Wutc": "1w" };
 
 /** Bitget candles from the shared generator, at the newest trade's price so its levels are on screen. */
+const candleEnds = [];
+
 async function bitget(page) {
   await page.route(/api\.bitget\.com\/api\/v2\/mix\/market\/contracts/, (r) =>
     r.fulfill({
@@ -25,7 +29,10 @@ async function bitget(page) {
     const b = new URL("https://x/klines");
     b.searchParams.set("interval", GRAN[u.searchParams.get("granularity")] || "5m");
     b.searchParams.set("limit", u.searchParams.get("limit") || "100");
-    if (u.searchParams.get("endTime")) b.searchParams.set("endTime", u.searchParams.get("endTime"));
+    if (u.searchParams.get("endTime")) {
+      b.searchParams.set("endTime", u.searchParams.get("endTime"));
+      candleEnds.push(Number(u.searchParams.get("endTime")));
+    }
     const rows = klines(b.toString(), () => newest.entry).map((x) => [String(x[0]), x[1], x[2], x[3], x[4], x[5], "0"]);
     r.fulfill({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ code: "00000", data: rows }) });
   });
@@ -108,7 +115,7 @@ test("phone: the sheet opens from the menu and a trade goes to the chart", async
 // The journal's automatic backtest section links each trade as /charts/?bt=<id>&v=<variant>.
 test("link from the journal: the trade opens on the chart and the link is cleaned", async () => {
   for (const mobile of [false, true]) {
-    const app = await openApp({ mobile, routes: bitget, path: `/?bt=${newest.id}&v=dynamic` });
+    const app = await openApp({ mobile, routes: bitget, path: `/?bt=${newest.id}&v=current` });
     try {
       const { page } = app;
       await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 20000 });
@@ -121,6 +128,24 @@ test("link from the journal: the trade opens on the chart and the link is cleane
     } finally {
       await app.close();
     }
+  }
+});
+
+test("a trade still open at 00:00 UTC opens with the next day's candles loaded", async () => {
+  assert.ok(carried, "the report has a trade that carries past 00:00 UTC");
+  candleEnds.length = 0;
+  const app = await openApp({ routes: bitget, path: `/?bt=${carried.id}&v=current` });
+  try {
+    const { page } = app;
+    await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 20000 });
+    await page.waitForTimeout(3000);
+    const dayEnd = (Math.floor(carried.entryTime / 86400) + 1) * 86400 * 1000;
+    assert.ok(candleEnds.some((e) => e > dayEnd), "history was asked for past the entry day's close");
+    assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
+    if (shots) await page.screenshot({ path: `${shots}/carried.png` });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
   }
 });
 

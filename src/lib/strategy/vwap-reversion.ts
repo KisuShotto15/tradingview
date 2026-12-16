@@ -27,7 +27,8 @@
  *   both priced when the trade is opened.
  * - Entries only from 1 h before the New York cash open to 00:00 UTC, no
  *   Saturdays, Sundays only from 18:00 New York. A trade still open at 00:00 UTC
- *   is closed at the close of the 23:55 bar.
+ *   carries on to its normal exit, with the entry day's last VWAP and bands as
+ *   its levels (closeAtDayEnd brings back the old close at the 23:55 bar).
  * - Risk rules from the journal: 2 % of current equity, -6 % a day, -8 % a week
  *   (New York day and week), 5 trades a day, 15 minutes after a loss, 3 losses
  *   in a row end the day, one position at a time. 51x isolated.
@@ -108,6 +109,28 @@ export interface Params {
   beAtR: number;
   /** How far past the entry that stop goes, as a share of the price: the entry fee. */
   beOffsetPct: number;
+  /**
+   * Entry only while the close sits in the first part of the gap between two
+   * bands (from the band below a long, the band above a short), as a share of
+   * the gap (0.25 = the first quarter; 0 = no filter).
+   */
+  maxEntryBandFrac: number;
+  /**
+   * Stopping volume: a 5m bar from the leg's start to the entry whose volume is
+   * among the `stopVolumeTop` largest of its UTC day so far ("day") or of the
+   * last 48 hours ("48h"). "off": not required.
+   */
+  stopVolume: "off" | "day" | "48h";
+  stopVolumeTop: number;
+  /** false: the stochastic cross is not needed; the RSI re-entry is the signal. */
+  requireCross: boolean;
+  /** Close a trade still open at 00:00 UTC at the 23:55 bar's close (the first rules did). */
+  closeAtDayEnd: boolean;
+  /**
+   * After 00:00 UTC the VWAP restarts. "frozen": the trade keeps the entry day's
+   * last VWAP and bands as its levels; "live": it follows the new day's.
+   */
+  levelsAfterDayEnd: "frozen" | "live";
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -150,6 +173,12 @@ export const DEFAULT_PARAMS: Params = {
   stopBufferPct: 0.001,
   beAtR: 1,
   beOffsetPct: 0.0006,
+  maxEntryBandFrac: 0.25,
+  stopVolume: "48h",
+  stopVolumeTop: 3,
+  requireCross: true,
+  closeAtDayEnd: false,
+  levelsAfterDayEnd: "frozen",
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -192,6 +221,10 @@ export interface Trade {
   stopFloor: boolean;
   /** When the stop was moved past break even (0 = it never was). */
   beTime: number;
+  /** The bar with the stopping volume (bar open, unix seconds), when the rule asks for one. */
+  stopVolTime?: number;
+  /** The entry close's place in the gap between two bands, from the band behind it (0 to 1). */
+  bandFrac?: number;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -380,6 +413,24 @@ export function atrArr(b: Bar5[], len: number): Float64Array {
   return out;
 }
 
+/**
+ * 1 where a bar's volume is among the `top` largest of its window, counting only
+ * bars up to it: its UTC day so far, or the last 48 hours (576 five-minute bars).
+ */
+export function bigVolumeArr(b: Bar5[], mode: "day" | "48h", top: number): Uint8Array {
+  const out = new Uint8Array(b.length);
+  const span = 576;
+  let dayStart = 0;
+  for (let i = 0; i < b.length; i++) {
+    if (mode === "day" && (i === 0 || Math.floor(b[i].t / 86400) !== Math.floor(b[i - 1].t / 86400))) dayStart = i;
+    const from = mode === "day" ? dayStart : Math.max(0, i - span + 1);
+    let bigger = 0;
+    for (let j = from; j < i && bigger < top; j++) if (b[j].v > b[i].v) bigger++;
+    out[i] = bigger < top ? 1 : 0;
+  }
+  return out;
+}
+
 export function vwapArr(b: Bar5[]) {
   const vwap = new Float64Array(b.length);
   const sd = new Float64Array(b.length);
@@ -435,6 +486,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   const st = stochRsiArr(closes, P.stochRsiLen, P.stochLen, P.stochK, P.stochD);
   const { vwap, sd } = vwapArr(bars);
   const atr = atrArr(bars, 14);
+  const bigVol = P.stopVolume === "off" ? null : bigVolumeArr(bars, P.stopVolume, P.stopVolumeTop);
   const fundT = funding.map((f) => Math.floor(f[0] / 1000));
 
   const EPS = 1e-6;
@@ -548,7 +600,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (c.crossIdx < 0 && i > c.reentryIdx) {
         if (c.side === "long" ? crossUp(i) : crossDn(i)) c.crossIdx = i;
       }
-      if (c.crossIdx >= 0) {
+      if (c.crossIdx >= 0 || !P.requireCross) {
         signals++;
         pending.push({ c, signalIdx: Math.max(c.crossIdx, c.reentryIdx) });
       } else if (i - c.reentryIdx < P.crossWindow) {
@@ -594,6 +646,23 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         skip("window");
         continue;
       }
+      let volAt = -1;
+      if (bigVol) {
+        for (let j = c.ep.start; j <= i; j++) if (bigVol[j] === 1) { volAt = j; break; }
+        if (volAt < 0) {
+          skip("no_stop_volume");
+          continue;
+        }
+      }
+      // Bands are one SD apart: the close's place in its gap, from the band behind it.
+      const bx = sd[i] > 0 ? (c.side === "long" ? b.c - vwap[i] : vwap[i] - b.c) / sd[i] : 0;
+      const bandFrac = bx - Math.floor(bx);
+      if (P.maxEntryBandFrac > 0 && sd[i] > 0) {
+        if (bandFrac > P.maxEntryBandFrac) {
+          skip("mid_band");
+          continue;
+        }
+      }
       if (P.requireDivergence && !c.divergence) {
         skip("no_divergence");
         continue;
@@ -628,6 +697,8 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         skip(tr);
         continue;
       }
+      if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
+      tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
       trades.push(tr);
       equity = tr.equityAfter;
       busyUntil = barIndexAt(bars, tr.exitTime, i);
@@ -698,9 +769,17 @@ function simulate(
   const notional = size * entry;
   const liq = entry * (1 - dir * (1 / lev - P.maintMargin));
 
+  // The entry day's last bar: past it the VWAP restarts, and with frozen levels
+  // the trade keeps measuring against that bar's VWAP and bands.
+  const day0 = Math.floor(eb.t / 86400);
+  let dayLast = ei;
+  while (dayLast + 1 < bars.length && Math.floor(bars[dayLast + 1].t / 86400) === day0) dayLast++;
+  const lk = (k: number) => (P.levelsAfterDayEnd === "frozen" ? Math.min(k, dayLast) : k);
   // Levels from far to near the VWAP, as prices at bar k.
-  const level = (idx: number, k: number) =>
-    idx === 2 ? vwap[k] : long ? vwap[k] - (2 - idx) * sd[k] : vwap[k] + (2 - idx) * sd[k];
+  const level = (idx: number, k0: number) => {
+    const k = lk(k0);
+    return idx === 2 ? vwap[k] : long ? vwap[k] - (2 - idx) * sd[k] : vwap[k] + (2 - idx) * sd[k];
+  };
   const above = (p: number, lv: number) => (long ? p > lv : p < lv);
 
   let mode: "ladder" | "fixed" = "ladder";
@@ -746,7 +825,7 @@ function simulate(
   outer: for (let k = ei + 1; k < bars.length; k++) {
     const bk = bars[k];
     // Resting limit: fixed target, or the VWAP once it is the target (priced at the last close).
-    const limit = mode === "fixed" ? fixedTp : tIdx === 2 ? vwap[k - 1] : NaN;
+    const limit = mode === "fixed" ? fixedTp : tIdx === 2 ? vwap[lk(k - 1)] : NaN;
     for (let q = bk.m0; q < bk.m1; q++) {
       const hi = m.h[q];
       const lo = m.l[q];
@@ -807,7 +886,7 @@ function simulate(
         break;
       }
     }
-    if (endOfDay) {
+    if (endOfDay && P.closeAtDayEnd) {
       exit = close * (1 - dir * P.slippage);
       exitTime = bk.t + 300;
       reason = "day_end";
@@ -836,7 +915,7 @@ function simulate(
     episodeStart: bars[c.ep.start].t,
     extremeTime: bars[c.ep.extremeIdx].t,
     reentryTime: bars[c.reentryIdx].t,
-    crossTime: bars[c.crossIdx].t,
+    crossTime: c.crossIdx >= 0 ? bars[c.crossIdx].t : bars[c.reentryIdx].t,
     signalTime: bars[Math.max(c.crossIdx, c.reentryIdx)].t,
     entryBar: eb.t,
     entryTime: entryAt,

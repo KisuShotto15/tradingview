@@ -49,6 +49,8 @@ export function TradeDetail({
           v={entryRule === "confirm2" ? `2 closes back ${long ? "above" : "below"} ${band}` : `First close back ${long ? "above" : "below"} ${band}`}
         />
         <Line k="RSI divergence" v={t.divergence ? "Yes" : "No"} />
+        {t.stopVolTime != null && <Line k="Stopping volume" v={`bar at ${fmtTime(t.stopVolTime)}`} />}
+        {t.bandFrac != null && <Line k="Entry between bands" v={`${Math.round(t.bandFrac * 100)}% of the way from the band behind`} />}
         <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
       </Block>
 

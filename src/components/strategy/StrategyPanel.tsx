@@ -447,11 +447,13 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       </li>
       <li>
         Signal: RSI({p.rsiLen}) below {p.rsiExtreme} (above {100 - p.rsiExtreme} for shorts), price at band 2 or 3 of the UTC-day VWAP,
-        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then the first close back past the deepest band reached (dropped after {p.maxWaitBars} bars without one). Entry at that close. The previous entry, two closes past the band and no minimum stop, is kept as its own rule to compare.
+        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then the first close back past the deepest band reached (dropped after {p.maxWaitBars} bars without one). Entry at that close{p.stopVolume && p.stopVolume !== "off" ? `, with stopping volume (a bar among the ${p.stopVolumeTop} largest volumes of ${p.stopVolume === "day" ? "the UTC day so far" : "the last 48 hours"}, from the leg's start to the entry)` : ""}{p.maxEntryBandFrac ? `, only if it sits in the first ${Math.round(p.maxEntryBandFrac * 100)}% of the gap past the band behind it (not halfway to the next band)` : ""}. The previous entry, two closes past the band and no minimum stop, is kept as its own rule to compare.
       </li>
       <li>
-        Entries from one hour before the New York cash open until 00:00 UTC. No Saturdays; Sundays only from 18:00 New York. Open
-        trades close at the end of the UTC day. Coinglass liquidations and news days are not part of this test.
+        Entries from one hour before the New York cash open until 00:00 UTC. No Saturdays; Sundays only from 18:00 New York.{" "}
+        {p.closeAtDayEnd
+          ? "Open trades close at the end of the UTC day."
+          : "A trade still open at 00:00 UTC carries on to its normal exit, against that day's last VWAP and bands."} Coinglass liquidations and news days are not part of this test.
       </li>
       <li>
         Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}%
