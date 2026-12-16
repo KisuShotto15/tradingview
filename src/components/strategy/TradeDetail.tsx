@@ -40,6 +40,17 @@ export function TradeDetail({
       </div>
 
       <Block title="Why it entered">
+        {t.entryKind && t.entryKind !== "reversion" ? (
+          <>
+            <Line k="Entry type" v={t.entryKind === "band_jump" ? "Momentum: jumped a whole band in one bar" : "Momentum: broke the VWAP with a strong body"} />
+            <Line k={`Bar's ${long ? "low" : "high"}`} v={t.depth > 0 ? `past ${band} of the VWAP` : "inside band 1"} />
+            <Line k="RSI at entry" v={t.rsiAtReentry.toFixed(1)} />
+            {t.stopVolTime != null && <Line k="Stopping volume" v={`bar at ${fmtTime(t.stopVolTime)}`} />}
+            <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
+          </>
+        ) : (
+          <>
+        <Line k="Entry type" v="Reversion from a band" />
         <Line k="RSI extreme" v={`${t.minRsi.toFixed(1)} at ${fmtTime(t.extremeTime)}`} />
         <Line k="Deepest band" v={`${band} of the VWAP`} />
         <Line k={`RSI back ${long ? "above" : "below"} ${long ? 30 : 70}`} v={`${t.rsiAtReentry.toFixed(1)} at ${fmtTime(t.reentryTime)}`} />
@@ -52,6 +63,8 @@ export function TradeDetail({
         {t.stopVolTime != null && <Line k="Stopping volume" v={`bar at ${fmtTime(t.stopVolTime)}`} />}
         {t.bandFrac != null && <Line k="Entry between bands" v={`${Math.round(t.bandFrac * 100)}% of the way from the band behind`} />}
         <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
+          </>
+        )}
       </Block>
 
       <Block title="Plan">

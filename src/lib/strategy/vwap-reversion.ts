@@ -131,6 +131,17 @@ export interface Params {
    * last VWAP and bands as its levels; "live": it follows the new day's.
    */
   levelsAfterDayEnd: "frozen" | "live";
+  /**
+   * Momentum entry, where the price against the VWAP outranks RSI and the stochastic:
+   * a 5-minute bar that jumps a whole band (low under one band, close past the next,
+   * e.g. under -2 and closing over -1), or that opens under the VWAP and closes over it
+   * with a body of at least `impulseBodyAtr` ATR(14). Short is the mirror.
+   * "off": reversion only; "add": both; "only": momentum only.
+   */
+  impulse: "off" | "add" | "only";
+  impulseBodyAtr: number;
+  /** For a momentum entry, bars back (including itself) searched for stopping volume. */
+  impulseVolBars: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -173,12 +184,15 @@ export const DEFAULT_PARAMS: Params = {
   stopBufferPct: 0.001,
   beAtR: 1,
   beOffsetPct: 0.0006,
-  maxEntryBandFrac: 0.25,
+  maxEntryBandFrac: 0,
   stopVolume: "48h",
   stopVolumeTop: 3,
   requireCross: true,
   closeAtDayEnd: false,
   levelsAfterDayEnd: "frozen",
+  impulse: "add",
+  impulseBodyAtr: 1.5,
+  impulseVolBars: 12,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -225,6 +239,8 @@ export interface Trade {
   stopVolTime?: number;
   /** The entry close's place in the gap between two bands, from the band behind it (0 to 1). */
   bandFrac?: number;
+  /** How it entered: reversion from a band extreme, or momentum through the VWAP or a band. */
+  entryKind?: "reversion" | "vwap_break" | "band_jump";
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -235,7 +251,7 @@ export interface Trade {
   reached: string;
   minRsi: number;
   rsiAtReentry: number;
-  depth: 2 | 3;
+  depth: 0 | 1 | 2 | 3;
   divergence: boolean;
   bandsWidthPct: number;
   sigmaAtEntry: number;
@@ -473,6 +489,7 @@ interface Candidate {
   rsiAtReentry: number;
   crossIdx: number; // -1 while waiting
   divergence: boolean;
+  kind?: "vwap_break" | "band_jump";
 }
 
 const LEVEL_NAMES = ["-2", "-1", "VWAP"];
@@ -523,6 +540,81 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   let curWeek = -1;
   let weekStartEq = equity;
   let lastLossExit = -Infinity;
+
+  // Entry at the close of bar i, after the window, filters and risk gates.
+  const enter = (c: Candidate, i: number) => {
+    const b = bars[i];
+    // Entry candidate at the close of bar i.
+    const entryAt = b.t + 300;
+    const skip = (why: string) => skipped.push({ time: entryAt, side: c.side, why });
+    if (!inWindow(entryAt)) {
+      skip("window");
+      return;
+    }
+    let volAt = -1;
+    if (bigVol) {
+      for (let j = c.ep.start; j <= i; j++) if (bigVol[j] === 1) { volAt = j; break; }
+      if (volAt < 0) {
+        skip("no_stop_volume");
+        return;
+      }
+    }
+    // Bands are one SD apart: the close's place in its gap, from the band behind it.
+    const bx = sd[i] > 0 ? (c.side === "long" ? b.c - vwap[i] : vwap[i] - b.c) / sd[i] : 0;
+    const bandFrac = bx - Math.floor(bx);
+    if (!c.kind && P.maxEntryBandFrac > 0 && sd[i] > 0) {
+      if (bandFrac > P.maxEntryBandFrac) {
+        skip("mid_band");
+        return;
+      }
+    }
+    if (!c.kind && P.requireDivergence && !c.divergence) {
+      skip("no_divergence");
+      return;
+    }
+    if (i < busyUntil) {
+      skip("in_position");
+      return;
+    }
+    // Risk gates, New York day and week.
+    const ny = nyClock(entryAt);
+    if (ny.day !== curDay) {
+      curDay = ny.day;
+      dayStartEq = equity;
+      dayTrades = 0;
+      dayConsec = 0;
+      dayStopped = false;
+    }
+    const week = Math.floor((ny.day - 4) / 7); // weeks start on Monday
+    if (week !== curWeek) {
+      curWeek = week;
+      weekStartEq = equity;
+    }
+    if (P.riskGates) {
+      if (dayStopped) { skip("3_losses"); return; }
+      if (equity - dayStartEq <= -P.dailyLossPct * dayStartEq) { skip("daily_loss"); return; }
+      if (equity - weekStartEq <= -P.weeklyLossPct * weekStartEq) { skip("weekly_loss"); return; }
+      if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); return; }
+      if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); return; }
+    }
+    const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1);
+    if (typeof tr === "string") {
+      skip(tr);
+      return;
+    }
+    if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
+    tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
+    tr.entryKind = c.kind ?? "reversion";
+    trades.push(tr);
+    equity = tr.equityAfter;
+    busyUntil = barIndexAt(bars, tr.exitTime, i);
+    dayTrades++;
+    if (tr.pnl < 0) {
+      dayConsec++;
+      lastLossExit = tr.exitTime;
+      if (dayConsec >= P.maxConsecLosses) dayStopped = true;
+    } else dayConsec = 0;
+  };
 
   for (let i = 1; i < n; i++) {
     if (Number.isNaN(rsi[i]) || Number.isNaN(st.d[i])) continue;
@@ -600,6 +692,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (c.crossIdx < 0 && i > c.reentryIdx) {
         if (c.side === "long" ? crossUp(i) : crossDn(i)) c.crossIdx = i;
       }
+      if (P.impulse === "only") continue;
       if (c.crossIdx >= 0 || !P.requireCross) {
         signals++;
         pending.push({ c, signalIdx: Math.max(c.crossIdx, c.reentryIdx) });
@@ -639,77 +732,29 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
           continue;
         }
       }
-      // Entry candidate at the close of bar i.
-      const entryAt = b.t + 300;
-      const skip = (why: string) => skipped.push({ time: entryAt, side: c.side, why });
-      if (!inWindow(entryAt)) {
-        skip("window");
-        continue;
-      }
-      let volAt = -1;
-      if (bigVol) {
-        for (let j = c.ep.start; j <= i; j++) if (bigVol[j] === 1) { volAt = j; break; }
-        if (volAt < 0) {
-          skip("no_stop_volume");
-          continue;
-        }
-      }
-      // Bands are one SD apart: the close's place in its gap, from the band behind it.
-      const bx = sd[i] > 0 ? (c.side === "long" ? b.c - vwap[i] : vwap[i] - b.c) / sd[i] : 0;
-      const bandFrac = bx - Math.floor(bx);
-      if (P.maxEntryBandFrac > 0 && sd[i] > 0) {
-        if (bandFrac > P.maxEntryBandFrac) {
-          skip("mid_band");
-          continue;
-        }
-      }
-      if (P.requireDivergence && !c.divergence) {
-        skip("no_divergence");
-        continue;
-      }
-      if (i < busyUntil) {
-        skip("in_position");
-        continue;
-      }
-      // Risk gates, New York day and week.
-      const ny = nyClock(entryAt);
-      if (ny.day !== curDay) {
-        curDay = ny.day;
-        dayStartEq = equity;
-        dayTrades = 0;
-        dayConsec = 0;
-        dayStopped = false;
-      }
-      const week = Math.floor((ny.day - 4) / 7); // weeks start on Monday
-      if (week !== curWeek) {
-        curWeek = week;
-        weekStartEq = equity;
-      }
-      if (P.riskGates) {
-        if (dayStopped) { skip("3_losses"); continue; }
-        if (equity - dayStartEq <= -P.dailyLossPct * dayStartEq) { skip("daily_loss"); continue; }
-        if (equity - weekStartEq <= -P.weeklyLossPct * weekStartEq) { skip("weekly_loss"); continue; }
-        if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); continue; }
-        if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); continue; }
-      }
-      const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1);
-      if (typeof tr === "string") {
-        skip(tr);
-        continue;
-      }
-      if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
-      tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
-      trades.push(tr);
-      equity = tr.equityAfter;
-      busyUntil = barIndexAt(bars, tr.exitTime, i);
-      dayTrades++;
-      if (tr.pnl < 0) {
-        dayConsec++;
-        lastLossExit = tr.exitTime;
-        if (dayConsec >= P.maxConsecLosses) dayStopped = true;
-      } else dayConsec = 0;
+      enter(c, i);
     }
     pending = keep;
+
+    // ---- momentum through the VWAP or a whole band, entered at this bar's close
+    if (P.impulse !== "off" && sd[i] > 0) {
+      for (const side of ["long", "short"] as Side[]) {
+        const d = side === "long" ? 1 : -1;
+        const xc = ((b.c - vwap[i]) / sd[i]) * d;
+        const xo = ((b.o - vwap[i]) / sd[i]) * d;
+        const xFar = (((side === "long" ? b.l : b.h) - vwap[i]) / sd[i]) * d;
+        // First band line past the bar's far end, toward the VWAP.
+        const j = Math.floor(xFar) + 1;
+        let kind: Candidate["kind"];
+        if (j <= -1 && xc > j + 1) kind = "band_jump";
+        else if (xo < 0 && xc > 0 && (b.c - b.o) * d >= P.impulseBodyAtr * atr[i - 1]) kind = "vwap_break";
+        if (!kind) continue;
+        signals++;
+        const from = Math.max(0, i - P.impulseVolBars + 1);
+        const ep: Episode = { start: from, minRsi: rsi[i], extremeIdx: i, extreme: side === "long" ? b.l : b.h, extremeBar: i, depth: Math.max(0, Math.min(3, -Math.floor(xFar))) };
+        enter({ side, ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind }, i);
+      }
+    }
   }
   return { trades, skipped, signals };
 }
@@ -932,7 +977,7 @@ function simulate(
     reached: floor >= 0 ? LEVEL_NAMES[floor] : "",
     minRsi: round(c.ep.minRsi, 2),
     rsiAtReentry: round(c.rsiAtReentry, 2),
-    depth: c.ep.depth as 2 | 3,
+    depth: c.ep.depth as 0 | 1 | 2 | 3,
     divergence: c.divergence,
     bandsWidthPct: round(((6 * sd[ei]) / vwap[ei]) * 100, 3),
     sigmaAtEntry: round((eb.c - vwap[ei]) / s, 2),

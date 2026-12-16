@@ -83,35 +83,35 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Needs stopping volume (a bar among the 3 largest of the last 48 h) from the leg's start to the entry, and an entry close in the first 25% of the gap past the band behind it. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%, leverage up to 15x (risk stays at 2%), break even at +1R.", params: { exitMode: "dynamic" } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "No stopping volume or band-gap filter, and a trade still open at 00:00 UTC was closed there. Leverage up to 20x.", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", leverage: 20 } },
-  { key: "cur-no25", label: "Current, no 25% band filter", group: "more", params: { exitMode: "dynamic", maxEntryBandFrac: 0 } },
+  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme at band 2 or 3, RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that jumps a whole band (low under one band, close over the next, e.g. under -2 and closing over -1) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%, leverage up to 15x, break even at +1R.", params: { exitMode: "dynamic" } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "Reversion only, and the entry close had to be in the first 25% of the gap past the band behind it.", params: { exitMode: "dynamic", impulse: "off", maxEntryBandFrac: 0.25 } },
+  { key: "cur-imponly", label: "Current, momentum entries only", group: "more", params: { exitMode: "dynamic", impulse: "only" } },
+  { key: "cur-revonly", label: "Current, reversion entries only", group: "more", params: { exitMode: "dynamic", impulse: "off" } },
   { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
   { key: "cur-nostoch", label: "Current, stochastic not required", group: "more", params: { exitMode: "dynamic", requireCross: false } },
   { key: "band1", label: "Exit at band 1 only", group: "more", params: { exitMode: "band1" } },
   { key: "vwap", label: "Exit at VWAP only", group: "more", params: { exitMode: "vwap" } },
-  { key: "dynamic-div", label: "Current, divergence only", group: "more", params: { exitMode: "dynamic", requireDivergence: true } },
-  { key: "band1-div", label: "Band 1, divergence only", group: "more", params: { exitMode: "band1", requireDivergence: true } },
-  { key: "vwap-div", label: "VWAP, divergence only", group: "more", params: { exitMode: "vwap", requireDivergence: true } },
+  { key: "dynamic-div", label: "Reversion, divergence only", group: "more", params: { exitMode: "dynamic", requireDivergence: true, impulse: "off" } },
+  { key: "band1-div", label: "Band 1, divergence only", group: "more", params: { exitMode: "band1", requireDivergence: true, impulse: "off" } },
+  { key: "vwap-div", label: "VWAP, divergence only", group: "more", params: { exitMode: "vwap", requireDivergence: true, impulse: "off" } },
   { key: "dynamic-max1", label: "Current, skip stops over 1%", group: "more", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
   { key: "dynamic-atr2", label: "Current, skip stops over 2 ATR", group: "more", params: { exitMode: "dynamic", maxStopAtr: 2 } },
-  { key: "dynamic-cut", label: "Older: stop cut to 0.5% at 51x", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-cut", label: "Older: stop cut to 0.5% at 51x", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
-const OLD: Partial<Params> = { closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off" };
 const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "solo-00utc", params: { ...OLD, closeAtDayEnd: false } },
-  { key: "solo-25pct", params: { ...OLD, maxEntryBandFrac: 0.25 } },
-  { key: "solo-vol-dia", params: { ...OLD, stopVolume: "day" } },
-  { key: "solo-vol-48h", params: { ...OLD, stopVolume: "48h" } },
-  { key: "solo-sin-esto", params: { ...OLD, requireCross: false } },
-  { key: "00+25", params: { stopVolume: "off" } },
-  { key: "00+48h", params: { maxEntryBandFrac: 0 } },
-  { key: "vivo-niveles", params: { levelsAfterDayEnd: "live" } },
-  { key: "actual-20x", params: { leverage: 20 } },
+  { key: "rev-25", params: { impulse: "off", maxEntryBandFrac: 0.25 } },
+  { key: "rev-sin25", params: { impulse: "off" } },
+  { key: "imp-solo", params: { impulse: "only" } },
+  { key: "imp-solo-novol", params: { impulse: "only", stopVolume: "off" } },
+  { key: "rev+imp", params: { impulse: "add" } },
+  { key: "imp-1atr", params: { impulse: "only", impulseBodyAtr: 1 } },
+  { key: "imp-2atr", params: { impulse: "only", impulseBodyAtr: 2 } },
+  { key: "imp-band1", params: { impulse: "only", exitMode: "band1" } },
+  { key: "imp-vwap", params: { impulse: "only", exitMode: "vwap" } },
 ];
 
 const out = {
@@ -189,6 +189,7 @@ for (const v of variants) {
       hour: groupBy(all, (t) => t.nyHour, Array.from({ length: 24 }, (_, i) => i)),
       weekday: groupBy(all, (t) => WD[t.nyWeekday], WD),
       reason: groupBy(all, (t) => REASON[t.reason]),
+      entry: groupBy(all, (t) => (t.entryKind === "band_jump" ? "Momentum: band jump" : t.entryKind === "vwap_break" ? "Momentum: VWAP break" : "Reversion from a band")),
       depth: groupBy(all, (t) => `Reached band ${t.depth}`),
       divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
       stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : t.stopPct < 0.5 ? "Swing stop under 0.5%" : t.stopPct < 1 ? "Swing stop 0.5% to 1%" : "Swing stop 1% or more")),
@@ -204,7 +205,8 @@ for (const pr of probes) {
   const all = runBacktest(m, bars, funding, pr.params).trades;
   const s = report(all);
   console.log(pr.key.padEnd(12), `n=${s.n} acierto=${(s.winRate * 100).toFixed(1)}% E=${s.expR}R costo=${s.costR}R`,
-    `| dentro ${report(all.filter((t) => t.entryTime < cut)).expR}R fuera ${report(all.filter((t) => t.entryTime >= cut)).expR}R`);
+    `| dentro ${report(all.filter((t) => t.entryTime < cut)).expR}R fuera ${report(all.filter((t) => t.entryTime >= cut)).expR}R`,
+    ["reversion", "band_jump", "vwap_break"].map((k) => { const x = all.filter((t) => (t.entryKind ?? "reversion") === k); return `${k} ${x.length} ${report(x).expR}R`; }).join(" · "));
 }
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });

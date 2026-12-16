@@ -187,11 +187,14 @@ function TradeDrawing({
   const w = Math.max(2, right - xIn);
   const clip = (v: number) => Math.max(-20, Math.min(plotWidth + 20, v));
 
-  const marks: { time: number; label: string }[] = [
-    { time: t.extremeTime + BAR / 2, label: `RSI ${t.minRsi.toFixed(0)}` },
-    { time: t.reentryTime + BAR / 2, label: "RSI back" },
-    { time: t.crossTime + BAR / 2, label: "Stoch" },
-  ];
+  const marks: { time: number; label: string }[] =
+    t.entryKind && t.entryKind !== "reversion"
+      ? [{ time: t.extremeTime + BAR / 2, label: t.entryKind === "band_jump" ? "Band jump" : "VWAP break" }]
+      : [
+          { time: t.extremeTime + BAR / 2, label: `RSI ${t.minRsi.toFixed(0)}` },
+          { time: t.reentryTime + BAR / 2, label: "RSI back" },
+          { time: t.crossTime + BAR / 2, label: "Stoch" },
+        ];
   // Two marks on the same bar read as one.
   const seen = new Set<number>();
 

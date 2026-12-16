@@ -10,6 +10,7 @@ const { openApp, klines, JSON_HEADERS } = require("./lib.cjs");
 const report = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/backtest/vwap-reversion.json"), "utf8"));
 const newest = report.variants[0].trades.at(-1);
 // A trade still open at 00:00 UTC, which now carries on into the next day.
+const momentum = report.variants[0].trades.findLast((t) => t.entryKind === "band_jump");
 const carried = report.variants[0].trades.find((t) => Math.floor(t.exitTime / 86400) > Math.floor(t.entryTime / 86400) && t.exitTime - t.entryTime < 86400);
 const GRAN = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "1h", "4H": "4h", "1Dutc": "1d", "1Wutc": "1w" };
 
@@ -143,6 +144,22 @@ test("a trade still open at 00:00 UTC opens with the next day's candles loaded",
     assert.ok(candleEnds.some((e) => e > dayEnd), "history was asked for past the entry day's close");
     assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
     if (shots) await page.screenshot({ path: `${shots}/carried.png` });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a momentum trade shows its entry type and one mark on the chart", async () => {
+  assert.ok(momentum, "the current version has a band-jump entry");
+  const app = await openApp({ routes: bitget, path: `/?bt=${momentum.id}&v=current` });
+  try {
+    const { page } = app;
+    await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 20000 });
+    await page.getByText("Momentum: jumped a whole band in one bar").waitFor({ timeout: 10000 });
+    assert.equal(await page.getByText("Band jump", { exact: true }).count(), 1);
+    assert.equal(await page.getByText("RSI back", { exact: true }).count(), 0);
+    if (shots) await page.screenshot({ path: `${shots}/momentum.png` });
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
