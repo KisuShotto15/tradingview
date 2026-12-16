@@ -1,0 +1,139 @@
+import { describe, it } from "node:test";
+import { expect } from "@/test-utils/expect";
+import { rsi } from "@/lib/indicators";
+import { vwapBands } from "@/lib/indicators/vwap";
+import { inWindow, nyClock, rsiArr, runBacktest, toBars5, vwapArr, type M1 } from "./vwap-reversion";
+
+function m1From(rows: [number, number, number, number, number, number][]): M1 {
+  return {
+    t: rows.map((r) => r[0]),
+    o: rows.map((r) => r[1]),
+    h: rows.map((r) => r[2]),
+    l: rows.map((r) => r[3]),
+    c: rows.map((r) => r[4]),
+    v: rows.map((r) => r[5]),
+    length: rows.length,
+  };
+}
+
+describe("vwap-reversion indicators", () => {
+  it("RSI matches the chart's RSI", () => {
+    const closes = Array.from({ length: 80 }, (_, i) => 100 + Math.sin(i / 3) * 5 + i * 0.1);
+    const candles = closes.map((c, i) => ({ time: i * 300, open: c, high: c, low: c, close: c, volume: 1 }));
+    const ref = rsi(candles, 6);
+    const mine = rsiArr(closes, 6);
+    for (const p of ref) {
+      const i = p.time / 300;
+      expect(Math.abs(mine[i] - p.value) < 1e-9).toBe(true);
+    }
+  });
+
+  it("VWAP matches the chart's UTC-anchored VWAP", () => {
+    const start = Date.UTC(2025, 0, 1, 22) / 1000;
+    const rows = Array.from({ length: 60 }, (_, i) => {
+      const c = 100 + Math.cos(i / 4) * 3;
+      return { t: start + i * 300, o: c, h: c + 1, l: c - 1, c, v: 1 + (i % 5) } as const;
+    });
+    const bars = rows.map((r) => ({ ...r, m0: 0, m1: 0 }));
+    const ref = vwapBands(rows.map((r) => ({ time: r.t, open: r.o, high: r.h, low: r.l, close: r.c, volume: r.v })), "utc");
+    const { vwap, sd } = vwapArr(bars);
+    ref.forEach((p, i) => {
+      expect(Math.abs(p.vwap - vwap[i]) < 1e-9).toBe(true);
+      expect(Math.abs(p.sd - sd[i]) < 1e-9).toBe(true);
+    });
+  });
+});
+
+describe("vwap-reversion time rules", () => {
+  it("opens an hour before the New York cash open, following DST", () => {
+    // Wednesday 15 Jan 2025 (winter, NY = UTC-5): 08:30 NY = 13:30 UTC.
+    expect(inWindow(Date.UTC(2025, 0, 15, 13, 25) / 1000)).toBe(false);
+    expect(inWindow(Date.UTC(2025, 0, 15, 13, 30) / 1000)).toBe(true);
+    expect(inWindow(Date.UTC(2025, 0, 15, 23, 55) / 1000)).toBe(true);
+    expect(inWindow(Date.UTC(2025, 0, 16, 0, 0) / 1000)).toBe(false);
+    // Wednesday 16 Jul 2025 (summer, NY = UTC-4): 08:30 NY = 12:30 UTC.
+    expect(inWindow(Date.UTC(2025, 6, 16, 12, 30) / 1000)).toBe(true);
+    expect(inWindow(Date.UTC(2025, 6, 16, 12, 25) / 1000)).toBe(false);
+  });
+
+  it("skips Saturday and Sunday before 18:00 New York", () => {
+    expect(nyClock(Date.UTC(2025, 0, 18, 15) / 1000).weekday).toBe(6);
+    expect(inWindow(Date.UTC(2025, 0, 18, 15) / 1000)).toBe(false); // Saturday
+    expect(inWindow(Date.UTC(2025, 0, 19, 20) / 1000)).toBe(false); // Sunday 15:00 NY
+    expect(inWindow(Date.UTC(2025, 0, 19, 23, 30) / 1000)).toBe(true); // Sunday 18:30 NY
+  });
+});
+
+describe("vwap-reversion simulation", () => {
+  // A day that drops hard into the lower bands with RSI(6) under 15, then
+  // turns: enough to produce one long and check its bookkeeping.
+  function scenario(afterEntry: (p: number, i: number) => [number, number, number, number]) {
+    const day = Date.UTC(2025, 0, 15) / 1000; // Wednesday
+    const rows: [number, number, number, number, number, number][] = [];
+    let p = 100_000;
+    let t = day;
+    const push = (o: number, h: number, l: number, c: number, v = 10) => {
+      rows.push([t, o, h, l, c, v]);
+      t += 60;
+    };
+    // 13:00 UTC of flat-ish noise
+    for (let i = 0; i < 13 * 60 + 40; i++) {
+      const c = p + Math.sin(i / 7) * 40;
+      push(p, Math.max(p, c) + 10, Math.min(p, c) - 10, c);
+      p = c;
+    }
+    // sell-off: 40 minutes down ~2.5 %
+    for (let i = 0; i < 40; i++) {
+      const c = p * 0.99935;
+      push(p, p + 5, c - 5, c, 40);
+      p = c;
+    }
+    // base and bounce, minute by minute, scripted
+    let i = 0;
+    while (t < day + 86400) {
+      const [o, h, l, c] = afterEntry(p, i++);
+      push(o, h, l, c, 15);
+      p = c;
+    }
+    return rows;
+  }
+
+  it("finds the long, sizes it at 2 % and books stop-first inside a minute", () => {
+    const rows = scenario((p, i) => {
+      const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p * 1.0004;
+      return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+    });
+    const m = m1From(rows);
+    const bars = toBars5(m);
+    const res = runBacktest(m, bars, [], { riskGates: true });
+    expect(res.trades.length > 0).toBe(true);
+    const tr = res.trades[0];
+    expect(tr.side).toBe("long");
+    expect(tr.entryTime > tr.signalTime).toBe(true);
+    expect(tr.stop < tr.entry).toBe(true);
+    expect(tr.stopPct <= 0.5).toBe(true);
+    expect(Math.abs(tr.riskUsd - 8) < 1e-6).toBe(true);
+    expect(tr.liq < tr.stop).toBe(true);
+    // Entry is at the close of a bar two bars after the signal.
+    expect(tr.entryTime - tr.signalTime).toBe(900);
+  });
+
+  it("a minute that touches stop and target counts as a stop", () => {
+    const rows = scenario((p, i) => {
+      if (i < 30) {
+        const c = p * (1 + (i % 2 ? 0.0012 : -0.0009));
+        return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+      }
+      // A huge minute that spans everything.
+      if (i === 40) return [p, p * 1.05, p * 0.95, p];
+      return [p, p + 1, p - 1, p];
+    });
+    const m = m1From(rows);
+    const res = runBacktest(m, toBars5(m), [], { exitMode: "vwap" });
+    const tr = res.trades[0];
+    expect(tr.entryTime).toBe(Date.UTC(2025, 0, 15, 14, 50) / 1000);
+    expect(tr.exitTime).toBe(Date.UTC(2025, 0, 15, 15, 1) / 1000);
+    expect(tr.reason).toBe("stop");
+    expect(tr.r < -1).toBe(true); // a full loss plus fees and slippage
+  });
+});

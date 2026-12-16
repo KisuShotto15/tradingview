@@ -90,6 +90,8 @@ import { indexForRevealedUntil, sessionDataEnd, sessionStartIndex, sessionWindow
 import { ReplayToolbar } from "./ReplayToolbar";
 import { BacktestPanel } from "./BacktestPanel";
 import { BacktestOverlay } from "./BacktestOverlay";
+import { StrategyTradeOverlay } from "@/components/strategy/StrategyTradeOverlay";
+import { useStrategyStore } from "@/lib/strategy/strategy-store";
 import { useBacktestStore } from "@/lib/backtest/backtest-store";
 import { candlesRef as globalCandlesRef } from "@/lib/chart/candles-ref";
 import { reportError } from "@/lib/monitoring/report";
@@ -4858,13 +4860,19 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         // After the slice is drawn (the render effect runs next frame): show
         // the run-up to the window with the window's own width to the right.
         const barsInWindow = Math.ceil((win.end - win.start) / tfSec);
+        // A strategy trade asks for its own frame: the signal's run-up, the
+        // trade, and a little after it.
+        const focus = useReplayStore.getState().sessionFocus;
+        const fA = focus ? indexForRevealedUntil(arr, tfSec, focus.from) : -1;
+        const fB = focus ? indexForRevealedUntil(arr, tfSec, focus.to) : -1;
+        const range =
+          fA >= 0 && fB >= fA
+            ? { from: fA - 40, to: fB + Math.max(12, Math.round((fB - fA) * 0.3)) }
+            : { from: idx - Math.max(60, barsInWindow), to: idx + barsInWindow + 4 };
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             if (cancelled) return;
-            chartRef.current?.timeScale().setVisibleLogicalRange({
-              from: idx - Math.max(60, barsInWindow),
-              to: idx + barsInWindow + 4,
-            });
+            chartRef.current?.timeScale().setVisibleLogicalRange(range);
           }),
         );
       } catch (e) {
@@ -4900,6 +4908,32 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
     }
     st.exit();
   }, [symbol, timeframe]);
+
+  // A strategy backtest trade picked in its panel: bring this chart to the
+  // strategy's symbol on 5m, then open the trade's day in replay with the
+  // whole trade revealed and framed. Runs after the effect above, so a
+  // session it restarts on a timeframe change is replaced by this one.
+  const strategyJump = useStrategyStore((s) => s.jump);
+  useEffect(() => {
+    if (!active || !strategyJump) return;
+    const cs = useChartStore.getState();
+    if (symbol !== strategyJump.symbol) {
+      cs.setSymbol(strategyJump.symbol);
+      return;
+    }
+    if (timeframe !== "5m") {
+      cs.setTimeframe("5m");
+      return;
+    }
+    const t = strategyJump.trade;
+    useStrategyStore.getState().clearJump();
+    const date = new Date(t.entryTime * 1000).toISOString().slice(0, 10);
+    queueMicrotask(() =>
+      useReplayStore
+        .getState()
+        .startSession(date, t.exitTime + 3600, { from: t.episodeStart, to: t.exitTime }),
+    );
+  }, [active, strategyJump, symbol, timeframe]);
 
   const greenOrRed = (n: number) =>
     n >= 0 ? "text-tv-green" : "text-tv-red";
@@ -5369,6 +5403,18 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           renderTick={renderTick}
           symbol={symbol}
           timeframe={timeframe}
+        />
+      )}
+      {active && (
+        <StrategyTradeOverlay
+          chart={chartRef.current}
+          series={candleSeriesRef.current}
+          plotWidth={chartRef.current ? chartRef.current.timeScale().width() : containerSize.width}
+          paneHeight={paneOffsets[0]?.height ?? containerSize.height}
+          renderTick={renderTick}
+          symbol={symbol}
+          timeframe={timeframe}
+          mobile={isMobile}
         />
       )}
       <OrderLinesLayer

@@ -1,0 +1,251 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
+import { ChevronLeft, ChevronRight, List, X } from "lucide-react";
+import { sampleTrades, useStrategyStore } from "@/lib/strategy/strategy-store";
+import type { Trade } from "@/lib/strategy/vwap-reversion";
+import { useReplayStore } from "@/lib/replay/replay-store";
+import { useMobileStore } from "@/lib/store/mobile-store";
+import { useChartStore } from "@/lib/store/chart-store";
+import { formatPrice } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { fmtDate, fmtR, fmtTime, levelName, REASON_SHORT, rTone } from "./strategy-format";
+
+const BAR = 300; // the strategy runs on 5-minute bars
+const ENTRY = "#787b86";
+const SL = "#f23645";
+const TP = "#089981";
+
+interface Props {
+  chart: IChartApi | null;
+  series: ISeriesApi<"Candlestick"> | null;
+  plotWidth: number;
+  paneHeight: number;
+  renderTick: number;
+  symbol: string;
+  timeframe: string;
+  mobile: boolean;
+}
+
+/**
+ * The selected backtest trade drawn on the chart, read-only: the signal, the
+ * entry, stop and first target as a long/short box from entry to exit, and the
+ * exit itself. A small card on top steps to the previous or next trade.
+ */
+export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, renderTick, symbol, timeframe, mobile }: Props) {
+  void renderTick; // re-render on pan/zoom so the geometry follows the chart
+  const report = useStrategyStore((s) => s.report);
+  const selectedId = useStrategyStore((s) => s.selectedId);
+  const variantKey = useStrategyStore((s) => s.variantKey);
+  const sample = useStrategyStore((s) => s.sample);
+  const cursor = useReplayStore((s) => s.cursorIndex);
+  const loading = useReplayStore((s) => s.loading);
+
+  // Revealed bars rescale the price axis a frame after the store moves.
+  const [, setFrame] = useState(0);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setFrame((f) => f + 1)));
+    return () => cancelAnimationFrame(id);
+  }, [cursor, loading]);
+
+  const variant = report?.variants.find((v) => v.key === variantKey) ?? report?.variants[0];
+  const list = useMemo(
+    () => (variant && report ? sampleTrades(variant.trades, report.cut, sample) : []),
+    [variant, report, sample],
+  );
+  const t = selectedId != null ? variant?.trades.find((x) => x.id === selectedId) : undefined;
+
+  if (!report || !variant || !t || !chart || !series) return null;
+  const onSymbol = symbol === report.data.symbol && timeframe === "5m";
+  const at = list.findIndex((x) => x.id === t.id);
+  const step = (d: 1 | -1) => {
+    const n = list[at + d];
+    if (n) useStrategyStore.getState().show(n);
+  };
+
+  const card = (
+    <div
+      className={cn(
+        "pointer-events-auto absolute z-30 flex max-w-[calc(100%-16px)] items-center gap-1 rounded border border-tv-border bg-tv-panel/95 px-1 py-0.5 text-[11px] shadow",
+        // On a phone the legend fills the top of the pane, so the card sits at its foot.
+        mobile ? "left-1/2 -translate-x-1/2" : "right-2 top-2",
+      )}
+      style={mobile ? { top: Math.max(8, paneHeight - 44) } : undefined}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <IconBtn label="Previous trade" disabled={at <= 0} onClick={() => step(-1)}>
+        <ChevronLeft className="h-3.5 w-3.5" />
+      </IconBtn>
+      <span className="min-w-0 truncate px-1 tabular-nums">
+        <span className={t.side === "long" ? "text-tv-green" : "text-tv-red"}>{t.side === "long" ? "Long" : "Short"}</span>{" "}
+        {fmtDate(t.entryTime)} {fmtTime(t.entryTime)} ·{" "}
+        <span className={cn("font-semibold", rTone(t.r))}>{fmtR(t.r)}</span>{" "}
+        <span className="text-tv-text-muted">{REASON_SHORT[t.reason]}</span>
+      </span>
+      <IconBtn label="Next trade" disabled={at < 0 || at >= list.length - 1} onClick={() => step(1)}>
+        <ChevronRight className="h-3.5 w-3.5" />
+      </IconBtn>
+      <IconBtn
+        label="Trade list"
+        onClick={() => {
+          if (mobile) useMobileStore.getState().openSheet("strategy");
+          else useChartStore.getState().setRightSidebarTab("strategy");
+        }}
+      >
+        <List className="h-3.5 w-3.5" />
+      </IconBtn>
+      <IconBtn label="Hide trade" onClick={() => useStrategyStore.getState().clearSelection()}>
+        <X className="h-3.5 w-3.5" />
+      </IconBtn>
+    </div>
+  );
+
+  if (!onSymbol || loading) return card;
+  return (
+    <>
+      {card}
+      <TradeDrawing chart={chart} series={series} t={t} plotWidth={plotWidth} paneHeight={paneHeight} markBottom={mobile ? 52 : 4} />
+    </>
+  );
+}
+
+function IconBtn({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded p-1 text-tv-text-muted hover:text-tv-text active:bg-tv-panel-hover disabled:opacity-30 [@media(pointer:coarse)]:p-1.5"
+    >
+      {children}
+    </button>
+  );
+}
+
+function TradeDrawing({
+  chart,
+  series,
+  t,
+  plotWidth,
+  paneHeight,
+  markBottom,
+}: {
+  markBottom: number;
+  chart: IChartApi;
+  series: ISeriesApi<"Candlestick">;
+  t: Trade;
+  plotWidth: number;
+  paneHeight: number;
+}) {
+  const ts = chart.timeScale();
+  const spacing = ts.options().barSpacing;
+  // An instant to a pixel: bars are drawn centred on their open time, so an
+  // instant inside a bar sits at its share of the bar's width.
+  const x = (time: number): number | null => {
+    const open = time - (time % BAR);
+    for (let k = 0; k < 3; k++) {
+      const c = ts.timeToCoordinate((open - k * BAR) as UTCTimestamp);
+      if (c != null) return c - spacing / 2 + ((time - open) / BAR + k) * spacing;
+    }
+    return null;
+  };
+  const y = (p: number) => series.priceToCoordinate(p);
+
+  const xIn = x(t.entryTime);
+  const xOut = x(t.exitTime);
+  const yE = y(t.entry);
+  const yS = y(t.stop);
+  const yT = y(t.target0);
+  const yX = y(t.exit);
+  if (xIn == null || yE == null || yS == null) return null;
+  const right = xOut ?? plotWidth;
+  const w = Math.max(2, right - xIn);
+  const clip = (v: number) => Math.max(-20, Math.min(plotWidth + 20, v));
+
+  const marks: { time: number; label: string }[] = [
+    { time: t.extremeTime + BAR / 2, label: `RSI ${t.minRsi.toFixed(0)}` },
+    { time: t.reentryTime + BAR / 2, label: "RSI back" },
+    { time: t.crossTime + BAR / 2, label: "Stoch" },
+  ];
+  // Two marks on the same bar read as one.
+  const seen = new Set<number>();
+
+  return (
+    <div className="pointer-events-none absolute left-0 top-0 z-20 overflow-hidden" style={{ width: plotWidth, height: paneHeight }}>
+      {yT != null && (
+        <div
+          className="absolute"
+          style={{ left: clip(xIn), width: w, top: Math.min(yE, yT), height: Math.abs(yT - yE), background: "rgba(8,153,129,0.16)" }}
+        />
+      )}
+      <div
+        className="absolute"
+        style={{ left: clip(xIn), width: w, top: Math.min(yE, yS), height: Math.abs(yS - yE), background: "rgba(242,54,69,0.16)" }}
+      />
+      <HLine x={xIn} w={w} y={yE} color={ENTRY} label={`${t.side === "long" ? "Long" : "Short"} ${formatPrice(t.entry)}`} solid />
+      <HLine x={xIn} w={w} y={yS} color={SL} label={`SL ${formatPrice(t.stop)}${t.stopCut ? " (cut)" : ""}`} />
+      {yT != null && <HLine x={xIn} w={w} y={yT} color={TP} label={`${levelName(t.targetLevel0)} ${formatPrice(t.target0)}`} />}
+      {xOut != null && yX != null && (
+        <>
+          <div
+            className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
+            style={{ left: xOut, top: yX, background: t.r > 0 ? TP : SL }}
+          />
+          <div
+            className={cn(
+              "absolute -translate-y-1/2 whitespace-nowrap rounded px-1 text-[10px] font-semibold tabular-nums text-white",
+              // Near the price axis the label goes left of the dot so it is not cut off.
+              xOut > plotWidth - 100 && "-translate-x-full",
+            )}
+            style={{ left: xOut > plotWidth - 100 ? xOut - 8 : xOut + 8, top: yX + (xOut > plotWidth - 100 ? 14 : 0), background: t.r > 0 ? TP : SL }}
+          >
+            {fmtR(t.r)} · {REASON_SHORT[t.reason]}
+          </div>
+        </>
+      )}
+      {marks.map((m) => {
+        const mx = x(m.time);
+        if (mx == null || seen.has(Math.round(mx))) return null;
+        seen.add(Math.round(mx));
+        const row = seen.size - 1; // marks a bar or two apart stack instead of overlapping
+        return (
+          <div key={m.label} className="absolute bottom-0 top-0" style={{ left: mx }}>
+            <div className="absolute bottom-0 top-0 border-l border-dashed border-tv-blue/50" />
+            <div
+              className="absolute -translate-x-1/2 whitespace-nowrap rounded bg-tv-blue/80 px-1 text-[9px] text-white"
+              style={{ bottom: markBottom + row * 15 }}
+            >
+              {m.label}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function HLine({ x, w, y, color, label, solid }: { x: number; w: number; y: number; color: string; label: string; solid?: boolean }) {
+  return (
+    <>
+      <div className="absolute" style={{ left: x, width: w, top: y, borderTop: `1px ${solid ? "solid" : "dashed"} ${color}` }} />
+      <div
+        className="absolute -translate-x-full -translate-y-1/2 whitespace-nowrap rounded px-1 text-[10px] font-semibold tabular-nums text-white"
+        style={{ left: x - 2, top: y, background: color }}
+      >
+        {label}
+      </div>
+    </>
+  );
+}

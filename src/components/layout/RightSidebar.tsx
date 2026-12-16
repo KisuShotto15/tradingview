@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BarChart2, Bell, Layers, List, Shield } from "lucide-react";
+import { BarChart2, Bell, FlaskConical, Layers, List, Shield } from "lucide-react";
 import { Watchlist } from "@/components/watchlist/Watchlist";
 import { OrderPanel } from "@/components/trading/OrderPanel/OrderPanel";
 import { ObjectTreePanel } from "@/components/chart/ObjectTreePanel";
 import { AlertsPanel } from "@/components/alerts/AlertsPanel";
 import { JournalPanel } from "@/components/journal/JournalPanel";
+import { StrategyPanel } from "@/components/strategy/StrategyPanel";
 import { useAlertsStore } from "@/lib/store/alerts-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
 import { useChartStore } from "@/lib/store/chart-store";
@@ -133,6 +134,19 @@ export function RightSidebar() {
             </span>
           )}
         </button>
+        <button
+          onClick={() => setTab("strategy")}
+          title="Strategy backtest"
+          aria-label="Strategy backtest"
+          className={cn(
+            "flex shrink-0 items-center justify-center px-2.5 py-2 transition-colors",
+            tab === "strategy"
+              ? "border-b-2 border-tv-blue text-tv-blue"
+              : "text-tv-text-muted hover:text-tv-text",
+          )}
+        >
+          <FlaskConical className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {/* Content */}
@@ -151,6 +165,11 @@ export function RightSidebar() {
       <div className={cn("flex-1 overflow-hidden", tab !== "alerts" && "hidden")}>
         <AlertsPanel />
       </div>
+      {tab === "strategy" && (
+        <div className="flex-1 overflow-hidden">
+          <StrategyPanel />
+        </div>
+      )}
     </aside>
   );
 }

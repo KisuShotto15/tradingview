@@ -1,0 +1,88 @@
+// The VWAP reversion backtest: its panel reads the report, and picking a trade
+// moves the chart to Bitget BTC 5m, opens that day in replay and draws the
+// trade; on a phone the sheet closes and a card steps through the trades.
+const { test } = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const { openApp, klines, JSON_HEADERS } = require("./lib.cjs");
+
+const report = JSON.parse(fs.readFileSync(path.join(__dirname, "../public/backtest/vwap-reversion.json"), "utf8"));
+const newest = report.variants[0].trades.at(-1);
+const GRAN = { "1m": "1m", "5m": "5m", "15m": "15m", "1H": "1h", "4H": "4h", "1Dutc": "1d", "1Wutc": "1w" };
+
+/** Bitget candles from the shared generator, at the newest trade's price so its levels are on screen. */
+async function bitget(page) {
+  await page.route(/api\.bitget\.com\/api\/v2\/mix\/market\/contracts/, (r) =>
+    r.fulfill({
+      status: 200,
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ code: "00000", data: [{ symbol: "BTCUSDT", baseCoin: "BTC", quoteCoin: "USDT", symbolType: "perpetual", symbolStatus: "normal" }] }),
+    }),
+  );
+  await page.route(/api\.bitget\.com\/api\/v2\/mix\/market\/(history-)?candles/, (r) => {
+    const u = new URL(r.request().url());
+    const b = new URL("https://x/klines");
+    b.searchParams.set("interval", GRAN[u.searchParams.get("granularity")] || "5m");
+    b.searchParams.set("limit", u.searchParams.get("limit") || "100");
+    if (u.searchParams.get("endTime")) b.searchParams.set("endTime", u.searchParams.get("endTime"));
+    const rows = klines(b.toString(), () => newest.entry).map((x) => [String(x[0]), x[1], x[2], x[3], x[4], x[5], "0"]);
+    r.fulfill({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ code: "00000", data: rows }) });
+  });
+  await page.route(/api\.bitget\.com\/api\/v2\/mix\/market\/tickers/, (r) =>
+    r.fulfill({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ code: "00000", data: [] }) }),
+  );
+  await page.routeWebSocket(/ws\.bitget\.com/, () => {});
+}
+
+const shots = process.env.E2E_SHOTS;
+
+test("desktop: the strategy tab lists trades and draws the picked one", async () => {
+  const app = await openApp({ routes: bitget });
+  try {
+    const { page } = app;
+    await page.click('button[aria-label="Strategy backtest"]');
+    await page.waitForSelector("text=Expectancy", { timeout: 20000 });
+    assert.ok(await page.locator("text=Rules compared").count());
+    await page.locator("li button").first().click();
+    await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 10000 });
+    await page.waitForTimeout(4000);
+    const symbol = await page.evaluate(() => JSON.parse(localStorage.getItem("tv-gratis-chart-state")).state.symbol);
+    assert.equal(symbol, "BITGET:BTCUSDT.P");
+    assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
+    assert.ok(await page.locator("text=Why it entered").count(), "the trade's detail is shown");
+    if (shots) await page.screenshot({ path: `${shots}/desktop.png` });
+    // Stepping to the previous trade keeps the chart on the strategy.
+    await page.click('button[aria-label="Previous trade"]');
+    await page.waitForTimeout(3000);
+    assert.ok(await page.locator(`text=SL `).count(), "the previous trade is drawn");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("phone: the sheet opens from the menu and a trade goes to the chart", async () => {
+  const app = await openApp({ mobile: true, routes: bitget });
+  try {
+    const { page } = app;
+    await page.click('[aria-label="Menu"]');
+    await page.click("text=Strategy backtest");
+    await page.waitForSelector("text=Expectancy", { timeout: 20000 });
+    if (shots) await page.screenshot({ path: `${shots}/phone-summary.png` });
+    await page.locator("li button").first().scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: `${shots}/phone-list.png` });
+    await page.locator("li button").first().click();
+    await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 10000 });
+    await page.waitForTimeout(4000);
+    assert.equal(await page.locator('[role="dialog"][aria-label="Strategy backtest"]').count(), 0, "the sheet closed");
+    assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
+    if (shots) await page.screenshot({ path: `${shots}/phone-chart.png` });
+    await page.click('button[aria-label="Trade list"]');
+    await page.waitForSelector("text=Why it entered", { timeout: 5000 });
+    if (shots) await page.screenshot({ path: `${shots}/phone-detail.png` });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

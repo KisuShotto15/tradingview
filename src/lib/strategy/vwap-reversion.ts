@@ -1,0 +1,798 @@
+/**
+ * Mechanical backtest of the VWAP reversion setup (the user's rules, December 2026).
+ *
+ * Pure and deterministic: the same 1-minute data gives the same trades, in Node
+ * (scripts/vwap-backtest.ts, which writes the report Charts loads) or anywhere else.
+ * Everything is decided on CLOSED 5-minute bars; the 1-minute bars inside each
+ * 5-minute bar are only used to tell which of stop and target was touched first.
+ *
+ * Long (short is the mirror):
+ * - Episode: RSI(6) closes below 30. While it lasts, track the lowest RSI, the
+ *   lowest low (the leg low) and the deepest VWAP band the lows reached.
+ * - Re-entry: the first close with RSI(6) back at or above 30. Valid when the
+ *   lowest RSI was below 15 and the lows reached band -2 or -3.
+ * - Stochastic RSI (14, 14, 3, 3, TradingView's default, as in the journal):
+ *   %K crosses above %D on the re-entry bar or up to 3 bars before or after it.
+ *   The signal bar is the later of the two.
+ * - Confirmation: the 2 bars after the signal close above the band the lows had
+ *   lost (-3 or -2). Entry at the close of the second one, as a market order.
+ * - Stop: one tick under the leg low. If that is more than 0.5 % away, the stop
+ *   is cut to 0.5 % and the target is a fixed 2R.
+ * - Exit ("dynamic"): the target is the next level above the entry among
+ *   band -2, band -1 and the VWAP. A close above the target moves the target up
+ *   one level; a candle that touches the target but closes below it exits at
+ *   that close; once a level has been broken, a close back below it exits. The
+ *   VWAP is the last level and is taken with a resting limit order.
+ *   Fixed comparisons: "band1" (limit at band -1) and "vwap" (limit at the VWAP),
+ *   both priced when the trade is opened.
+ * - Entries only from 1 h before the New York cash open to 00:00 UTC, no
+ *   Saturdays, Sundays only from 18:00 New York. A trade still open at 00:00 UTC
+ *   is closed at the close of the 23:55 bar.
+ * - Risk rules from the journal: 2 % of current equity, -6 % a day, -8 % a week
+ *   (New York day and week), 5 trades a day, 15 minutes after a loss, 3 losses
+ *   in a row end the day, one position at a time. 51x isolated.
+ */
+
+export interface M1 {
+  /** Unix seconds, ascending, one per minute (gaps allowed). */
+  t: Int32Array | number[];
+  o: Float64Array | number[];
+  h: Float64Array | number[];
+  l: Float64Array | number[];
+  c: Float64Array | number[];
+  v: Float64Array | number[];
+  length: number;
+}
+
+export interface Bar5 {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+  /** Index range [from, to) of this bar's minutes in the M1 arrays. */
+  m0: number;
+  m1: number;
+}
+
+export type Side = "long" | "short";
+export type ExitMode = "dynamic" | "band1" | "vwap";
+export type ExitReason =
+  | "stop"
+  | "target"
+  | "reject"
+  | "lost_level"
+  | "above_vwap"
+  | "day_end"
+  | "data_end";
+
+export interface Params {
+  rsiLen: number;
+  rsiExtreme: number; // 15 (long) / 100-15 (short)
+  rsiReentry: number; // 30 / 70
+  stochRsiLen: number;
+  stochLen: number;
+  stochK: number;
+  stochD: number;
+  crossWindow: number; // bars either side of the re-entry
+  confirmBars: number;
+  maxStopPct: number; // 0.005
+  clippedTargetR: number; // 2
+  tick: number;
+  takerFee: number;
+  makerFee: number;
+  slippage: number;
+  leverage: number;
+  maintMargin: number;
+  startEquity: number;
+  riskPct: number;
+  dailyLossPct: number;
+  weeklyLossPct: number;
+  maxTradesPerDay: number;
+  pauseAfterLossSec: number;
+  maxConsecLosses: number;
+  divergenceLookback: number; // bars
+  exitMode: ExitMode;
+  /** Only take trades with an RSI divergence. */
+  requireDivergence: boolean;
+  /** Apply the journal's risk gates (otherwise every signal is taken). */
+  riskGates: boolean;
+}
+
+export const DEFAULT_PARAMS: Params = {
+  rsiLen: 6,
+  rsiExtreme: 15,
+  rsiReentry: 30,
+  stochRsiLen: 14,
+  stochLen: 14,
+  stochK: 3,
+  stochD: 3,
+  crossWindow: 3,
+  confirmBars: 2,
+  maxStopPct: 0.005,
+  clippedTargetR: 2,
+  tick: 0.1,
+  // Bitget USDT-M futures, base tier.
+  takerFee: 0.0006,
+  makerFee: 0.0002,
+  slippage: 0.0001,
+  leverage: 51,
+  maintMargin: 0.004,
+  startEquity: 400,
+  riskPct: 0.02,
+  dailyLossPct: 0.06,
+  weeklyLossPct: 0.08,
+  maxTradesPerDay: 5,
+  pauseAfterLossSec: 15 * 60,
+  maxConsecLosses: 3,
+  divergenceLookback: 48,
+  exitMode: "dynamic",
+  requireDivergence: false,
+  riskGates: true,
+};
+
+export interface Trade {
+  id: number;
+  side: Side;
+  /** Unix seconds of the signal's key bars (bar open times). */
+  episodeStart: number;
+  extremeTime: number;
+  reentryTime: number;
+  crossTime: number;
+  signalTime: number;
+  /** Open time of the bar whose close is the entry. */
+  entryBar: number;
+  /** The instant of the entry: that bar's close (entryBar + 300). */
+  entryTime: number;
+  entry: number;
+  stop: number;
+  stopCut: boolean;
+  /** Price the first target sat at when the trade was opened. */
+  target0: number;
+  targetLevel0: string;
+  exitTime: number;
+  exit: number;
+  reason: ExitReason;
+  /** Highest level the trade got past (dynamic exit), e.g. "-1". */
+  reached: string;
+  minRsi: number;
+  rsiAtReentry: number;
+  depth: 2 | 3;
+  divergence: boolean;
+  bandsWidthPct: number;
+  sigmaAtEntry: number;
+  stopPct: number;
+  size: number;
+  notional: number;
+  leverageUsed: number;
+  levCapped: boolean;
+  liq: number;
+  riskUsd: number;
+  fees: number;
+  funding: number;
+  pnl: number;
+  r: number;
+  grossR: number;
+  mfeR: number;
+  maeR: number;
+  equityAfter: number;
+  nyHour: number;
+  nyWeekday: number; // 0 = Sunday
+}
+
+export interface Skipped {
+  time: number;
+  side: Side;
+  why: string;
+}
+
+export interface RunResult {
+  trades: Trade[];
+  skipped: Skipped[];
+  signals: number;
+}
+
+// ---------------------------------------------------------------- time helpers
+
+const NY_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour12: false,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const offCache = new Map<number, number>();
+
+/** Minutes to add to UTC to get New York time (-240 or -300). Cached per hour. */
+export function nyOffsetMin(timeSec: number): number {
+  const b = Math.floor(timeSec / 3600);
+  const hit = offCache.get(b);
+  if (hit !== undefined) return hit;
+  const p = Object.fromEntries(NY_FMT.formatToParts(new Date(b * 3600 * 1000)).map((x) => [x.type, x.value]));
+  const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000;
+  const off = Math.round((local - b * 3600) / 60);
+  offCache.set(b, off);
+  return off;
+}
+
+export interface NyClock {
+  day: number; // days since epoch, New York date
+  minutes: number; // minutes past New York midnight
+  weekday: number; // 0 = Sunday
+}
+
+export function nyClock(timeSec: number): NyClock {
+  const local = timeSec + nyOffsetMin(timeSec) * 60;
+  const day = Math.floor(local / 86400);
+  return { day, minutes: Math.floor((local - day * 86400) / 60), weekday: (((day + 4) % 7) + 7) % 7 };
+}
+
+/** Entries allowed at `timeSec`: 1 h before the NY open to 00:00 UTC, no weekend except Sunday from 18:00 NY. */
+export function inWindow(timeSec: number): boolean {
+  const ny = nyClock(timeSec);
+  const utcMin = Math.floor((((timeSec % 86400) + 86400) % 86400) / 60);
+  if (utcMin < 510 - nyOffsetMin(timeSec)) return false;
+  if (ny.weekday === 6) return false;
+  if (ny.weekday === 0 && ny.minutes < 18 * 60) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------- data shaping
+
+export function toBars5(m: M1): Bar5[] {
+  const out: Bar5[] = [];
+  let cur: Bar5 | null = null;
+  for (let i = 0; i < m.length; i++) {
+    const t5 = Math.floor(m.t[i] / 300) * 300;
+    if (!cur || cur.t !== t5) {
+      if (cur) out.push(cur);
+      cur = { t: t5, o: m.o[i], h: m.h[i], l: m.l[i], c: m.c[i], v: m.v[i], m0: i, m1: i + 1 };
+    } else {
+      if (m.h[i] > cur.h) cur.h = m.h[i];
+      if (m.l[i] < cur.l) cur.l = m.l[i];
+      cur.c = m.c[i];
+      cur.v += m.v[i];
+      cur.m1 = i + 1;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// ---------------------------------------------------------------- indicators
+
+/** Wilder RSI on closes, seeded with a simple average (same as the journal). NaN until ready. */
+export function rsiArr(c: ArrayLike<number>, len: number): Float64Array {
+  const out = new Float64Array(c.length).fill(NaN);
+  if (c.length <= len) return out;
+  let g = 0;
+  let l = 0;
+  for (let i = 1; i <= len; i++) {
+    const d = c[i] - c[i - 1];
+    if (d >= 0) g += d;
+    else l -= d;
+  }
+  g /= len;
+  l /= len;
+  out[len] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  for (let i = len + 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1];
+    g = (g * (len - 1) + (d > 0 ? d : 0)) / len;
+    l = (l * (len - 1) + (d < 0 ? -d : 0)) / len;
+    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+
+function smaArr(x: Float64Array, len: number): Float64Array {
+  // Summed afresh per bar (as the journal does): a running sum leaves float
+  // residue that turns two flat zero lines into a phantom crossing.
+  const out = new Float64Array(x.length).fill(NaN);
+  outer: for (let i = len - 1; i < x.length; i++) {
+    let s = 0;
+    for (let j = i - len + 1; j <= i; j++) {
+      if (Number.isNaN(x[j])) continue outer;
+      s += x[j];
+    }
+    out[i] = s / len;
+  }
+  return out;
+}
+
+/** Stochastic RSI with K and D as simple averages (TradingView's default, as the journal computes it). */
+export function stochRsiArr(c: ArrayLike<number>, rsiLen: number, stochLen: number, k: number, d: number) {
+  const r = rsiArr(c, rsiLen);
+  const raw = new Float64Array(c.length).fill(NaN);
+  for (let i = rsiLen + stochLen - 1; i < c.length; i++) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let j = i - stochLen + 1; j <= i; j++) {
+      if (r[j] < lo) lo = r[j];
+      if (r[j] > hi) hi = r[j];
+    }
+    raw[i] = hi === lo ? 0 : ((r[i] - lo) / (hi - lo)) * 100;
+  }
+  const K = smaArr(raw, k);
+  return { k: K, d: smaArr(K, d) };
+}
+
+/** VWAP and volume-weighted SD, anchored at 00:00 UTC (typical price, same as Charts and the journal). */
+export function vwapArr(b: Bar5[]) {
+  const vwap = new Float64Array(b.length);
+  const sd = new Float64Array(b.length);
+  let day = -1;
+  let pv = 0;
+  let pv2 = 0;
+  let vol = 0;
+  for (let i = 0; i < b.length; i++) {
+    const d = Math.floor(b[i].t / 86400);
+    if (d !== day) {
+      day = d;
+      pv = pv2 = vol = 0;
+    }
+    const tp = (b[i].h + b[i].l + b[i].c) / 3;
+    pv += tp * b[i].v;
+    pv2 += tp * tp * b[i].v;
+    vol += b[i].v;
+    const vw = vol > 0 ? pv / vol : tp;
+    vwap[i] = vw;
+    sd[i] = vol > 0 ? Math.sqrt(Math.max(0, pv2 / vol - vw * vw)) : 0;
+  }
+  return { vwap, sd };
+}
+
+// ---------------------------------------------------------------- the run
+
+interface Episode {
+  start: number;
+  minRsi: number;
+  extremeIdx: number;
+  extreme: number; // leg low (long) or high (short)
+  extremeBar: number;
+  depth: number;
+}
+
+interface Candidate {
+  side: Side;
+  ep: Episode;
+  reentryIdx: number;
+  rsiAtReentry: number;
+  crossIdx: number; // -1 while waiting
+  divergence: boolean;
+}
+
+const LEVEL_NAMES = ["-2", "-1", "VWAP"];
+
+export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], params: Partial<Params> = {}): RunResult {
+  const P: Params = { ...DEFAULT_PARAMS, ...params };
+  const n = bars.length;
+  const closes = new Float64Array(n);
+  for (let i = 0; i < n; i++) closes[i] = bars[i].c;
+  const rsi = rsiArr(closes, P.rsiLen);
+  const st = stochRsiArr(closes, P.stochRsiLen, P.stochLen, P.stochK, P.stochD);
+  const { vwap, sd } = vwapArr(bars);
+  const fundT = funding.map((f) => Math.floor(f[0] / 1000));
+
+  const EPS = 1e-6;
+  const crossUp = (i: number) =>
+    i > 0 && st.k[i - 1] - st.d[i - 1] <= EPS && st.k[i] - st.d[i] > EPS;
+  const crossDn = (i: number) =>
+    i > 0 && st.d[i - 1] - st.k[i - 1] <= EPS && st.d[i] - st.k[i] > EPS;
+  const depthLong = (i: number) =>
+    bars[i].l <= vwap[i] - 3 * sd[i] ? 3 : bars[i].l <= vwap[i] - 2 * sd[i] ? 2 : 0;
+  const depthShort = (i: number) =>
+    bars[i].h >= vwap[i] + 3 * sd[i] ? 3 : bars[i].h >= vwap[i] + 2 * sd[i] ? 2 : 0;
+
+  const trades: Trade[] = [];
+  const skipped: Skipped[] = [];
+  let signals = 0;
+
+  // Episode trackers per side, and the last finished episode for divergences.
+  let epL: Episode | null = null;
+  let epS: Episode | null = null;
+  let prevL: { idx: number; low: number; rsi: number } | null = null;
+  let prevS: { idx: number; high: number; rsi: number } | null = null;
+  let cands: Candidate[] = [];
+  // Confirmation queue: candidates whose signal fired, waiting for their bars.
+  let pending: { c: Candidate; signalIdx: number }[] = [];
+
+  // Risk state
+  let equity = P.startEquity;
+  let busyUntil = -1; // bar index the open position exits on
+  let curDay = -1;
+  let dayStartEq = equity;
+  let dayTrades = 0;
+  let dayConsec = 0;
+  let dayStopped = false;
+  let curWeek = -1;
+  let weekStartEq = equity;
+  let lastLossExit = -Infinity;
+
+  for (let i = 1; i < n; i++) {
+    if (Number.isNaN(rsi[i]) || Number.isNaN(st.d[i])) continue;
+    const b = bars[i];
+
+    // ---- long episode
+    if (rsi[i] < P.rsiReentry) {
+      if (!epL) {
+        epL = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.l, extremeBar: i, depth: depthLong(i) };
+        cands = cands.filter((c) => c.side !== "long");
+      } else {
+        if (rsi[i] < epL.minRsi) {
+          epL.minRsi = rsi[i];
+          epL.extremeIdx = i;
+        }
+        if (b.l < epL.extreme) {
+          epL.extreme = b.l;
+          epL.extremeBar = i;
+        }
+        epL.depth = Math.max(epL.depth, depthLong(i));
+      }
+    } else if (epL) {
+      if (b.l < epL.extreme) {
+        epL.extreme = b.l;
+        epL.extremeBar = i;
+      }
+      epL.depth = Math.max(epL.depth, depthLong(i));
+      const ep = epL;
+      epL = null;
+      const div = !!prevL && i - prevL.idx <= P.divergenceLookback && ep.extreme < prevL.low && ep.minRsi > prevL.rsi;
+      prevL = { idx: i, low: ep.extreme, rsi: ep.minRsi };
+      if (ep.minRsi < P.rsiExtreme && ep.depth >= 2) {
+        let cross = -1;
+        for (let j = i; j >= Math.max(1, i - P.crossWindow); j--) if (crossUp(j)) { cross = j; break; }
+        cands.push({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: cross, divergence: div });
+      }
+    }
+
+    // ---- short episode (mirror)
+    if (rsi[i] > 100 - P.rsiReentry) {
+      if (!epS) {
+        epS = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.h, extremeBar: i, depth: depthShort(i) };
+        cands = cands.filter((c) => c.side !== "short");
+      } else {
+        if (rsi[i] > epS.minRsi) {
+          epS.minRsi = rsi[i];
+          epS.extremeIdx = i;
+        }
+        if (b.h > epS.extreme) {
+          epS.extreme = b.h;
+          epS.extremeBar = i;
+        }
+        epS.depth = Math.max(epS.depth, depthShort(i));
+      }
+    } else if (epS) {
+      if (b.h > epS.extreme) {
+        epS.extreme = b.h;
+        epS.extremeBar = i;
+      }
+      epS.depth = Math.max(epS.depth, depthShort(i));
+      const ep = epS;
+      epS = null;
+      const div = !!prevS && i - prevS.idx <= P.divergenceLookback && ep.extreme > prevS.high && ep.minRsi < prevS.rsi;
+      prevS = { idx: i, high: ep.extreme, rsi: ep.minRsi };
+      if (ep.minRsi > 100 - P.rsiExtreme && ep.depth >= 2) {
+        let cross = -1;
+        for (let j = i; j >= Math.max(1, i - P.crossWindow); j--) if (crossDn(j)) { cross = j; break; }
+        cands.push({ side: "short", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: cross, divergence: div });
+      }
+    }
+
+    // ---- candidates waiting for the stochastic cross
+    const still: Candidate[] = [];
+    for (const c of cands) {
+      if (c.crossIdx < 0 && i > c.reentryIdx) {
+        if (c.side === "long" ? crossUp(i) : crossDn(i)) c.crossIdx = i;
+      }
+      if (c.crossIdx >= 0) {
+        signals++;
+        pending.push({ c, signalIdx: Math.max(c.crossIdx, c.reentryIdx) });
+      } else if (i - c.reentryIdx < P.crossWindow) {
+        still.push(c);
+      }
+    }
+    cands = still;
+
+    // ---- confirmation bars, then entry at the close of the last one
+    const keep: typeof pending = [];
+    for (const p of pending) {
+      const { c } = p;
+      if (i <= p.signalIdx) {
+        keep.push(p);
+        continue;
+      }
+      const k = c.ep.depth;
+      const band = c.side === "long" ? vwap[i] - k * sd[i] : vwap[i] + k * sd[i];
+      const ok = c.side === "long" ? b.c > band : b.c < band;
+      // Keep the leg's extreme up to date through the confirmation bars.
+      if (c.side === "long" && b.l < c.ep.extreme) c.ep.extreme = b.l;
+      if (c.side === "short" && b.h > c.ep.extreme) c.ep.extreme = b.h;
+      if (!ok) continue; // failed confirmation: dropped
+      if (i - p.signalIdx < P.confirmBars) {
+        keep.push(p);
+        continue;
+      }
+      // Entry candidate at the close of bar i.
+      const entryAt = b.t + 300;
+      const skip = (why: string) => skipped.push({ time: entryAt, side: c.side, why });
+      if (!inWindow(entryAt)) {
+        skip("window");
+        continue;
+      }
+      if (P.requireDivergence && !c.divergence) {
+        skip("no_divergence");
+        continue;
+      }
+      if (i < busyUntil) {
+        skip("in_position");
+        continue;
+      }
+      // Risk gates, New York day and week.
+      const ny = nyClock(entryAt);
+      if (ny.day !== curDay) {
+        curDay = ny.day;
+        dayStartEq = equity;
+        dayTrades = 0;
+        dayConsec = 0;
+        dayStopped = false;
+      }
+      const week = Math.floor((ny.day - 4) / 7); // weeks start on Monday
+      if (week !== curWeek) {
+        curWeek = week;
+        weekStartEq = equity;
+      }
+      if (P.riskGates) {
+        if (dayStopped) { skip("3_losses"); continue; }
+        if (equity - dayStartEq <= -P.dailyLossPct * dayStartEq) { skip("daily_loss"); continue; }
+        if (equity - weekStartEq <= -P.weeklyLossPct * weekStartEq) { skip("weekly_loss"); continue; }
+        if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); continue; }
+        if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); continue; }
+      }
+      const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, fundT, funding, equity, trades.length + 1);
+      if (!tr) {
+        skip("no_stop");
+        continue;
+      }
+      trades.push(tr);
+      equity = tr.equityAfter;
+      busyUntil = barIndexAt(bars, tr.exitTime, i);
+      dayTrades++;
+      if (tr.pnl < 0) {
+        dayConsec++;
+        lastLossExit = tr.exitTime;
+        if (dayConsec >= P.maxConsecLosses) dayStopped = true;
+      } else dayConsec = 0;
+    }
+    pending = keep;
+  }
+  return { trades, skipped, signals };
+}
+
+function barIndexAt(bars: Bar5[], timeSec: number, from: number): number {
+  let j = from;
+  while (j < bars.length && bars[j].t + 300 <= timeSec) j++;
+  return j;
+}
+
+function simulate(
+  c: Candidate,
+  ei: number,
+  P: Params,
+  m: M1,
+  bars: Bar5[],
+  vwap: Float64Array,
+  sd: Float64Array,
+  rsi: Float64Array,
+  fundT: number[],
+  funding: [number, number][],
+  equity: number,
+  id: number,
+): Trade | null {
+  const long = c.side === "long";
+  const dir = long ? 1 : -1;
+  const eb = bars[ei];
+  const planned = eb.c;
+  const entry = planned * (1 + dir * P.slippage);
+  let stop = long ? c.ep.extreme - P.tick : c.ep.extreme + P.tick;
+  if ((entry - stop) * dir <= 0) return null;
+  let stopCut = false;
+  if (Math.abs(entry - stop) / entry > P.maxStopPct) {
+    stop = entry * (1 - dir * P.maxStopPct);
+    stopCut = true;
+  }
+  const dist = Math.abs(entry - stop);
+  const riskUsd = equity * P.riskPct;
+  let size = riskUsd / dist;
+  let levCapped = false;
+  if ((size * entry) / equity > P.leverage) {
+    size = (equity * P.leverage) / entry;
+    levCapped = true;
+  }
+  const notional = size * entry;
+  const liq = entry * (1 - dir * (1 / P.leverage - P.maintMargin));
+
+  // Levels from far to near the VWAP, as prices at bar k.
+  const level = (idx: number, k: number) =>
+    idx === 2 ? vwap[k] : long ? vwap[k] - (2 - idx) * sd[k] : vwap[k] + (2 - idx) * sd[k];
+  const above = (p: number, lv: number) => (long ? p > lv : p < lv);
+
+  let mode: "ladder" | "fixed" = "ladder";
+  let fixedTp = 0;
+  let tIdx = 0;
+  let targetLevel0 = "2R";
+  const fixed2R = () => {
+    mode = "fixed";
+    fixedTp = entry + dir * P.clippedTargetR * dist;
+    targetLevel0 = "2R";
+  };
+  if (stopCut) {
+    fixed2R();
+  } else if (P.exitMode !== "dynamic") {
+    mode = "fixed";
+    let li = P.exitMode === "band1" ? 1 : 2;
+    while (li <= 2 && !above(level(li, ei), entry)) li++;
+    if (li > 2) fixed2R();
+    else {
+      fixedTp = level(li, ei);
+      targetLevel0 = LEVEL_NAMES[li];
+    }
+  } else {
+    while (tIdx <= 2 && !above(level(tIdx, ei), entry)) tIdx++;
+    if (tIdx > 2) fixed2R();
+    else targetLevel0 = LEVEL_NAMES[tIdx];
+  }
+  const target0 = mode === "fixed" ? fixedTp : level(tIdx, ei);
+  let floor = -1;
+
+  let exit = 0;
+  let exitTime = 0;
+  let reason: ExitReason = "data_end";
+  let maker = false;
+  let best = entry;
+  let worst = entry;
+
+  outer: for (let k = ei + 1; k < bars.length; k++) {
+    const bk = bars[k];
+    // Resting limit: fixed target, or the VWAP once it is the target (priced at the last close).
+    const limit = mode === "fixed" ? fixedTp : tIdx === 2 ? vwap[k - 1] : NaN;
+    for (let q = bk.m0; q < bk.m1; q++) {
+      const hi = m.h[q];
+      const lo = m.l[q];
+      const adverse = long ? lo : hi;
+      const fav = long ? hi : lo;
+      if ((adverse - stop) * dir <= 0) {
+        const op = m.o[q];
+        exit = (op - stop) * dir < 0 ? op : stop;
+        exit *= 1 - dir * P.slippage;
+        exitTime = m.t[q] + 60;
+        reason = "stop";
+        if (long ? lo < worst : hi > worst) worst = long ? lo : hi;
+        break outer;
+      }
+      if (long ? lo < worst : hi > worst) worst = adverse;
+      if (!Number.isNaN(limit) && (fav - limit) * dir >= 0) {
+        if (long ? limit > best : limit < best) best = limit;
+        exit = limit;
+        exitTime = m.t[q] + 60;
+        reason = "target";
+        maker = true;
+        break outer;
+      }
+      if (long ? fav > best : fav < best) best = fav;
+    }
+    const close = bk.c;
+    const endOfDay = (bk.t + 300) % 86400 === 0;
+    if (mode === "ladder") {
+      let out: ExitReason | null = null;
+      const tgt = level(tIdx, k);
+      if (tIdx < 2) {
+        if (above(close, tgt)) {
+          floor = tIdx;
+          tIdx++;
+          while (tIdx <= 2 && above(close, level(tIdx, k))) {
+            floor = tIdx;
+            tIdx++;
+          }
+          if (tIdx > 2) out = "above_vwap";
+        } else if ((long ? bk.h >= tgt : bk.l <= tgt)) {
+          out = "reject";
+        } else if (floor >= 0 && !above(close, level(floor, k))) {
+          out = "lost_level";
+        }
+      } else if (floor >= 0 && !above(close, level(floor, k))) {
+        out = "lost_level";
+      }
+      if (out) {
+        exit = close * (1 - dir * P.slippage);
+        exitTime = bk.t + 300;
+        reason = out;
+        break;
+      }
+    }
+    if (endOfDay) {
+      exit = close * (1 - dir * P.slippage);
+      exitTime = bk.t + 300;
+      reason = "day_end";
+      break;
+    }
+  }
+  if (!exitTime) {
+    const last = bars[bars.length - 1];
+    exit = last.c;
+    exitTime = last.t + 300;
+  }
+
+  const entryAt = eb.t + 300;
+  const fees = notional * P.takerFee + size * exit * (maker ? P.makerFee : P.takerFee);
+  let fund = 0;
+  for (let f = lowerBound(fundT, entryAt + 1); f < fundT.length && fundT[f] <= exitTime; f++) {
+    fund += dir * funding[f][1] * notional;
+  }
+  const gross = size * (exit - entry) * dir;
+  const pnl = gross - fees - fund;
+  const ny = nyClock(entryAt);
+  const s = sd[ei] || 1;
+  return {
+    id,
+    side: c.side,
+    episodeStart: bars[c.ep.start].t,
+    extremeTime: bars[c.ep.extremeIdx].t,
+    reentryTime: bars[c.reentryIdx].t,
+    crossTime: bars[c.crossIdx].t,
+    signalTime: bars[Math.max(c.crossIdx, c.reentryIdx)].t,
+    entryBar: eb.t,
+    entryTime: entryAt,
+    entry: round(entry),
+    stop: round(stop),
+    stopCut,
+    target0: round(target0),
+    targetLevel0,
+    exitTime,
+    exit: round(exit),
+    reason,
+    reached: floor >= 0 ? LEVEL_NAMES[floor] : "",
+    minRsi: round(c.ep.minRsi, 2),
+    rsiAtReentry: round(c.rsiAtReentry, 2),
+    depth: c.ep.depth as 2 | 3,
+    divergence: c.divergence,
+    bandsWidthPct: round(((6 * sd[ei]) / vwap[ei]) * 100, 3),
+    sigmaAtEntry: round((eb.c - vwap[ei]) / s, 2),
+    stopPct: round((dist / entry) * 100, 3),
+    size: round(size, 5),
+    notional: round(notional, 2),
+    leverageUsed: round(notional / equity, 1),
+    levCapped,
+    liq: round(liq),
+    riskUsd: round(riskUsd, 4),
+    fees: round(fees, 4),
+    funding: round(fund, 4),
+    pnl: round(pnl, 4),
+    r: round(pnl / riskUsd, 3),
+    grossR: round(gross / riskUsd, 3),
+    mfeR: round(((best - entry) * dir) / dist, 2),
+    maeR: round(((worst - entry) * dir) / dist, 2),
+    equityAfter: round(equity + pnl, 4),
+    nyHour: Math.floor(ny.minutes / 60),
+    nyWeekday: ny.weekday,
+  };
+  void rsi;
+}
+
+function lowerBound(a: number[], x: number): number {
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function round(x: number, d = 1): number {
+  const f = 10 ** d;
+  return Math.round(x * f) / f;
+}

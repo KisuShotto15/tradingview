@@ -1,0 +1,169 @@
+/**
+ * Runs the VWAP reversion backtest over the 1-minute history the bt-data
+ * workflow downloads, and writes the report Charts shows (public/backtest/).
+ *
+ *   node --import ./test/register.mjs scripts/vwap-backtest.ts <bt-data dir> [out.json]
+ */
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { DEFAULT_PARAMS, runBacktest, toBars5, type ExitMode, type M1, type Trade } from "@/lib/strategy/vwap-reversion";
+import { groupBy, summarize } from "@/lib/strategy/stats";
+
+const dir = process.argv[2];
+const outFile = process.argv[3] || "public/backtest/vwap-reversion.json";
+if (!dir) throw new Error("Falta la carpeta de datos");
+
+const files = fs.readdirSync(path.join(dir, "1m")).filter((f) => f.endsWith(".csv.gz")).sort();
+const T: number[] = [];
+const O: number[] = [];
+const H: number[] = [];
+const L: number[] = [];
+const C: number[] = [];
+const V: number[] = [];
+let last = -1;
+for (const f of files) {
+  const txt = zlib.gunzipSync(fs.readFileSync(path.join(dir, "1m", f))).toString();
+  for (const line of txt.split("\n")) {
+    if (!line) continue;
+    const p = line.split(",");
+    const t = Math.floor(Number(p[0]) / 1000);
+    if (t <= last) continue;
+    last = t;
+    T.push(t);
+    O.push(+p[1]);
+    H.push(+p[2]);
+    L.push(+p[3]);
+    C.push(+p[4]);
+    V.push(+p[5]);
+  }
+}
+const m: M1 = {
+  t: Int32Array.from(T),
+  o: Float64Array.from(O),
+  h: Float64Array.from(H),
+  l: Float64Array.from(L),
+  c: Float64Array.from(C),
+  v: Float64Array.from(V),
+  length: T.length,
+};
+const readFunding = (name: string): [number, number][] =>
+  fs.existsSync(path.join(dir, name))
+    ? fs
+        .readFileSync(path.join(dir, name), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split(",").map(Number) as [number, number])
+    : [];
+// Bitget only serves about 90 days of funding; before that, Binance's rate
+// for the same contract stands in for it.
+const fundBitget = readFunding("funding.csv");
+const fundBinance = readFunding("funding-binance.csv");
+const bitgetFrom = fundBitget.length ? fundBitget[0][0] : Infinity;
+const funding = [...fundBinance.filter((f) => f[0] < bitgetFrom), ...fundBitget];
+
+const from = T[0];
+const to = T[T.length - 1] + 60;
+const expected = Math.round((to - from) / 60);
+const bars = toBars5(m);
+// 70 % of the time span to look at, the last 30 % kept for validation.
+const cut = Math.floor((from + (to - from) * 0.7) / 86400) * 86400;
+console.log(`1m: ${T.length} (${expected - T.length} faltan) ${new Date(from * 1000).toISOString()} → ${new Date(to * 1000).toISOString()}`);
+
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// Bitget's smallest BTCUSDT order.
+const MIN_SIZE = 0.001;
+function report(trades: Trade[]) {
+  const start = trades.length ? trades[0].equityAfter - trades[0].pnl : DEFAULT_PARAMS.startEquity;
+  return summarize(trades, Math.round(start * 100) / 100);
+}
+
+const variants: { key: string; label: string; exitMode: ExitMode; requireDivergence: boolean }[] = [
+  { key: "dynamic", label: "Dynamic exit (your rule)", exitMode: "dynamic", requireDivergence: false },
+  { key: "band1", label: "Band 1 only", exitMode: "band1", requireDivergence: false },
+  { key: "vwap", label: "VWAP only", exitMode: "vwap", requireDivergence: false },
+  { key: "dynamic-div", label: "Dynamic, divergence only", exitMode: "dynamic", requireDivergence: true },
+  { key: "band1-div", label: "Band 1, divergence only", exitMode: "band1", requireDivergence: true },
+  { key: "vwap-div", label: "VWAP, divergence only", exitMode: "vwap", requireDivergence: true },
+];
+
+const out = {
+  version: 1,
+  strategy: "vwap-reversion-v1",
+  generatedAt: new Date().toISOString(),
+  data: {
+    source: "Bitget USDT-M BTCUSDT perpetual, 1-minute candles (5-minute bars built from them)",
+    symbol: "BITGET:BTCUSDT.P",
+    from,
+    to,
+    bars1m: T.length,
+    missing1m: expected - T.length,
+    funding: funding.length,
+    fundingBitgetFrom: Number.isFinite(bitgetFrom) ? Math.floor(bitgetFrom / 1000) : null,
+  },
+  params: DEFAULT_PARAMS,
+  cut,
+  variants: [] as unknown[],
+};
+
+const REASON: Record<Trade["reason"], string> = {
+  stop: "Stop",
+  target: "Target",
+  reject: "Rejection at the target",
+  lost_level: "Lost a broken band",
+  above_vwap: "Past the VWAP",
+  day_end: "End of the UTC day",
+  data_end: "Data end",
+};
+
+/** When the compounding account lost half, 90 %, and could no longer place Bitget's smallest order. */
+function accountLife(trades: Trade[], start: number) {
+  const first = (f: (t: Trade) => boolean) => trades.find(f)?.exitTime ?? null;
+  return {
+    half: first((t) => t.equityAfter <= start * 0.5),
+    tenth: first((t) => t.equityAfter <= start * 0.1),
+    belowMinSize: trades.find((t) => t.size < MIN_SIZE)?.entryTime ?? null,
+    minSize: MIN_SIZE,
+  };
+}
+
+for (const v of variants) {
+  const res = runBacktest(m, bars, funding, { exitMode: v.exitMode, requireDivergence: v.requireDivergence });
+  const all = res.trades;
+  const ins = all.filter((t) => t.entryTime < cut);
+  const oos = all.filter((t) => t.entryTime >= cut);
+  // The same signals with no risk gates, to see what the rules themselves change.
+  const free = runBacktest(m, bars, funding, { exitMode: v.exitMode, requireDivergence: v.requireDivergence, riskGates: false });
+  const skips: Record<string, number> = {};
+  for (const s of res.skipped) skips[s.why] = (skips[s.why] || 0) + 1;
+  const s = report(all);
+  console.log(
+    v.key.padEnd(12),
+    `n=${s.n} acierto=${(s.winRate * 100).toFixed(1)}% E=${s.expR}R [${s.ciLow}, ${s.ciHigh}] PF=${s.profitFactor} DD=${s.maxDdR}R ${s.maxDdPct}% racha=${s.worstStreak} costo=${s.costR}R equity=${s.endEquity}`,
+    `| dentro ${report(ins).expR}R (${ins.length}) fuera ${report(oos).expR}R (${oos.length})`,
+    `| sin reglas ${summarize(free.trades, DEFAULT_PARAMS.startEquity).expR}R (${free.trades.length})`,
+  );
+  out.variants.push({
+    ...v,
+    signals: res.signals,
+    skipped: skips,
+    summary: { all: s, in: report(ins), out: report(oos), noGates: summarize(free.trades, DEFAULT_PARAMS.startEquity) },
+    groups: {
+      side: groupBy(all, (t) => (t.side === "long" ? "Long" : "Short"), ["Long", "Short"]),
+      hour: groupBy(all, (t) => t.nyHour, Array.from({ length: 24 }, (_, i) => i)),
+      weekday: groupBy(all, (t) => WD[t.nyWeekday], WD),
+      reason: groupBy(all, (t) => REASON[t.reason]),
+      depth: groupBy(all, (t) => `Reached band ${t.depth}`),
+      divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
+      stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : "Stop at the swing")),
+      year: groupBy(all, (t) => new Date(t.entryTime * 1000).getUTCFullYear()),
+    },
+    equity: all.map((t) => [t.exitTime, t.equityAfter]),
+    account: accountLife(all, s.startEquity),
+    trades: all,
+  });
+}
+
+fs.mkdirSync(path.dirname(outFile), { recursive: true });
+fs.writeFileSync(outFile, JSON.stringify(out));
+console.log("→", outFile, (fs.statSync(outFile).size / 1024).toFixed(0), "KB");

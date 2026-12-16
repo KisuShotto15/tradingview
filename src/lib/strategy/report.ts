@@ -1,0 +1,48 @@
+import type { Group, Summary } from "./stats";
+import type { ExitMode, Params, Trade } from "./vwap-reversion";
+
+/**
+ * The file `scripts/vwap-backtest.ts` writes to `public/backtest/` and the
+ * strategy panel reads. Everything is precomputed offline: the engine runs
+ * over two years of 1-minute candles, which is no job for a phone or for a
+ * serverless function, so the app only reads the result.
+ */
+export interface StrategyReport {
+  version: number;
+  strategy: string;
+  generatedAt: string;
+  data: {
+    source: string;
+    symbol: string;
+    from: number;
+    to: number;
+    bars1m: number;
+    missing1m: number;
+    funding: number;
+    /** Before this unix second, funding is Binance's (Bitget keeps ~90 days). */
+    fundingBitgetFrom: number | null;
+  };
+  params: Params;
+  /** Unix second where the validation (out-of-sample) part begins. */
+  cut: number;
+  variants: VariantReport[];
+}
+
+export type GroupKey = "side" | "hour" | "weekday" | "reason" | "depth" | "divergence" | "stopCut" | "year";
+
+export interface VariantReport {
+  key: string;
+  label: string;
+  exitMode: ExitMode;
+  requireDivergence: boolean;
+  signals: number;
+  skipped: Record<string, number>;
+  summary: { all: Summary; in: Summary; out: Summary; noGates: Summary };
+  groups: Record<GroupKey, Group[]>;
+  equity: [number, number][];
+  /** Exit times when the compounding account had lost half and 90 %, and the first entry too small for Bitget. */
+  account: { half: number | null; tenth: number | null; belowMinSize: number | null; minSize: number };
+  trades: Trade[];
+}
+
+export const REPORT_PATH = "/backtest/vwap-reversion.json";

@@ -10,7 +10,7 @@ import {
   Palette,
   Settings,
   ShieldCheck,
-  User, LayoutTemplate } from "lucide-react";
+  User, LayoutTemplate, FlaskConical } from "lucide-react";
 import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useDrawingsStore } from "@/lib/store/drawings-store";
@@ -94,6 +94,12 @@ export function MenuScreen() {
           icon={Activity}
           label="Indicators"
           onClick={() => openSheet("indicators")}
+        />
+        <Row
+          icon={FlaskConical}
+          label="Strategy backtest"
+          hint="VWAP reversion"
+          onClick={() => openSheet("strategy")}
         />
         <Row
           icon={Palette}

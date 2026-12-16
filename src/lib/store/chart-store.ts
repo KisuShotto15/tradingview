@@ -410,7 +410,8 @@ export type RightSidebarTab =
   | "objects"
   | "trade"
   | "alerts"
-  | "journal";
+  | "journal"
+  | "strategy";
 
 /** Tagged settings target — either a builtin indicator key or an EMA instance id. */
 export type SettingsTarget = IndicatorKey | { kind: "ema"; id: string };

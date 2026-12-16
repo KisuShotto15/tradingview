@@ -11,6 +11,7 @@ import { MobileJournalSheet } from "./MobileJournalSheet";
 import { MobileObjectsSheet } from "./MobileObjectsSheet";
 import { MobileTimeframeSheet } from "./MobileTimeframeSheet";
 import { MobileLayoutsSheet } from "./MobileLayoutsSheet";
+import { MobileStrategySheet } from "./MobileStrategySheet";
 import { JournalConnectDialog } from "@/components/trading/JournalConnect";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 
@@ -24,6 +25,7 @@ import { SymbolSelector } from "@/components/chart/SymbolSelector";
  *  - "journal"         → MobileJournalSheet (desktop JournalPanel, reused)
  *  - "objects"         → MobileObjectsSheet (desktop ObjectTreePanel, reused)
  *  - "timeframe"       → MobileTimeframeSheet (custom fullscreen list)
+ *  - "strategy"        → MobileStrategySheet (strategy backtest, shared panel)
  *  - "symbolSearch"    → opens the existing SymbolSelector dialog (chart store)
  *  - "chartSettings"   → opens the existing Chart settings dialog (chart store)
  *  - "apiKey"          → opens the trade-journal dialog (trading store)
@@ -62,6 +64,7 @@ export function MobileSheetsRoot() {
       {sheet === "objects" && <MobileObjectsSheet />}
       {sheet === "timeframe" && <MobileTimeframeSheet />}
       {sheet === "layouts" && <MobileLayoutsSheet />}
+      {sheet === "strategy" && <MobileStrategySheet />}
       {/* Headless SymbolSelector — renders only its dialog, no trigger. */}
       <SymbolSelector noTrigger />
       {/* Rendered at root so it's reachable from the mobile menu. */}

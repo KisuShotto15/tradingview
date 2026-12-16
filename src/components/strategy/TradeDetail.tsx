@@ -1,0 +1,101 @@
+"use client";
+
+import { LineChart } from "lucide-react";
+import { formatPrice } from "@/lib/format";
+import type { Trade } from "@/lib/strategy/vwap-reversion";
+import { cn } from "@/lib/utils";
+import { fmtDate, fmtR, fmtTime, fmtUsd, levelName, reasonText, rTone } from "./strategy-format";
+
+/**
+ * One trade, read the way the trader reviews his own: why it went in, how it
+ * came out, and what it did in between.
+ */
+export function TradeDetail({
+  trade: t,
+  onShow,
+  riskUsd,
+}: {
+  trade: Trade;
+  onShow?: () => void;
+  /** Money figures are shown at this fixed risk, so they stay readable after the compounding account has shrunk. */
+  riskUsd: number;
+}) {
+  const long = t.side === "long";
+  const k = t.riskUsd > 0 ? riskUsd / t.riskUsd : 1;
+  const band = `band ${t.depth}`;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <span className={cn("text-sm font-semibold", long ? "text-tv-green" : "text-tv-red")}>{long ? "Long" : "Short"}</span>
+        <span className="tabular-nums text-tv-text-muted">
+          {fmtDate(t.entryTime)} · {fmtTime(t.entryTime)} UTC
+        </span>
+        <span className={cn("ml-auto text-sm font-semibold tabular-nums", rTone(t.r))}>{fmtR(t.r)}</span>
+      </div>
+
+      <Block title="Why it entered">
+        <Line k="RSI extreme" v={`${t.minRsi.toFixed(1)} at ${fmtTime(t.extremeTime)}`} />
+        <Line k="Deepest band" v={`${band} of the VWAP`} />
+        <Line k={`RSI back ${long ? "above" : "below"} ${long ? 30 : 70}`} v={`${t.rsiAtReentry.toFixed(1)} at ${fmtTime(t.reentryTime)}`} />
+        <Line k="Stoch RSI cross" v={fmtTime(t.crossTime)} />
+        <Line k="Confirmation" v={`2 closes back ${long ? "above" : "below"} ${band}`} />
+        <Line k="RSI divergence" v={t.divergence ? "Yes" : "No"} />
+        <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
+      </Block>
+
+      <Block title="Plan">
+        <Line
+          k="Stop"
+          v={`${formatPrice(t.stop)} (${t.stopPct.toFixed(2)}%)${t.stopCut ? ", cut to the 0.5% limit" : ""}`}
+        />
+        <Line k="First target" v={`${levelName(t.targetLevel0)} at ${formatPrice(t.target0)}`} />
+        <Line k={`Size at ${riskUsd} USDT risk`} v={`${(t.size * k).toFixed(4)} BTC · ${(t.notional * k).toFixed(0)} USDT`} />
+        <Line k="Leverage" v={`${t.leverageUsed.toFixed(1)}x${t.levCapped ? " (size capped at 51x)" : ""}`} />
+        <Line k="Liquidation" v={formatPrice(t.liq)} />
+      </Block>
+
+      <Block title="Why it exited">
+        <Line k="Exit" v={reasonText(t.reason, t.side)} />
+        <Line k="Price" v={`${formatPrice(t.exit)} at ${fmtTime(t.exitTime)}`} />
+        <Line k="Furthest band passed" v={t.reached ? levelName(t.reached) : "none"} />
+        <Line k="Best move in favour" v={fmtR(t.mfeR)} tone="text-tv-green" />
+        <Line k="Worst move against" v={fmtR(t.maeR)} tone="text-tv-red" />
+      </Block>
+
+      <Block title="Result">
+        <Line k="Before costs" v={fmtR(t.grossR)} tone={rTone(t.grossR)} />
+        <Line k={`Fees · funding at ${riskUsd} USDT risk`} v={`${fmtUsd(-t.fees * k)} · ${fmtUsd(-t.funding * k)}`} />
+        <Line k={`P&L at ${riskUsd} USDT risk`} v={`${fmtUsd(t.pnl * k)} USDT`} tone={rTone(t.pnl)} />
+        <Line k="Account after (2% compounding)" v={`${t.equityAfter.toFixed(2)} USDT`} />
+      </Block>
+
+      {onShow && (
+        <button
+          onClick={onShow}
+          className="flex w-full items-center justify-center gap-1.5 rounded bg-tv-blue py-1.5 text-white active:opacity-80 [@media(pointer:coarse)]:py-2.5"
+        >
+          <LineChart className="h-3.5 w-3.5" />
+          Show on chart
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-tv-text-muted">{title}</div>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+function Line({ k, v, tone }: { k: string; v: string; tone?: string }) {
+  return (
+    <div className="flex gap-2">
+      <span className="shrink-0 text-tv-text-muted">{k}</span>
+      <span className={cn("ml-auto text-right tabular-nums", tone)}>{v}</span>
+    </div>
+  );
+}

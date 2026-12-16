@@ -40,6 +40,11 @@ interface ReplayState {
    * of back at the start of the window.
    */
   sessionRevealedUntil: number | null;
+  /**
+   * Unix seconds the session should frame on screen once loaded (a strategy
+   * trade from its signal to its exit), instead of the window's default view.
+   */
+  sessionFocus: { from: number; to: number } | null;
   /** A session's history is being fetched. */
   loading: boolean;
   /** Why the last session load failed, for the toolbar. */
@@ -66,7 +71,7 @@ interface ReplayState {
   /** Jump the playhead back to the chosen start bar. */
   restart: () => void;
   /** Open `date`'s window in replay (entering replay if needed). */
-  startSession: (date: string, revealedUntil?: number) => void;
+  startSession: (date: string, revealedUntil?: number, focus?: { from: number; to: number }) => void;
   /** The chart has placed the playhead for the requested session. */
   sessionLoaded: () => void;
   sessionFailed: (message: string) => void;
@@ -85,6 +90,7 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   sessionDate: null,
   sessionNonce: 0,
   sessionRevealedUntil: null,
+  sessionFocus: null,
   loading: false,
   sessionError: null,
 
@@ -119,7 +125,7 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
   togglePlay: () => set((s) => ({ playing: !s.playing })),
   setSpeed: (speed) => set({ speed }),
   restart: () => set((s) => ({ cursorIndex: clamp(s.startIndex, Math.max(0, s.total - 1)), playing: false })),
-  startSession: (date, revealedUntil) =>
+  startSession: (date, revealedUntil, focus) =>
     set((s) => ({
       active: true,
       picking: false,
@@ -127,6 +133,7 @@ export const useReplayStore = create<ReplayState>((set, get) => ({
       sessionDate: date,
       sessionNonce: s.sessionNonce + 1,
       sessionRevealedUntil: revealedUntil ?? null,
+      sessionFocus: focus ?? null,
       loading: true,
       sessionError: null,
     })),
