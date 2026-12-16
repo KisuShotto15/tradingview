@@ -67,69 +67,78 @@ export function RightSidebar() {
         )}
       />
       {/* Tab bar */}
-      <div className="flex border-b border-tv-border">
+      <div className="@container flex border-b border-tv-border">
         <button
           onClick={() => setTab("watchlist")}
+          title="Watchlist"
+          aria-label="Watchlist"
           className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
+            "flex min-w-0 flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
             tab === "watchlist"
               ? "border-b-2 border-tv-blue text-tv-blue"
               : "text-tv-text-muted hover:text-tv-text",
           )}
         >
-          <List className="h-3.5 w-3.5" />
-          Watchlist
+          <List className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden truncate @[28rem]:inline">Watchlist</span>
         </button>
         <button
           onClick={() => setTab("objects")}
+          title="Objects"
+          aria-label="Objects"
           className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
+            "flex min-w-0 flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
             tab === "objects"
               ? "border-b-2 border-tv-blue text-tv-blue"
               : "text-tv-text-muted hover:text-tv-text",
           )}
         >
-          <Layers className="h-3.5 w-3.5" />
-          Objects
+          <Layers className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden truncate @[28rem]:inline">Objects</span>
         </button>
         <button
           onClick={() => setTab("trade")}
+          title="Trade"
+          aria-label="Trade"
           className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
+            "flex min-w-0 flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
             tab === "trade"
               ? "border-b-2 border-tv-blue text-tv-blue"
               : "text-tv-text-muted hover:text-tv-text",
           )}
         >
-          <BarChart2 className="h-3.5 w-3.5" />
-          Trade
+          <BarChart2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden truncate @[28rem]:inline">Trade</span>
         </button>
         <button
           onClick={() => setTab("journal")}
           title="Trade journal guardian (read-only)"
+          aria-label="Journal"
           className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
+            "flex min-w-0 flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
             tab === "journal"
               ? "border-b-2 border-tv-blue text-tv-blue"
               : "text-tv-text-muted hover:text-tv-text",
           )}
         >
-          <Shield className="h-3.5 w-3.5" />
-          Journal
+          <Shield className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden truncate @[28rem]:inline">Journal</span>
         </button>
         <button
           onClick={() => setTab("alerts")}
+          title="Alerts"
+          aria-label="Alerts"
           className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
+            "flex min-w-0 flex-1 items-center justify-center gap-1.5 py-2 text-[11px] font-medium transition-colors",
             tab === "alerts"
               ? "border-b-2 border-tv-blue text-tv-blue"
               : "text-tv-text-muted hover:text-tv-text",
           )}
         >
-          <Bell className="h-3.5 w-3.5" />
-          Alerts
+          <Bell className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden truncate @[28rem]:inline">Alerts</span>
           {activeAlertCount > 0 && (
-            <span className="flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-tv-blue px-1 text-[9px] font-semibold text-white">
+            <span className="flex h-3.5 min-w-3.5 shrink-0 items-center justify-center rounded-full bg-tv-blue px-1 text-[9px] font-semibold text-white">
               {activeAlertCount}
             </span>
           )}

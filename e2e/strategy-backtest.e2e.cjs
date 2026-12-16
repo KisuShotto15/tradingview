@@ -105,3 +105,23 @@ test("link from the journal: the trade opens on the chart and the link is cleane
     }
   }
 });
+
+test("desktop: every right sidebar tab stays inside the sidebar at any width", async () => {
+  for (const w of [200, 256, 340, 420, 460, 600]) {
+    const app = await openApp({ state: { rightSidebarWidth: w }, routes: bitget });
+    const { page } = app;
+    try {
+      const aside = await page.locator("aside").filter({ has: page.getByRole("button", { name: "Strategy backtest" }) }).boundingBox();
+      for (const name of ["Watchlist", "Objects", "Trade", "Journal", "Alerts", "Strategy backtest"]) {
+        const b = await page.getByRole("button", { name, exact: true }).first().boundingBox();
+        assert.ok(b && b.width > 0, `${name} at ${w}px`);
+        assert.ok(b.x >= aside.x - 1 && b.x + b.width <= aside.x + aside.width + 1, `${name} inside the ${w}px sidebar`);
+      }
+      if (shots) await page.screenshot({ path: path.join(shots, `tabs-${w}.png`), clip: { x: aside.x, y: aside.y, width: aside.width, height: 40 } });
+      await page.getByRole("button", { name: "Strategy backtest" }).click();
+      await page.waitForSelector("text=Expectancy", { timeout: 20000 });
+    } finally {
+      await app.close();
+    }
+  }
+});
