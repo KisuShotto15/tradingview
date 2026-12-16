@@ -105,7 +105,7 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const res = runBacktest(m, bars, [], { riskGates: true });
+    const res = runBacktest(m, bars, [], { riskGates: true, entryRule: "confirm2", minStopPct: 0 });
     expect(res.trades.length > 0).toBe(true);
     const tr = res.trades[0];
     expect(tr.side).toBe("long");
@@ -116,6 +116,24 @@ describe("vwap-reversion simulation", () => {
     expect(tr.liq < tr.stop).toBe(true);
     // Entry is at the close of a bar two bars after the signal.
     expect(tr.entryTime - tr.signalTime).toBe(900);
+  });
+
+  it("enters on the first close back over the band and keeps the stop at 0.3 % or more", () => {
+    const rows = scenario((p, i) => {
+      const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p * 1.0004;
+      return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+    });
+    const m = m1From(rows);
+    const bars = toBars5(m);
+    const before = runBacktest(m, bars, [], { entryRule: "confirm2", minStopPct: 0 }).trades[0];
+    const tr = runBacktest(m, bars, [], {}).trades[0];
+    expect(tr.side).toBe("long");
+    // The signal bar's own close can be the entry, and it is never later than two bars.
+    expect(tr.entryTime >= tr.signalTime + 300).toBe(true);
+    expect(tr.entryTime <= before.entryTime).toBe(true);
+    expect(tr.stopPct >= 0.3 - 1e-9).toBe(true);
+    expect(tr.stopPct <= 0.5 + 1e-9).toBe(true);
+    if (tr.stopFloor) expect(Math.abs(tr.stopPct - 0.3) < 0.002).toBe(true);
   });
 
   it("a minute that touches stop and target counts as a stop", () => {
@@ -129,7 +147,7 @@ describe("vwap-reversion simulation", () => {
       return [p, p + 1, p - 1, p];
     });
     const m = m1From(rows);
-    const res = runBacktest(m, toBars5(m), [], { exitMode: "vwap" });
+    const res = runBacktest(m, toBars5(m), [], { exitMode: "vwap", entryRule: "confirm2", minStopPct: 0 });
     const tr = res.trades[0];
     expect(tr.entryTime).toBe(Date.UTC(2025, 0, 15, 14, 50) / 1000);
     expect(tr.exitTime).toBe(Date.UTC(2025, 0, 15, 15, 1) / 1000);

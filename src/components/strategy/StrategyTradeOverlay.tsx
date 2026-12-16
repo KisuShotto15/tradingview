@@ -195,7 +195,7 @@ function TradeDrawing({
         style={{ left: clip(xIn), width: w, top: Math.min(yE, yS), height: Math.abs(yS - yE), background: "rgba(242,54,69,0.16)" }}
       />
       <HLine x={xIn} w={w} y={yE} color={ENTRY} label={`${t.side === "long" ? "Long" : "Short"} ${formatPrice(t.entry)}`} solid />
-      <HLine x={xIn} w={w} y={yS} color={SL} label={`SL ${formatPrice(t.stop)}${t.stopCut ? " (cut)" : ""}`} />
+      <HLine x={xIn} w={w} y={yS} color={SL} label={`SL ${formatPrice(t.stop)}${t.stopCut ? " (cut)" : t.stopFloor ? " (min)" : ""}`} />
       {yT != null && <HLine x={xIn} w={w} y={yT} color={TP} label={`${levelName(t.targetLevel0)} ${formatPrice(t.target0)}`} />}
       {xOut != null && yX != null && (
         <>

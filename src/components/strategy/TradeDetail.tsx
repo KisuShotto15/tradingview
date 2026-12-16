@@ -2,7 +2,7 @@
 
 import { LineChart } from "lucide-react";
 import { formatPrice } from "@/lib/format";
-import type { Trade } from "@/lib/strategy/vwap-reversion";
+import type { EntryRule, Trade } from "@/lib/strategy/vwap-reversion";
 import { cn } from "@/lib/utils";
 import { fmtDate, fmtR, fmtTime, fmtUsd, levelName, reasonText, rTone } from "./strategy-format";
 
@@ -14,8 +14,11 @@ export function TradeDetail({
   trade: t,
   onShow,
   riskUsd,
+  entryRule = "first_close",
 }: {
   trade: Trade;
+  /** How the variant this trade belongs to confirms its entries. */
+  entryRule?: EntryRule;
   onShow?: () => void;
   /** Money figures are shown at this fixed risk, so they stay readable after the compounding account has shrunk. */
   riskUsd: number;
@@ -41,7 +44,10 @@ export function TradeDetail({
         <Line k="Deepest band" v={`${band} of the VWAP`} />
         <Line k={`RSI back ${long ? "above" : "below"} ${long ? 30 : 70}`} v={`${t.rsiAtReentry.toFixed(1)} at ${fmtTime(t.reentryTime)}`} />
         <Line k="Stoch RSI cross" v={fmtTime(t.crossTime)} />
-        <Line k="Confirmation" v={`2 closes back ${long ? "above" : "below"} ${band}`} />
+        <Line
+          k="Confirmation"
+          v={entryRule === "confirm2" ? `2 closes back ${long ? "above" : "below"} ${band}` : `First close back ${long ? "above" : "below"} ${band}`}
+        />
         <Line k="RSI divergence" v={t.divergence ? "Yes" : "No"} />
         <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
       </Block>
@@ -49,7 +55,7 @@ export function TradeDetail({
       <Block title="Plan">
         <Line
           k="Stop"
-          v={`${formatPrice(t.stop)} (${t.stopPct.toFixed(2)}%)${t.stopCut ? ", cut to the 0.5% limit" : ""}`}
+          v={`${formatPrice(t.stop)} (${t.stopPct.toFixed(2)}%)${t.stopCut ? ", cut to the 0.5% limit" : t.stopFloor ? ", widened to the 0.3% minimum" : ""}`}
         />
         <Line k="First target" v={`${levelName(t.targetLevel0)} at ${formatPrice(t.target0)}`} />
         <Line k={`Size at ${riskUsd} USDT risk`} v={`${fixedSize.toFixed(4)} BTC · ${(fixedSize * t.entry).toFixed(0)} USDT`} />

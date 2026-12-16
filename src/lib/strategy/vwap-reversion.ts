@@ -58,6 +58,13 @@ export interface Bar5 {
 
 export type Side = "long" | "short";
 export type ExitMode = "dynamic" | "band1" | "vwap";
+/**
+ * How the entry is confirmed after the RSI re-entry and the stochastic cross:
+ * - "first_close": the first 5m bar from the signal on that closes back over
+ *   the band the leg reached (his rule since 16-dic-2026).
+ * - "confirm2": two bars after the signal, both closing over that band.
+ */
+export type EntryRule = "first_close" | "confirm2";
 export type ExitReason =
   | "stop"
   | "target"
@@ -77,7 +84,12 @@ export interface Params {
   stochD: number;
   crossWindow: number; // bars either side of the re-entry
   confirmBars: number;
+  entryRule: EntryRule;
+  /** first_close: bars to wait for that close before the signal is dropped. */
+  maxWaitBars: number;
   maxStopPct: number; // 0.005
+  /** A tighter swing stop is widened to this distance (0.003). */
+  minStopPct: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -110,7 +122,10 @@ export const DEFAULT_PARAMS: Params = {
   stochD: 3,
   crossWindow: 3,
   confirmBars: 2,
+  entryRule: "first_close",
+  maxWaitBars: 6,
   maxStopPct: 0.005,
+  minStopPct: 0.003,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -148,6 +163,8 @@ export interface Trade {
   entry: number;
   stop: number;
   stopCut: boolean;
+  /** The swing stop was closer than minStopPct and was widened to it. */
+  stopFloor: boolean;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -500,7 +517,8 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
     const keep: typeof pending = [];
     for (const p of pending) {
       const { c } = p;
-      if (i <= p.signalIdx) {
+      const first = P.entryRule === "first_close";
+      if (first ? i < p.signalIdx : i <= p.signalIdx) {
         keep.push(p);
         continue;
       }
@@ -510,10 +528,20 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       // Keep the leg's extreme up to date through the confirmation bars.
       if (c.side === "long" && b.l < c.ep.extreme) c.ep.extreme = b.l;
       if (c.side === "short" && b.h > c.ep.extreme) c.ep.extreme = b.h;
-      if (!ok) continue; // failed confirmation: dropped
-      if (i - p.signalIdx < P.confirmBars) {
-        keep.push(p);
-        continue;
+      if (first) {
+        // A new RSI extreme starts another leg: this one is over.
+        const again = c.side === "long" ? rsi[i] < P.rsiReentry : rsi[i] > 100 - P.rsiReentry;
+        if (again && i > c.reentryIdx) continue;
+        if (!ok) {
+          if (i - p.signalIdx < P.maxWaitBars) keep.push(p);
+          continue;
+        }
+      } else {
+        if (!ok) continue; // failed confirmation: dropped
+        if (i - p.signalIdx < P.confirmBars) {
+          keep.push(p);
+          continue;
+        }
       }
       // Entry candidate at the close of bar i.
       const entryAt = b.t + 300;
@@ -599,9 +627,13 @@ function simulate(
   let stop = long ? c.ep.extreme - P.tick : c.ep.extreme + P.tick;
   if ((entry - stop) * dir <= 0) return null;
   let stopCut = false;
+  let stopFloor = false;
   if (Math.abs(entry - stop) / entry > P.maxStopPct) {
     stop = entry * (1 - dir * P.maxStopPct);
     stopCut = true;
+  } else if (Math.abs(entry - stop) / entry < P.minStopPct) {
+    stop = entry * (1 - dir * P.minStopPct);
+    stopFloor = true;
   }
   const dist = Math.abs(entry - stop);
   const riskUsd = equity * P.riskPct;
@@ -748,6 +780,7 @@ function simulate(
     entry: round(entry),
     stop: round(stop),
     stopCut,
+    stopFloor,
     target0: round(target0),
     targetLevel0,
     exitTime,

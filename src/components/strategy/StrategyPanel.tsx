@@ -109,7 +109,12 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
 
       {selected && (
         <Section title={`Trade #${selected.id}`}>
-          <TradeDetail trade={selected} onShow={() => show(selected)} riskUsd={report.params.startEquity * report.params.riskPct} />
+          <TradeDetail
+            trade={selected}
+            onShow={() => show(selected)}
+            riskUsd={report.params.startEquity * report.params.riskPct}
+            entryRule={variant.entryRule ?? "confirm2"}
+          />
         </Section>
       )}
 
@@ -402,14 +407,14 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       </li>
       <li>
         Signal: RSI({p.rsiLen}) below {p.rsiExtreme} (above {100 - p.rsiExtreme} for shorts), price at band 2 or 3 of the UTC-day VWAP,
-        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then {p.confirmBars} closes back past the deepest band reached. Entry at the second close.
+        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then the first close back past the deepest band reached (dropped after {p.maxWaitBars} bars without one). Entry at that close. The previous entry, two closes past the band and no minimum stop, is kept as its own rule to compare.
       </li>
       <li>
         Entries from one hour before the New York cash open until 00:00 UTC. No Saturdays; Sundays only from 18:00 New York. Open
         trades close at the end of the UTC day. Coinglass liquidations and news days are not part of this test.
       </li>
       <li>
-        Stop one tick past the swing, at most {(p.maxStopPct * 100).toFixed(1)}%; when cut, the target is a fixed {p.clippedTargetR}R. The minute
+        Stop one tick past the swing, at least {(p.minStopPct * 100).toFixed(1)}% and at most {(p.maxStopPct * 100).toFixed(1)}%; when cut, the target is a fixed {p.clippedTargetR}R. The minute
         candles decide stop or target; both in one minute counts as the stop.
       </li>
       <li>

@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { DEFAULT_PARAMS, runBacktest, toBars5, type ExitMode, type M1, type Trade } from "@/lib/strategy/vwap-reversion";
+import { DEFAULT_PARAMS, runBacktest, toBars5, type M1, type Params, type Trade } from "@/lib/strategy/vwap-reversion";
 import { groupBy, summarize } from "@/lib/strategy/stats";
 
 const dir = process.argv[2];
@@ -78,18 +78,25 @@ function report(trades: Trade[]) {
   return summarize(trades, Math.round(start * 100) / 100);
 }
 
-const variants: { key: string; label: string; exitMode: ExitMode; requireDivergence: boolean }[] = [
-  { key: "dynamic", label: "Dynamic exit (your rule)", exitMode: "dynamic", requireDivergence: false },
-  { key: "band1", label: "Band 1 only", exitMode: "band1", requireDivergence: false },
-  { key: "vwap", label: "VWAP only", exitMode: "vwap", requireDivergence: false },
-  { key: "dynamic-div", label: "Dynamic, divergence only", exitMode: "dynamic", requireDivergence: true },
-  { key: "band1-div", label: "Band 1, divergence only", exitMode: "band1", requireDivergence: true },
-  { key: "vwap-div", label: "VWAP, divergence only", exitMode: "vwap", requireDivergence: true },
+const variants: { key: string; label: string; params: Partial<Params> }[] = [
+  { key: "dynamic", label: "Dynamic exit (your rule)", params: { exitMode: "dynamic" } },
+  { key: "band1", label: "Band 1 only", params: { exitMode: "band1" } },
+  { key: "vwap", label: "VWAP only", params: { exitMode: "vwap" } },
+  { key: "dynamic-div", label: "Dynamic, divergence only", params: { exitMode: "dynamic", requireDivergence: true } },
+  { key: "band1-div", label: "Band 1, divergence only", params: { exitMode: "band1", requireDivergence: true } },
+  { key: "vwap-div", label: "VWAP, divergence only", params: { exitMode: "vwap", requireDivergence: true } },
+  // The rule before 16-dic-2026: two confirmation bars and no minimum stop.
+  { key: "dynamic-prev", label: "Dynamic, previous entry (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0 } },
+];
+// Each change alone, printed only, to see which one moves the result.
+const probes: { key: string; params: Partial<Params> }[] = [
+  { key: "solo-entrada", params: { minStopPct: 0 } },
+  { key: "solo-stop", params: { entryRule: "confirm2" } },
 ];
 
 const out = {
-  version: 1,
-  strategy: "vwap-reversion-v1",
+  version: 2,
+  strategy: "vwap-reversion-v2",
   generatedAt: new Date().toISOString(),
   data: {
     source: "Bitget USDT-M BTCUSDT perpetual, 1-minute candles (5-minute bars built from them)",
@@ -128,12 +135,12 @@ function accountLife(trades: Trade[], start: number) {
 }
 
 for (const v of variants) {
-  const res = runBacktest(m, bars, funding, { exitMode: v.exitMode, requireDivergence: v.requireDivergence });
+  const res = runBacktest(m, bars, funding, v.params);
   const all = res.trades;
   const ins = all.filter((t) => t.entryTime < cut);
   const oos = all.filter((t) => t.entryTime >= cut);
   // The same signals with no risk gates, to see what the rules themselves change.
-  const free = runBacktest(m, bars, funding, { exitMode: v.exitMode, requireDivergence: v.requireDivergence, riskGates: false });
+  const free = runBacktest(m, bars, funding, { ...v.params, riskGates: false });
   const skips: Record<string, number> = {};
   for (const s of res.skipped) skips[s.why] = (skips[s.why] || 0) + 1;
   const s = report(all);
@@ -144,7 +151,12 @@ for (const v of variants) {
     `| sin reglas ${summarize(free.trades, DEFAULT_PARAMS.startEquity).expR}R (${free.trades.length})`,
   );
   out.variants.push({
-    ...v,
+    key: v.key,
+    label: v.label,
+    exitMode: v.params.exitMode,
+    requireDivergence: !!v.params.requireDivergence,
+    entryRule: v.params.entryRule ?? DEFAULT_PARAMS.entryRule,
+    minStopPct: v.params.minStopPct ?? DEFAULT_PARAMS.minStopPct,
     signals: res.signals,
     skipped: skips,
     summary: { all: s, in: report(ins), out: report(oos), noGates: summarize(free.trades, DEFAULT_PARAMS.startEquity) },
@@ -155,13 +167,20 @@ for (const v of variants) {
       reason: groupBy(all, (t) => REASON[t.reason]),
       depth: groupBy(all, (t) => `Reached band ${t.depth}`),
       divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
-      stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : "Stop at the swing")),
+      stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : "Stop at the swing")),
       year: groupBy(all, (t) => new Date(t.entryTime * 1000).getUTCFullYear()),
     },
     equity: all.map((t) => [t.exitTime, t.equityAfter]),
     account: accountLife(all, s.startEquity),
     trades: all,
   });
+}
+
+for (const pr of probes) {
+  const all = runBacktest(m, bars, funding, pr.params).trades;
+  const s = report(all);
+  console.log(pr.key.padEnd(12), `n=${s.n} acierto=${(s.winRate * 100).toFixed(1)}% E=${s.expR}R costo=${s.costR}R`,
+    `| dentro ${report(all.filter((t) => t.entryTime < cut)).expR}R fuera ${report(all.filter((t) => t.entryTime >= cut)).expR}R`);
 }
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });

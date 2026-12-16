@@ -1,5 +1,5 @@
 import type { Group, Summary } from "./stats";
-import type { ExitMode, Params, Trade } from "./vwap-reversion";
+import type { EntryRule, ExitMode, Params, Trade } from "./vwap-reversion";
 
 /**
  * The file `scripts/vwap-backtest.ts` writes to `public/backtest/` and the
@@ -35,6 +35,9 @@ export interface VariantReport {
   label: string;
   exitMode: ExitMode;
   requireDivergence: boolean;
+  /** Missing in reports before v2, which all used two confirmation bars. */
+  entryRule?: EntryRule;
+  minStopPct?: number;
   signals: number;
   skipped: Record<string, number>;
   summary: { all: Summary; in: Summary; out: Summary; noGates: Summary };
