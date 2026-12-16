@@ -3,6 +3,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { IChartApi, ISeriesApi, SeriesType } from "lightweight-charts";
 import { useChartStore, type IndicatorKey } from "@/lib/store/chart-store";
+import { snapSmoothAutoscale } from "./smoothAutoscale";
 
 export type SubPaneKey = "rsi" | "stochrsi" | "macd" | "adx" | "squeeze" | "vumanchu";
 
@@ -86,6 +87,8 @@ export function PaneScaleButtons({
           const next = !(autoScaleOn[key] ?? true);
           // The price axis only — matching TradingView's "Auto" button, this
           // must NOT touch pan/zoom (timeScale) at all.
+          // Handed back to auto: fit at once rather than ease from a stale range.
+          if (next) snapSmoothAutoscale(getChart());
           seriesFor(key)?.priceScale().applyOptions({ autoScale: next });
           setAutoScaleOn((prev) => ({ ...prev, [key]: next }));
         };

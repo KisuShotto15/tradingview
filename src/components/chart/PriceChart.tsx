@@ -52,6 +52,7 @@ import { adx as adxCalc } from "@/lib/indicators/adx";
 import { squeezeMomentum } from "@/lib/indicators/squeeze";
 import { vwapBands } from "@/lib/indicators/vwap";
 import { SqueezeOverlay } from "./SqueezeOverlay";
+import { installSmoothAutoscale, snapSmoothAutoscale } from "./smoothAutoscale";
 import { vumanchu as vumanchuCalc } from "@/lib/indicators/vumanchu";
 import type { Candle, Timeframe } from "@/lib/binance/types";
 import {
@@ -657,6 +658,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       },
       autoSize: true,
     });
+    // Auto scale glides to each new range instead of jumping (before any series).
+    installSmoothAutoscale(chart);
 
     // PANE 0 — Candles + EMAs
     candleSeriesRef.current = chart.addSeries(CandlestickSeries, {
@@ -3732,6 +3735,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           applyCandlesKeepingView(klines);
         } else {
           publishCandles(klines);
+          // A new market is fitted at once, not eased from the old one.
+          snapSmoothAutoscale(chartRef.current);
           if (candleSeriesRef.current) {
             candleSeriesRef.current.setData(
               klines.map((k) => ({
@@ -5981,6 +5986,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
             <button
               onMouseDown={() => {
+                snapSmoothAutoscale(chartRef.current);
                 if (chartContextMenu.region === "scale") {
                   // Price-scale-only auto-fit — rescales the Y axis to the
                   // currently visible candles without touching pan/zoom.
