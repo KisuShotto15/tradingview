@@ -83,8 +83,8 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Needs stopping volume (a bar among the 3 largest of the last 48 h) from the leg's start to the entry, and an entry close in the first 25% of the gap past the band behind it. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%, leverage up to 20x, break even at +1R.", params: { exitMode: "dynamic" } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "No stopping volume or band-gap filter, and a trade still open at 00:00 UTC was closed there.", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off" } },
+  { key: "current", label: "Current version", group: "main", note: "Needs stopping volume (a bar among the 3 largest of the last 48 h) from the leg's start to the entry, and an entry close in the first 25% of the gap past the band behind it. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%, leverage up to 15x (risk stays at 2%), break even at +1R.", params: { exitMode: "dynamic" } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "No stopping volume or band-gap filter, and a trade still open at 00:00 UTC was closed there. Leverage up to 20x.", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", leverage: 20 } },
   { key: "cur-no25", label: "Current, no 25% band filter", group: "more", params: { exitMode: "dynamic", maxEntryBandFrac: 0 } },
   { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
   { key: "cur-nostoch", label: "Current, stochastic not required", group: "more", params: { exitMode: "dynamic", requireCross: false } },
@@ -111,6 +111,7 @@ const probes: { key: string; params: Partial<Params> }[] = [
   { key: "00+25", params: { stopVolume: "off" } },
   { key: "00+48h", params: { maxEntryBandFrac: 0 } },
   { key: "vivo-niveles", params: { levelsAfterDayEnd: "live" } },
+  { key: "actual-20x", params: { leverage: 20 } },
 ];
 
 const out = {

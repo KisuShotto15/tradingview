@@ -147,7 +147,7 @@ describe("vwap-reversion simulation", () => {
     expect(tr.stopCut).toBe(false);
     expect(tr.stopPct > 0.5).toBe(true); // the sell-off's low is far below
     expect(Math.abs(tr.riskUsd - 8) < 1e-6).toBe(true); // still 2 % of 400
-    expect(tr.leverageSet <= 20).toBe(true);
+    expect(tr.leverageSet <= 15).toBe(true);
     // Liquidation at least twice as far as the stop.
     expect(tr.entry - tr.liq >= 2 * (tr.entry - tr.stop) - 1e-6).toBe(true);
     // A limit under that stop skips the trade instead of cutting its stop.
