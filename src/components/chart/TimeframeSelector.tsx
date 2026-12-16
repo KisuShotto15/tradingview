@@ -5,7 +5,7 @@ import { useChartStore } from "@/lib/store/chart-store";
 import type { Timeframe } from "@/lib/binance/types";
 import { timeframeLabel } from "@/lib/chart/coords";
 import { cn } from "@/lib/utils";
-import { Plus, Star } from "lucide-react";
+import { ChevronDown, Star } from "lucide-react";
 
 const TF_SECONDS: Record<Timeframe, number> = {
   "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
@@ -86,11 +86,17 @@ export function TimeframeSelector() {
       <div ref={dropdownRef} className="relative">
         <button
           onClick={() => setDropdownOpen((o) => !o)}
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-tv-text-muted transition-colors hover:bg-tv-panel-hover hover:text-tv-text"
-          title="Manage timeframes"
+          className={cn(
+            "flex items-center rounded px-1 py-1 text-tv-text-muted transition-colors hover:bg-tv-panel-hover hover:text-tv-text",
+            dropdownOpen && "bg-tv-panel-hover text-tv-text",
+          )}
+          title="More intervals"
+          aria-label="More intervals"
+          aria-expanded={dropdownOpen}
         >
-          <Plus className="h-3 w-3" />
-          <span className="hidden sm:inline">Add interval</span>
+          <ChevronDown
+            className={cn("h-3.5 w-3.5 transition-transform", dropdownOpen && "rotate-180")}
+          />
         </button>
 
         {dropdownOpen && (
