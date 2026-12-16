@@ -22,6 +22,9 @@ export function TradeDetail({
 }) {
   const long = t.side === "long";
   const k = t.riskUsd > 0 ? riskUsd / t.riskUsd : 1;
+  // From the stop distance, as the engine sizes it: the stored size is rounded
+  // and reads 0 once the compounding account is nearly gone.
+  const fixedSize = riskUsd / Math.abs(t.entry - t.stop);
   const band = `band ${t.depth}`;
   return (
     <div className="space-y-2">
@@ -49,7 +52,7 @@ export function TradeDetail({
           v={`${formatPrice(t.stop)} (${t.stopPct.toFixed(2)}%)${t.stopCut ? ", cut to the 0.5% limit" : ""}`}
         />
         <Line k="First target" v={`${levelName(t.targetLevel0)} at ${formatPrice(t.target0)}`} />
-        <Line k={`Size at ${riskUsd} USDT risk`} v={`${(t.size * k).toFixed(4)} BTC · ${(t.notional * k).toFixed(0)} USDT`} />
+        <Line k={`Size at ${riskUsd} USDT risk`} v={`${fixedSize.toFixed(4)} BTC · ${(fixedSize * t.entry).toFixed(0)} USDT`} />
         <Line k="Leverage" v={`${t.leverageUsed.toFixed(1)}x${t.levCapped ? " (size capped at 51x)" : ""}`} />
         <Line k="Liquidation" v={formatPrice(t.liq)} />
       </Block>

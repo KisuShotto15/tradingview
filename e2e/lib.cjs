@@ -70,7 +70,7 @@ async function openApp(opts = {}) {
   if (opts.routes) await opts.routes(page, { klines, JSON_HEADERS });
   for (let i = 0; i < 90; i++) {
     try {
-      await page.goto(BASE + "/", { timeout: 60000 });
+      await page.goto(BASE + (opts.path || "/"), { timeout: 60000 });
       break;
     } catch {
       await new Promise((r) => setTimeout(r, 2000));

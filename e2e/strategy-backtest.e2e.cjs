@@ -86,3 +86,22 @@ test("phone: the sheet opens from the menu and a trade goes to the chart", async
     await app.close();
   }
 });
+
+// The journal's automatic backtest section links each trade as /charts/?bt=<id>&v=<variant>.
+test("link from the journal: the trade opens on the chart and the link is cleaned", async () => {
+  for (const mobile of [false, true]) {
+    const app = await openApp({ mobile, routes: bitget, path: `/?bt=${newest.id}&v=dynamic` });
+    try {
+      const { page } = app;
+      await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 20000 });
+      await page.waitForTimeout(3000);
+      assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
+      assert.ok(!page.url().includes("bt="), "the link parameters are removed");
+      if (!mobile) assert.ok(await page.locator("text=Why it entered").count(), "the detail is open in the sidebar");
+      if (shots) await page.screenshot({ path: `${shots}/link-${mobile ? "phone" : "desktop"}.png` });
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  }
+});

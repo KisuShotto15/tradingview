@@ -13,6 +13,7 @@ import { DrawingSettingsDialog } from "@/components/chart/DrawingSettingsDialog"
 import { CreateAlertDialog } from "@/components/alerts/CreateAlertDialog";
 import { MobileShell } from "@/components/mobile/MobileShell";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { StrategyDeepLink } from "@/components/strategy/StrategyDeepLink";
 
 export default function HomePage() {
   const isMobile = useIsMobile();
@@ -21,6 +22,7 @@ export default function HomePage() {
     return (
       <>
         <MobileShell />
+        <StrategyDeepLink />
         {/* Reuse the desktop dialogs — they're already viewport-aware. */}
         <IndicatorSettingsDialog />
         <ChartSettingsDialog />
@@ -48,6 +50,7 @@ export default function HomePage() {
         <RightSidebar />
       </div>
       <BottomPanel />
+      <StrategyDeepLink />
       <IndicatorSettingsDialog />
       <ChartSettingsDialog />
       <DrawingSettingsDialog />
