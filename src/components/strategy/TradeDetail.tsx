@@ -61,7 +61,10 @@ export function TradeDetail({
         <Line k="Risk on this trade" v={`${t.riskUsd < 0.1 ? t.riskUsd.toFixed(4) : fmtUsd(t.riskUsd)} USDT (2% of ${(t.equityAfter - t.pnl).toFixed(2)})`} />
         {t.beTime > 0 && <Line k="Stop to break even" v={`at ${fmtTime(t.beTime)}, after +1R`} />}
         <Line k={`Size if risking ${riskUsd} USDT`} v={`${fixedSize.toFixed(4)} BTC · ${(fixedSize * t.entry).toFixed(0)} USDT`} />
-        <Line k="Leverage" v={`${t.leverageUsed.toFixed(1)}x${t.levCapped ? " (size capped at 51x)" : ""}`} />
+        <Line
+          k="Leverage"
+          v={`${t.leverageSet ?? 51}x set · position ${t.leverageUsed.toFixed(1)}x the balance${t.levCapped ? " (size capped)" : ""}`}
+        />
         <Line k="Liquidation" v={formatPrice(t.liq)} />
       </Block>
 

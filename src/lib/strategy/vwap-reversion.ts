@@ -89,7 +89,17 @@ export interface Params {
   entryRule: EntryRule;
   /** first_close: bars to wait for that close before the signal is dropped. */
   maxWaitBars: number;
-  maxStopPct: number; // 0.005
+  /** Widest stop as a share of the price (0 = no limit). */
+  maxStopPct: number;
+  /** Widest stop in ATR(14) of the 5-minute bars (0 = no limit). */
+  maxStopAtr: number;
+  /** A stop past those limits: "skip" the trade, or "cut" the stop to maxStopPct with a fixed target. */
+  wideStop: "skip" | "cut";
+  /**
+   * Pick the leverage per trade so the liquidation sits at least twice the
+   * stop's distance away, up to `leverage`. Off: always `leverage`.
+   */
+  autoLeverage: boolean;
   /** A tighter swing stop is widened to this distance (0.003). */
   minStopPct: number;
   /** Extra room past the swing for the stop, as a share of the price (0.001 = 0.1 %). */
@@ -132,7 +142,10 @@ export const DEFAULT_PARAMS: Params = {
   confirmBars: 2,
   entryRule: "first_close",
   maxWaitBars: 6,
-  maxStopPct: 0.005,
+  maxStopPct: 0,
+  maxStopAtr: 0,
+  wideStop: "skip",
+  autoLeverage: true,
   minStopPct: 0.003,
   stopBufferPct: 0.001,
   beAtR: 1,
@@ -143,7 +156,8 @@ export const DEFAULT_PARAMS: Params = {
   takerFee: 0.0006,
   makerFee: 0.0002,
   slippage: 0.0001,
-  leverage: 51,
+  // Upper limit; with autoLeverage a wide stop gets less.
+  leverage: 20,
   maintMargin: 0.004,
   startEquity: 400,
   riskPct: 0.02,
@@ -196,6 +210,8 @@ export interface Trade {
   size: number;
   notional: number;
   leverageUsed: number;
+  /** The leverage set on the exchange for this trade (isolated). */
+  leverageSet: number;
   levCapped: boolean;
   liq: number;
   riskUsd: number;
@@ -350,6 +366,20 @@ export function stochRsiArr(c: ArrayLike<number>, rsiLen: number, stochLen: numb
 }
 
 /** VWAP and volume-weighted SD, anchored at 00:00 UTC (typical price, same as Charts and the journal). */
+/** Wilder's ATR of the 5-minute bars (NaN until it has `len` bars). */
+export function atrArr(b: Bar5[], len: number): Float64Array {
+  const out = new Float64Array(b.length).fill(NaN);
+  let a = 0;
+  for (let i = 0; i < b.length; i++) {
+    const tr = i ? Math.max(b[i].h - b[i].l, Math.abs(b[i].h - b[i - 1].c), Math.abs(b[i].l - b[i - 1].c)) : b[i].h - b[i].l;
+    if (i < len) {
+      a += tr;
+      if (i === len - 1) out[i] = a /= len;
+    } else out[i] = a = (a * (len - 1) + tr) / len;
+  }
+  return out;
+}
+
 export function vwapArr(b: Bar5[]) {
   const vwap = new Float64Array(b.length);
   const sd = new Float64Array(b.length);
@@ -404,6 +434,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   const rsi = rsiArr(closes, P.rsiLen);
   const st = stochRsiArr(closes, P.stochRsiLen, P.stochLen, P.stochK, P.stochD);
   const { vwap, sd } = vwapArr(bars);
+  const atr = atrArr(bars, 14);
   const fundT = funding.map((f) => Math.floor(f[0] / 1000));
 
   const EPS = 1e-6;
@@ -592,9 +623,9 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); continue; }
         if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); continue; }
       }
-      const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, fundT, funding, equity, trades.length + 1);
-      if (!tr) {
-        skip("no_stop");
+      const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1);
+      if (typeof tr === "string") {
+        skip(tr);
         continue;
       }
       trades.push(tr);
@@ -627,11 +658,12 @@ function simulate(
   vwap: Float64Array,
   sd: Float64Array,
   rsi: Float64Array,
+  atr: Float64Array,
   fundT: number[],
   funding: [number, number][],
   equity: number,
   id: number,
-): Trade | null {
+): Trade | string {
   const long = c.side === "long";
   const dir = long ? 1 : -1;
   const eb = bars[ei];
@@ -639,10 +671,14 @@ function simulate(
   const entry = planned * (1 + dir * P.slippage);
   const pad = Math.max(P.tick, c.ep.extreme * P.stopBufferPct);
   let stop = long ? c.ep.extreme - pad : c.ep.extreme + pad;
-  if ((entry - stop) * dir <= 0) return null;
+  if ((entry - stop) * dir <= 0) return "no_stop";
   let stopCut = false;
   let stopFloor = false;
-  if (Math.abs(entry - stop) / entry > P.maxStopPct) {
+  const swing = Math.abs(entry - stop);
+  const tooWidePct = P.maxStopPct > 0 && swing / entry > P.maxStopPct;
+  const tooWideAtr = P.maxStopAtr > 0 && atr[ei] > 0 && swing > P.maxStopAtr * atr[ei];
+  if (tooWidePct || tooWideAtr) {
+    if (P.wideStop === "skip") return tooWidePct ? "stop_too_wide" : "stop_over_ATR_limit";
     stop = entry * (1 - dir * P.maxStopPct);
     stopCut = true;
   } else if (Math.abs(entry - stop) / entry < P.minStopPct) {
@@ -652,13 +688,15 @@ function simulate(
   const dist = Math.abs(entry - stop);
   const riskUsd = equity * P.riskPct;
   let size = riskUsd / dist;
+  // Liquidation at least twice the stop's distance away, so the stop always comes first.
+  const lev = P.autoLeverage ? Math.max(1, Math.min(P.leverage, Math.floor(1 / (2 * (dist / entry) + P.maintMargin)))) : P.leverage;
   let levCapped = false;
-  if ((size * entry) / equity > P.leverage) {
-    size = (equity * P.leverage) / entry;
+  if ((size * entry) / equity > lev) {
+    size = (equity * lev) / entry;
     levCapped = true;
   }
   const notional = size * entry;
-  const liq = entry * (1 - dir * (1 / P.leverage - P.maintMargin));
+  const liq = entry * (1 - dir * (1 / lev - P.maintMargin));
 
   // Levels from far to near the VWAP, as prices at bar k.
   const level = (idx: number, k: number) =>
@@ -823,6 +861,7 @@ function simulate(
     size: round(size, 5),
     notional: round(notional, 2),
     leverageUsed: round(notional / equity, 1),
+    leverageSet: lev,
     levCapped,
     liq: round(liq),
     riskUsd: round(riskUsd, 4),

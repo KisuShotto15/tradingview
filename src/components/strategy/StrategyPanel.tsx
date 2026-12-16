@@ -414,7 +414,9 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
         trades close at the end of the UTC day. Coinglass liquidations and news days are not part of this test.
       </li>
       <li>
-        Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}% and at most {(p.maxStopPct * 100).toFixed(1)}%; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover the entry fee; when cut, the target is a fixed {p.clippedTargetR}R. The minute
+        Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}%
+        {p.maxStopPct > 0 ? ` and at most ${(p.maxStopPct * 100).toFixed(1)}%` : ", never cut however wide"}
+        {p.maxStopAtr > 0 ? `, skipped past ${p.maxStopAtr} ATR(14)` : ""}; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover the entry fee. With no band ahead of the entry the target is a fixed {p.clippedTargetR}R. The minute
         candles decide stop or target; both in one minute counts as the stop.
       </li>
       <li>
@@ -422,7 +424,8 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
         {(p.slippage * 100).toFixed(2)}% on market fills, and Bitget&apos;s funding.
       </li>
       <li>
-        Risk: {(p.riskPct * 100).toFixed(0)}% of the balance per trade from {p.startEquity} USDT, {p.leverage}x isolated, daily −{(p.dailyLossPct * 100).toFixed(0)}%, weekly −{(p.weeklyLossPct * 100).toFixed(0)}% (New York day and week), {p.maxTradesPerDay} trades a day, {p.pauseAfterLossSec / 60} min pause after a loss, {p.maxConsecLosses} losses in a row end the day.
+        Risk: {(p.riskPct * 100).toFixed(0)}% of the balance per trade from {p.startEquity} USDT, isolated at up to {p.leverage}x
+        {p.autoLeverage ? " (less when the stop is wide, so liquidation is at least twice the stop's distance away)" : ""}, daily −{(p.dailyLossPct * 100).toFixed(0)}%, weekly −{(p.weeklyLossPct * 100).toFixed(0)}% (New York day and week), {p.maxTradesPerDay} trades a day, {p.pauseAfterLossSec / 60} min pause after a loss, {p.maxConsecLosses} losses in a row end the day.
       </li>
       <li>
         {variant.signals} signals; {skipped.length ? skipped.map(([k, n]) => `${n} skipped (${k.replace(/_/g, " ")})`).join(", ") : "none skipped"}.

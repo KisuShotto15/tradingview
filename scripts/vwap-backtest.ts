@@ -85,15 +85,19 @@ const variants: { key: string; label: string; params: Partial<Params> }[] = [
   { key: "dynamic-div", label: "Dynamic, divergence only", params: { exitMode: "dynamic", requireDivergence: true } },
   { key: "band1-div", label: "Band 1, divergence only", params: { exitMode: "band1", requireDivergence: true } },
   { key: "vwap-div", label: "VWAP, divergence only", params: { exitMode: "vwap", requireDivergence: true } },
-  { key: "dynamic-v2", label: "Dynamic, no break even and no stop margin", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0 } },
+  { key: "dynamic-max1", label: "Dynamic, skip stops over 1%", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
+  { key: "dynamic-atr2", label: "Dynamic, skip stops over 2 ATR", params: { exitMode: "dynamic", maxStopAtr: 2 } },
+  { key: "dynamic-cut", label: "Dynamic, stop cut to 0.5%", params: { exitMode: "dynamic", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-v2", label: "Dynamic, no break even and no stop margin", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
   // The rule before 16-dic-2026: two confirmation bars and no minimum stop.
-  { key: "dynamic-prev", label: "Dynamic, first rule (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0 } },
+  { key: "dynamic-prev", label: "Dynamic, first rule (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
 ];
-// Each change alone, printed only, to see which one moves the result.
-const probes: { key: string; params: Partial<Params> }[] = [];
-for (const buf of [0, 0.0005, 0.001]) for (const be of [0, 1])
-  probes.push({ key: `m${buf * 100}%-be${be}`, params: { stopBufferPct: buf, beAtR: be } });
-probes.push({ key: "be-2fees", params: { beOffsetPct: 0.0014 } });
+// Printed only: other ATR limits, to see whether any of them helps.
+const probes: { key: string; params: Partial<Params> }[] = [
+  { key: "skip>1.5ATR", params: { maxStopAtr: 1.5 } },
+  { key: "skip>3ATR", params: { maxStopAtr: 3 } },
+  { key: "skip>2%", params: { maxStopPct: 0.02 } },
+];
 
 const out = {
   version: 2,
@@ -169,7 +173,7 @@ for (const v of variants) {
       reason: groupBy(all, (t) => REASON[t.reason]),
       depth: groupBy(all, (t) => `Reached band ${t.depth}`),
       divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
-      stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : "Stop at the swing")),
+      stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : t.stopPct < 0.5 ? "Swing stop under 0.5%" : t.stopPct < 1 ? "Swing stop 0.5% to 1%" : "Swing stop 1% or more")),
       year: groupBy(all, (t) => new Date(t.entryTime * 1000).getUTCFullYear()),
     },
     equity: all.map((t) => [t.exitTime, t.equityAfter]),

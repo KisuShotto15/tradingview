@@ -105,7 +105,7 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const res = runBacktest(m, bars, [], { riskGates: true, entryRule: "confirm2", minStopPct: 0 });
+    const res = runBacktest(m, bars, [], { riskGates: true, entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 });
     expect(res.trades.length > 0).toBe(true);
     const tr = res.trades[0];
     expect(tr.side).toBe("long");
@@ -125,8 +125,8 @@ describe("vwap-reversion simulation", () => {
     });
     const m = m1From(rows);
     const bars = toBars5(m);
-    const before = runBacktest(m, bars, [], { entryRule: "confirm2", minStopPct: 0 }).trades[0];
-    const tr = runBacktest(m, bars, [], {}).trades[0];
+    const before = runBacktest(m, bars, [], { entryRule: "confirm2", minStopPct: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
+    const tr = runBacktest(m, bars, [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     expect(tr.side).toBe("long");
     // The signal bar's own close can be the entry, and it is never later than two bars.
     expect(tr.entryTime >= tr.signalTime + 300).toBe(true);
@@ -136,13 +136,33 @@ describe("vwap-reversion simulation", () => {
     if (tr.stopFloor) expect(Math.abs(tr.stopPct - 0.3) < 0.002).toBe(true);
   });
 
+  it("keeps the swing stop whole and lowers the leverage so liquidation stays past it", () => {
+    const rows = scenario((p, i) => {
+      const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p * 1.0004;
+      return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+    });
+    const m = m1From(rows);
+    const bars = toBars5(m);
+    const tr = runBacktest(m, bars, [], {}).trades[0];
+    expect(tr.stopCut).toBe(false);
+    expect(tr.stopPct > 0.5).toBe(true); // the sell-off's low is far below
+    expect(Math.abs(tr.riskUsd - 8) < 1e-6).toBe(true); // still 2 % of 400
+    expect(tr.leverageSet <= 20).toBe(true);
+    // Liquidation at least twice as far as the stop.
+    expect(tr.entry - tr.liq >= 2 * (tr.entry - tr.stop) - 1e-6).toBe(true);
+    // A limit under that stop skips the trade instead of cutting its stop.
+    const res = runBacktest(m, bars, [], { maxStopPct: 0.004 });
+    expect(res.trades.some((t) => t.entryTime === tr.entryTime)).toBe(false);
+    expect(res.skipped.some((k) => k.why === "stop_too_wide")).toBe(true);
+  });
+
   it("moves the stop just past the entry once the trade reaches +1R", () => {
     const base = (p: number, i: number): [number, number, number, number] => {
       const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p;
       return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
     };
     const flat = m1From(scenario(base));
-    const first = runBacktest(flat, toBars5(flat), [], {}).trades[0];
+    const first = runBacktest(flat, toBars5(flat), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     const dist = first.entry - first.stop;
     // One wick to +1.2R (short of the first target), then a slide well under the entry.
     expect(first.entry + 1.2 * dist < first.target0).toBe(true);
@@ -155,14 +175,14 @@ describe("vwap-reversion simulation", () => {
       return [p, p + 1, c - 1, c];
     });
     const m = m1From(rows);
-    const tr = runBacktest(m, toBars5(m), [], {}).trades[0];
+    const tr = runBacktest(m, toBars5(m), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 }).trades[0];
     expect(tr.entryTime).toBe(first.entryTime);
     expect(tr.reason).toBe("breakeven");
     expect(tr.beTime).toBe(start + (wickAt + 1) * 60);
     expect(tr.exit > tr.entry).toBe(true); // 0.06 % past the entry, less slippage
     expect(tr.r > -0.5 && tr.r < 0).toBe(true); // only the fees are lost
     // With the move to break even turned off the same path is a full loss.
-    const off = runBacktest(m, toBars5(m), [], { beAtR: 0 }).trades[0];
+    const off = runBacktest(m, toBars5(m), [], { maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51, beAtR: 0 }).trades[0];
     expect(off.reason).toBe("stop");
     expect(off.beTime).toBe(0);
   });
