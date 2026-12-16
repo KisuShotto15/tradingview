@@ -42,7 +42,7 @@ export const useStrategyStore = create<StrategyState>((set, get) => ({
   report: null,
   loading: false,
   error: null,
-  variantKey: "dynamic",
+  variantKey: "current",
   sample: "all",
   labels: true,
   selectedId: null,

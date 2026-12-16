@@ -5,6 +5,7 @@ import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { ChevronLeft, ChevronRight, List, Tag, X } from "lucide-react";
 import { sampleTrades, useStrategyStore } from "@/lib/strategy/strategy-store";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
+import { findVariant } from "@/lib/strategy/report";
 import { useReplayStore } from "@/lib/replay/replay-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
 import { useChartStore } from "@/lib/store/chart-store";
@@ -50,7 +51,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
     return () => cancelAnimationFrame(id);
   }, [cursor, loading]);
 
-  const variant = report?.variants.find((v) => v.key === variantKey) ?? report?.variants[0];
+  const variant = report ? findVariant(report, variantKey) : undefined;
   const list = useMemo(
     () => (variant && report ? sampleTrades(variant.trades, report.cut, sample) : []),
     [variant, report, sample],

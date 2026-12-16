@@ -44,6 +44,16 @@ test("desktop: the strategy tab lists trades and draws the picked one", async ()
     await page.click('button[aria-label="Strategy backtest"]');
     await page.waitForSelector("text=Expectancy", { timeout: 20000 });
     assert.ok(await page.locator("text=Rules compared").count());
+    // Only the current and previous versions show until "More variants" is opened.
+    assert.equal(await page.locator('[aria-label="Version"] button').count(), 2);
+    assert.equal(await page.locator('[aria-pressed="true"]', { hasText: "Current version" }).count(), 1);
+    assert.equal(await page.locator('select[aria-label="More variants"]').count(), 0);
+    await page.click("text=More variants");
+    await page.selectOption('select[aria-label="More variants"]', "vwap-div");
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('[aria-label="Version"] [aria-pressed="true"]').count(), 0, "a hidden variant is picked");
+    if (shots) await page.screenshot({ path: `${shots}/desktop-more.png` });
+    await page.click('[aria-label="Version"] button >> text=Current version');
     await page.locator("li button").first().click();
     await page.waitForSelector('button[aria-label="Next trade"]', { timeout: 10000 });
     await page.waitForTimeout(4000);

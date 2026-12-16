@@ -78,19 +78,22 @@ function report(trades: Trade[]) {
   return summarize(trades, Math.round(start * 100) / 100);
 }
 
-const variants: { key: string; label: string; params: Partial<Params> }[] = [
-  { key: "dynamic", label: "Dynamic exit (your rule)", params: { exitMode: "dynamic" } },
-  { key: "band1", label: "Band 1 only", params: { exitMode: "band1" } },
-  { key: "vwap", label: "VWAP only", params: { exitMode: "vwap" } },
-  { key: "dynamic-div", label: "Dynamic, divergence only", params: { exitMode: "dynamic", requireDivergence: true } },
-  { key: "band1-div", label: "Band 1, divergence only", params: { exitMode: "band1", requireDivergence: true } },
-  { key: "vwap-div", label: "VWAP, divergence only", params: { exitMode: "vwap", requireDivergence: true } },
-  { key: "dynamic-max1", label: "Dynamic, skip stops over 1%", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
-  { key: "dynamic-atr2", label: "Dynamic, skip stops over 2 ATR", params: { exitMode: "dynamic", maxStopAtr: 2 } },
-  { key: "dynamic-cut", label: "Dynamic, stop cut to 0.5%", params: { exitMode: "dynamic", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-v2", label: "Dynamic, no break even and no stop margin", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  // The rule before 16-dic-2026: two confirmation bars and no minimum stop.
-  { key: "dynamic-prev", label: "Dynamic, first rule (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+// The first two are the ones shown by default: "current" is the latest rule asked for and
+// "previous" the one it replaced. Each new change moves current to previous (give the old
+// key as an alias so saved links keep working). Every other variant sits under "More variants".
+type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
+const variants: VariantDef[] = [
+  { key: "current", label: "Current version", group: "main", aliases: ["dynamic"], note: "Stop at the swing plus 0.1%, no cap; leverage up to 20x; break even at +1R.", params: { exitMode: "dynamic" } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic-cut"], note: "Same rule, but stops over 0.5% cut to 0.5% at 51x.", params: { exitMode: "dynamic", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "band1", label: "Exit at band 1 only", group: "more", params: { exitMode: "band1" } },
+  { key: "vwap", label: "Exit at VWAP only", group: "more", params: { exitMode: "vwap" } },
+  { key: "dynamic-div", label: "Current, divergence only", group: "more", params: { exitMode: "dynamic", requireDivergence: true } },
+  { key: "band1-div", label: "Band 1, divergence only", group: "more", params: { exitMode: "band1", requireDivergence: true } },
+  { key: "vwap-div", label: "VWAP, divergence only", group: "more", params: { exitMode: "vwap", requireDivergence: true } },
+  { key: "dynamic-max1", label: "Current, skip stops over 1%", group: "more", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
+  { key: "dynamic-atr2", label: "Current, skip stops over 2 ATR", group: "more", params: { exitMode: "dynamic", maxStopAtr: 2 } },
+  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
 const probes: { key: string; params: Partial<Params> }[] = [
@@ -159,6 +162,9 @@ for (const v of variants) {
   out.variants.push({
     key: v.key,
     label: v.label,
+    group: v.group,
+    ...(v.note ? { note: v.note } : {}),
+    ...(v.aliases ? { aliases: v.aliases } : {}),
     exitMode: v.params.exitMode,
     requireDivergence: !!v.params.requireDivergence,
     entryRule: v.params.entryRule ?? DEFAULT_PARAMS.entryRule,

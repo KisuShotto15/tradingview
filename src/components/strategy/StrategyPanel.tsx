@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { sampleTrades, useStrategyStore, type Sample } from "@/lib/strategy/strategy-store";
-import type { GroupKey, StrategyReport, VariantReport } from "@/lib/strategy/report";
+import { findVariant, type GroupKey, type StrategyReport, type VariantReport } from "@/lib/strategy/report";
 import type { Group, Summary } from "@/lib/strategy/stats";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
 import { cn } from "@/lib/utils";
@@ -73,7 +73,11 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   const sample = useStrategyStore((s) => s.sample);
   const selectedId = useStrategyStore((s) => s.selectedId);
   const { setVariant, setSample } = useStrategyStore.getState();
-  const variant = report.variants.find((v) => v.key === variantKey) ?? report.variants[0];
+  const variant = findVariant(report, variantKey);
+  // Older reports have no groups: show them all as before.
+  const main = report.variants.filter((v) => (v.group ?? "main") === "main");
+  const more = report.variants.filter((v) => v.group === "more");
+  const [showMore, setShowMore] = useState(variant.group === "more");
   const trades = useMemo(() => sampleTrades(variant.trades, report.cut, sample), [variant, report.cut, sample]);
   const summary = variant.summary[sample];
   const selected = selectedId != null ? variant.trades.find((t) => t.id === selectedId) ?? null : null;
@@ -92,18 +96,54 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   return (
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overscroll-contain text-xs">
       <div className="sticky top-0 z-10 space-y-2 border-b border-tv-border bg-tv-bg p-2">
-        <select
-          value={variant.key}
-          onChange={(e) => setVariant(e.target.value)}
-          className="w-full rounded border border-tv-border bg-tv-panel px-2 py-1.5 text-xs text-tv-text"
-          aria-label="Exit rule"
-        >
-          {report.variants.map((v) => (
-            <option key={v.key} value={v.key}>
-              {v.label}
-            </option>
-          ))}
-        </select>
+        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Version">
+          {main.map((v) => {
+            const e = v.summary[sample].expR;
+            return (
+              <button
+                key={v.key}
+                onClick={() => setVariant(v.key)}
+                aria-pressed={v.key === variant.key}
+                className={cn(
+                  "flex flex-col items-start rounded border px-2 py-1 text-left",
+                  v.key === variant.key ? "border-tv-blue bg-tv-blue/10 text-tv-text" : "border-tv-border text-tv-text-muted active:bg-tv-panel-hover",
+                )}
+              >
+                <span className="text-[11px]">{v.label}</span>
+                <span className={cn("tabular-nums text-sm font-medium", rTone(e))}>{fmtR(e)}</span>
+              </button>
+            );
+          })}
+        </div>
+        {more.length > 0 && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowMore((x) => !x)}
+              aria-expanded={showMore}
+              className="shrink-0 text-[11px] text-tv-blue"
+            >
+              {showMore ? "Hide variants" : `More variants (${more.length})`}
+            </button>
+            {showMore && (
+              <select
+                value={variant.group === "more" ? variant.key : ""}
+                onChange={(e) => setVariant(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-tv-border bg-tv-panel px-1 py-1 text-[11px] text-tv-text"
+                aria-label="More variants"
+              >
+                <option value="" disabled>
+                  Pick a variant
+                </option>
+                {more.map((v) => (
+                  <option key={v.key} value={v.key}>
+                    {v.label} ({fmtR(v.summary[sample].expR)})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+        {variant.note && <p className="text-[10px] leading-snug text-tv-text-muted">{variant.note}</p>}
         <Segmented options={SAMPLES} value={sample} onChange={setSample} />
       </div>
 
@@ -125,7 +165,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
       </Section>
 
       <Section title="Rules compared (expectancy per trade)">
-        <Compare report={report} current={variant.key} onPick={setVariant} />
+        <Compare variants={showMore ? [...main, ...more] : main} current={variant.key} onPick={setVariant} />
       </Section>
 
       <Breakdown variant={variant} />
@@ -263,7 +303,7 @@ function AccountLife({ variant }: { variant: VariantReport }) {
   );
 }
 
-function Compare({ report, current, onPick }: { report: StrategyReport; current: string; onPick: (k: string) => void }) {
+function Compare({ variants, current, onPick }: { variants: VariantReport[]; current: string; onPick: (k: string) => void }) {
   return (
     <table className="w-full tabular-nums">
       <thead className="text-[10px] text-tv-text-muted">
@@ -275,7 +315,7 @@ function Compare({ report, current, onPick }: { report: StrategyReport; current:
         </tr>
       </thead>
       <tbody>
-        {report.variants.map((v) => (
+        {variants.map((v) => (
           <tr
             key={v.key}
             onClick={() => onPick(v.key)}

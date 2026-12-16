@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useStrategyStore } from "@/lib/strategy/strategy-store";
+import { findVariant } from "@/lib/strategy/report";
 import { useChartStore } from "@/lib/store/chart-store";
 import { useMobileStore } from "@/lib/store/mobile-store";
 
@@ -25,7 +26,7 @@ export function StrategyDeepLink() {
     const q = new URLSearchParams(location.search);
     const id = Number(q.get("bt"));
     if (!q.has("bt") || !Number.isFinite(id)) return;
-    const variant = q.get("v") || "dynamic";
+    const variant = q.get("v");
     q.delete("bt");
     q.delete("v");
     const rest = q.toString();
@@ -36,7 +37,7 @@ export function StrategyDeepLink() {
       const s = useStrategyStore.getState();
       if (!s.report) return;
       unsub();
-      const v = s.report.variants.find((x) => x.key === variant) ?? s.report.variants[0];
+      const v = findVariant(s.report, variant);
       if (v.key !== s.variantKey) s.setVariant(v.key);
       const trade = v.trades.find((t) => t.id === id);
       if (!trade) return;

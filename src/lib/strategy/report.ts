@@ -33,6 +33,12 @@ export type GroupKey = "side" | "hour" | "weekday" | "reason" | "depth" | "diver
 export interface VariantReport {
   key: string;
   label: string;
+  /** "main": shown by default (current and previous version); "more": behind "More variants". Missing in older reports. */
+  group?: "main" | "more";
+  /** One line on what the rule does. */
+  note?: string;
+  /** Older keys that saved links may still use. */
+  aliases?: string[];
   exitMode: ExitMode;
   requireDivergence: boolean;
   /** Missing in reports before v2, which all used two confirmation bars. */
@@ -49,3 +55,8 @@ export interface VariantReport {
 }
 
 export const REPORT_PATH = "/backtest/vwap-reversion.json";
+
+/** Finds a variant by key or by an older key, falling back to the first one. */
+export function findVariant(report: StrategyReport, key: string | null | undefined): VariantReport {
+  return report.variants.find((v) => v.key === key || (key != null && v.aliases?.includes(key))) ?? report.variants[0];
+}
