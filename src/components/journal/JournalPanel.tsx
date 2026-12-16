@@ -11,6 +11,9 @@ import { useTradingStore } from "@/lib/store/trading-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { JournalTokenForm } from "@/components/trading/JournalConnect";
 import { blockReasons, normalizeGates } from "@/lib/journal/gates";
+import { execAccountMode, type ExecAccount } from "@/lib/journal/exec";
+import { exchangeLabel } from "@/lib/exchanges/venue";
+import type { Exchange } from "@/lib/binance/trading-types";
 
 /**
  * The trade journal's guardian: the verdict its gateway reached, the day's
@@ -149,6 +152,11 @@ function JournalPanelBody() {
           </div>
         )}
 
+        <GuardianMode
+          accounts={status?.accounts}
+          onChanged={() => syncAccount(symbol, true)}
+        />
+
         {/* Rule verdicts */}
         {gates.length > 0 && (
           <Section title="Rules">
@@ -241,6 +249,90 @@ function JournalPanelBody() {
       </div>
     </ScrollArea>
   );
+}
+
+/**
+ * Real / simulation switch for each account the strategy trades (profile
+ * "vwap"), the same one the journal's terminal has. In simulation the gateway
+ * logs orders without sending them and the guardian only warns; in real it
+ * sends orders and may close or trim positions that break the rules.
+ */
+function GuardianMode({
+  accounts,
+  onChanged,
+}: {
+  accounts: unknown;
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const list = (Array.isArray(accounts) ? (accounts as ExecAccount[]) : []).filter(
+    (a) => a && typeof a.exchange === "string" && a.profile === "vwap",
+  );
+  if (list.length === 0) return null;
+
+  async function toggle(a: ExecAccount) {
+    const goLive = !!a.dry_run;
+    if (
+      goLive &&
+      !window.confirm(
+        `Switch ${label(a.exchange)} to REAL? The journal will send real orders, and the guardian may close or trim positions that break the rules.`,
+      )
+    )
+      return;
+    setBusy(a.exchange);
+    setError(null);
+    try {
+      await execAccountMode({ exchange: a.exchange, dry_run: !goLive });
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not change the mode");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Section title="Guardian mode">
+      {list.map((a) => {
+        const sim = !!a.dry_run;
+        return (
+          <div key={a.exchange} className="flex items-center justify-between gap-2 py-1.5">
+            <span className="min-w-0 truncate">
+              <span className="text-tv-text">{label(a.exchange)}</span>{" "}
+              <span
+                className={cn(
+                  "ml-1 rounded px-1.5 py-px text-[10px] font-semibold",
+                  sim ? "bg-tv-panel-hover text-tv-text-muted" : "bg-tv-red/15 text-tv-red",
+                )}
+              >
+                {sim ? "SIMULATION" : "REAL"}
+              </span>
+            </span>
+            <button
+              onClick={() => void toggle(a)}
+              disabled={busy !== null}
+              className={cn(
+                "shrink-0 rounded border px-2 py-1 text-[11px] transition-colors disabled:opacity-50",
+                sim
+                  ? "border-tv-red/50 text-tv-red hover:bg-tv-red/10"
+                  : "border-tv-border text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text",
+              )}
+            >
+              {busy === a.exchange ? "…" : sim ? "Go real" : "Back to simulation"}
+            </button>
+          </div>
+        );
+      })}
+      {error && <p className="py-1 text-[10px] text-tv-red">{error}</p>}
+    </Section>
+  );
+}
+
+function label(exchange: string): string {
+  return exchange === "binance" || exchange === "bybit" || exchange === "bitget"
+    ? exchangeLabel(exchange as Exchange)
+    : exchange;
 }
 
 // Typed loosely on purpose: the gateway's payload is another repo's, and a

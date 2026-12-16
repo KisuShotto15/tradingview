@@ -238,6 +238,8 @@ export interface JournalStatus {
   window?: { open?: boolean; reason?: string; from?: string; to?: string };
   positions?: JournalPosition[];
   open_orders?: unknown[];
+  /** Connected accounts (`ExecAccount` in exec.ts), with their real/simulation mode. */
+  accounts?: unknown[];
   /** Epoch seconds of the last guardian cron run. */
   guardian_at?: number;
   guardian_error?: string | null;

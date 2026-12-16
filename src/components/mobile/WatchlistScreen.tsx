@@ -1,6 +1,6 @@
 "use client";
 
-import { sourceMatchesExchange } from "@/lib/exchanges/venue";
+import { accountShowsOnSymbol } from "@/lib/exchanges/venue";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -791,7 +791,7 @@ export function WatchlistScreen() {
                 selectMode={selectMode}
                 hasAlert={alertedSymbols.has(cleanSym(item.value))}
                 posSide={(() => {
-                  const rowMatchesExchange = sourceMatchesExchange(resolveSource(item.value).kind, tradingExchange);
+                  const rowMatchesExchange = accountShowsOnSymbol(resolveSource(item.value).kind, item.value, tradingExchange);
                   const openPosition = rowMatchesExchange
                     ? positionsBySymbol.get(cleanSym(item.value))
                     : undefined;

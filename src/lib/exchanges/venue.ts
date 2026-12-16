@@ -24,6 +24,19 @@ export function sourceMatchesExchange(sourceKind: string, exchange: Exchange): b
   return sourceKind === exchange;
 }
 
+/**
+ * Whether the connected account's open positions and orders belong on the
+ * chart of `symbol` (data from `sourceKind`). They live in the venue's USDT-M
+ * futures, so they show only on that venue's own perpetual chart: Bitget's on
+ * `BITGET:BTCUSDT.P`, Bybit's on `BYBIT:…`, Binance's on `BTCUSDT.P`. Never on a
+ * spot chart, and never on another venue's chart of the same ticker, even where
+ * `sourceMatchesExchange` lets that account place orders from it.
+ */
+export function accountShowsOnSymbol(sourceKind: string, symbol: string, exchange: Exchange): boolean {
+  if (sourceKind !== exchange) return false;
+  return exchange === "binance" ? /\.P$/i.test(symbol.trim()) : true;
+}
+
 /** Whether this venue's keys come with a passphrase (Bitget's third secret). */
 export function needsPassphrase(ex: Exchange): boolean {
   return ex === "bitget";

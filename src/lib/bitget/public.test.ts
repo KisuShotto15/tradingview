@@ -11,7 +11,7 @@ import { parseBitgetTrades } from "@/lib/bitget/ws";
 import { resolveSource } from "@/lib/symbols/source";
 import { cleanSym, isPerp } from "@/lib/binance/rest";
 import { stripExchangePrefix } from "@/lib/symbols/prefix";
-import { sourceMatchesExchange } from "@/lib/exchanges/venue";
+import { accountShowsOnSymbol, sourceMatchesExchange } from "@/lib/exchanges/venue";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -51,6 +51,16 @@ test("a Bitget account trades both its own chart and the Binance one", () => {
   expect(sourceMatchesExchange("binance", "bitget")).toBe(true);
   expect(sourceMatchesExchange("bitget", "binance")).toBe(false);
   expect(sourceMatchesExchange("bitget", "bybit")).toBe(false);
+});
+
+test("account positions show only on the venue's own perpetual chart", () => {
+  expect(accountShowsOnSymbol("bitget", "BITGET:BTCUSDT.P", "bitget")).toBe(true);
+  expect(accountShowsOnSymbol("binance", "BTCUSDT.P", "bitget")).toBe(false);
+  expect(accountShowsOnSymbol("binance", "BTCUSDT", "bitget")).toBe(false);
+  expect(accountShowsOnSymbol("binance", "BTCUSDT.P", "binance")).toBe(true);
+  expect(accountShowsOnSymbol("binance", "BTCUSDT", "binance")).toBe(false);
+  expect(accountShowsOnSymbol("bybit", "BYBIT:BTCUSDT.P", "bybit")).toBe(true);
+  expect(accountShowsOnSymbol("bitget", "BITGET:BTCUSDT.P", "bybit")).toBe(false);
 });
 
 test("parseBitgetCandles sorts oldest first and drops a duplicated boundary bar", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { sourceMatchesExchange } from "@/lib/exchanges/venue";
+import { accountShowsOnSymbol } from "@/lib/exchanges/venue";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -736,7 +736,7 @@ export function Watchlist() {
             // exchange's market — a bare ticker can match a position by symbol
             // alone even though it's actually a different exchange's chart
             // (e.g. plain "SOLUSDT.P" vs "BYBIT:SOLUSDT.P").
-            const rowMatchesExchange = sourceMatchesExchange(resolveSource(s).kind, tradingExchange);
+            const rowMatchesExchange = accountShowsOnSymbol(resolveSource(s).kind, s, tradingExchange);
             const openPosition = rowMatchesExchange ? positionsBySymbol.get(cleanSym(s)) : undefined;
             const posSide = openPosition?.side === "LONG" || openPosition?.side === "SHORT"
               ? openPosition.side

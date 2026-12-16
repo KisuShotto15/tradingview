@@ -178,6 +178,10 @@ export const execClose = (b: { exchange: string; market: string; symbol: string;
 export const execCancel = (b: { id: string } | { exchange: string; order_id: string }) =>
   journalPost<{ ok: boolean }>("/exec/cancel", b);
 
+/** Switches an account between simulation (`dry_run: true`) and live orders. */
+export const execAccountMode = (b: { exchange: string; dry_run: boolean }) =>
+  journalPost<{ ok?: boolean }>("/exec/accounts/mode", b);
+
 /* ── Mappers ────────────────────────────────────────────────────────────── */
 
 const num = (v: unknown): number => (typeof v === "number" && isFinite(v) ? v : Number(v) || 0);
