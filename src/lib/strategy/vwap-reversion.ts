@@ -200,7 +200,7 @@ export const DEFAULT_PARAMS: Params = {
   makerFee: 0.0002,
   slippage: 0.0001,
   // Upper limit; with autoLeverage a wide stop gets less.
-  leverage: 15,
+  leverage: 51,
   maintMargin: 0.004,
   startEquity: 400,
   riskPct: 0.02,
