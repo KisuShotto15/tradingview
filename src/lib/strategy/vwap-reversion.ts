@@ -67,6 +67,8 @@ export type ExitMode = "dynamic" | "band1" | "vwap";
 export type EntryRule = "first_close" | "confirm2";
 export type ExitReason =
   | "stop"
+  /** The stop, after it was moved past break even. */
+  | "breakeven"
   | "target"
   | "reject"
   | "lost_level"
@@ -90,6 +92,12 @@ export interface Params {
   maxStopPct: number; // 0.005
   /** A tighter swing stop is widened to this distance (0.003). */
   minStopPct: number;
+  /** Extra room past the swing for the stop, as a share of the price (0.001 = 0.1 %). */
+  stopBufferPct: number;
+  /** Once price has gone this many R in favour, the stop moves past break even (0 = never). */
+  beAtR: number;
+  /** How far past the entry that stop goes, as a share of the price: the entry fee. */
+  beOffsetPct: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -126,6 +134,9 @@ export const DEFAULT_PARAMS: Params = {
   maxWaitBars: 6,
   maxStopPct: 0.005,
   minStopPct: 0.003,
+  stopBufferPct: 0.001,
+  beAtR: 1,
+  beOffsetPct: 0.0006,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -165,6 +176,8 @@ export interface Trade {
   stopCut: boolean;
   /** The swing stop was closer than minStopPct and was widened to it. */
   stopFloor: boolean;
+  /** When the stop was moved past break even (0 = it never was). */
+  beTime: number;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -624,7 +637,8 @@ function simulate(
   const eb = bars[ei];
   const planned = eb.c;
   const entry = planned * (1 + dir * P.slippage);
-  let stop = long ? c.ep.extreme - P.tick : c.ep.extreme + P.tick;
+  const pad = Math.max(P.tick, c.ep.extreme * P.stopBufferPct);
+  let stop = long ? c.ep.extreme - pad : c.ep.extreme + pad;
   if ((entry - stop) * dir <= 0) return null;
   let stopCut = false;
   let stopFloor = false;
@@ -685,6 +699,11 @@ function simulate(
   let maker = false;
   let best = entry;
   let worst = entry;
+  // The working stop: the plan's stop until break even.
+  let live = stop;
+  let beTime = 0;
+  const beTrigger = P.beAtR > 0 ? entry + dir * P.beAtR * dist : NaN;
+  const beStop = entry * (1 + dir * P.beOffsetPct);
 
   outer: for (let k = ei + 1; k < bars.length; k++) {
     const bk = bars[k];
@@ -695,12 +714,12 @@ function simulate(
       const lo = m.l[q];
       const adverse = long ? lo : hi;
       const fav = long ? hi : lo;
-      if ((adverse - stop) * dir <= 0) {
+      if ((adverse - live) * dir <= 0) {
         const op = m.o[q];
-        exit = (op - stop) * dir < 0 ? op : stop;
+        exit = (op - live) * dir < 0 ? op : live;
         exit *= 1 - dir * P.slippage;
         exitTime = m.t[q] + 60;
-        reason = "stop";
+        reason = beTime ? "breakeven" : "stop";
         if (long ? lo < worst : hi > worst) worst = long ? lo : hi;
         break outer;
       }
@@ -714,6 +733,12 @@ function simulate(
         break outer;
       }
       if (long ? fav > best : fav < best) best = fav;
+      // Reaching the trigger moves the stop from the next minute on: inside one
+      // candle there is no telling whether the pullback came before the high.
+      if (!beTime && !Number.isNaN(beTrigger) && (fav - beTrigger) * dir >= 0) {
+        beTime = m.t[q] + 60;
+        live = beStop;
+      }
     }
     const close = bk.c;
     const endOfDay = (bk.t + 300) % 86400 === 0;
@@ -781,6 +806,7 @@ function simulate(
     stop: round(stop),
     stopCut,
     stopFloor,
+    beTime,
     target0: round(target0),
     targetLevel0,
     exitTime,

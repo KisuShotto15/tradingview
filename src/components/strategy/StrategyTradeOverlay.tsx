@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
-import { ChevronLeft, ChevronRight, List, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, List, Tag, X } from "lucide-react";
 import { sampleTrades, useStrategyStore } from "@/lib/strategy/strategy-store";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
 import { useReplayStore } from "@/lib/replay/replay-store";
@@ -39,6 +39,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
   const selectedId = useStrategyStore((s) => s.selectedId);
   const variantKey = useStrategyStore((s) => s.variantKey);
   const sample = useStrategyStore((s) => s.sample);
+  const labels = useStrategyStore((s) => s.labels);
   const cursor = useReplayStore((s) => s.cursorIndex);
   const loading = useReplayStore((s) => s.loading);
 
@@ -95,6 +96,9 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
       >
         <List className="h-3.5 w-3.5" />
       </IconBtn>
+      <IconBtn label={labels ? "Hide labels" : "Show labels"} pressed={labels} onClick={() => useStrategyStore.getState().toggleLabels()}>
+        <Tag className="h-3.5 w-3.5" />
+      </IconBtn>
       <IconBtn label="Hide trade" onClick={() => useStrategyStore.getState().clearSelection()}>
         <X className="h-3.5 w-3.5" />
       </IconBtn>
@@ -105,7 +109,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
   return (
     <>
       {card}
-      <TradeDrawing chart={chart} series={series} t={t} plotWidth={plotWidth} paneHeight={paneHeight} markBottom={mobile ? 52 : 4} />
+      <TradeDrawing chart={chart} series={series} t={t} plotWidth={plotWidth} paneHeight={paneHeight} markBottom={mobile ? 52 : 4} labels={labels} />
     </>
   );
 }
@@ -113,11 +117,13 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
 function IconBtn({
   label,
   disabled,
+  pressed,
   onClick,
   children,
 }: {
   label: string;
   disabled?: boolean;
+  pressed?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -125,9 +131,13 @@ function IconBtn({
     <button
       aria-label={label}
       title={label}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className="rounded p-1 text-tv-text-muted hover:text-tv-text active:bg-tv-panel-hover disabled:opacity-30 [@media(pointer:coarse)]:p-1.5"
+      className={cn(
+        "rounded p-1 text-tv-text-muted hover:text-tv-text active:bg-tv-panel-hover disabled:opacity-30 [@media(pointer:coarse)]:p-1.5",
+        pressed && "text-tv-blue",
+      )}
     >
       {children}
     </button>
@@ -141,8 +151,10 @@ function TradeDrawing({
   plotWidth,
   paneHeight,
   markBottom,
+  labels,
 }: {
   markBottom: number;
+  labels: boolean;
   chart: IChartApi;
   series: ISeriesApi<"Candlestick">;
   t: Trade;
@@ -194,26 +206,15 @@ function TradeDrawing({
         className="absolute"
         style={{ left: clip(xIn), width: w, top: Math.min(yE, yS), height: Math.abs(yS - yE), background: "rgba(242,54,69,0.16)" }}
       />
-      <HLine x={xIn} w={w} y={yE} color={ENTRY} label={`${t.side === "long" ? "Long" : "Short"} ${formatPrice(t.entry)}`} solid />
-      <HLine x={xIn} w={w} y={yS} color={SL} label={`SL ${formatPrice(t.stop)}${t.stopCut ? " (cut)" : t.stopFloor ? " (min)" : ""}`} />
-      {yT != null && <HLine x={xIn} w={w} y={yT} color={TP} label={`${levelName(t.targetLevel0)} ${formatPrice(t.target0)}`} />}
+      <HLine x={xIn} w={w} y={yE} color={ENTRY} label={labels ? formatPrice(t.entry) : null} solid plotWidth={plotWidth} />
+      <HLine x={xIn} w={w} y={yS} color={SL} label={labels ? `SL ${formatPrice(t.stop)}` : null} plotWidth={plotWidth} />
+      {yT != null && <HLine x={xIn} w={w} y={yT} color={TP} label={labels ? `${levelName(t.targetLevel0)} ${formatPrice(t.target0)}` : null} plotWidth={plotWidth} />}
       {xOut != null && yX != null && (
-        <>
-          <div
-            className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
-            style={{ left: xOut, top: yX, background: t.r > 0 ? TP : SL }}
-          />
-          <div
-            className={cn(
-              "absolute -translate-y-1/2 whitespace-nowrap rounded px-1 text-[10px] font-semibold tabular-nums text-white",
-              // Near the price axis the label goes left of the dot so it is not cut off.
-              xOut > plotWidth - 100 && "-translate-x-full",
-            )}
-            style={{ left: xOut > plotWidth - 100 ? xOut - 8 : xOut + 8, top: yX + (xOut > plotWidth - 100 ? 14 : 0), background: t.r > 0 ? TP : SL }}
-          >
-            {fmtR(t.r)} · {REASON_SHORT[t.reason]}
-          </div>
-        </>
+        // The result is on the card above, so the exit is only a dot here.
+        <div
+          className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
+          style={{ left: xOut, top: yX, background: t.r > 0 ? TP : SL }}
+        />
       )}
       {marks.map((m) => {
         const mx = x(m.time);
@@ -223,12 +224,14 @@ function TradeDrawing({
         return (
           <div key={m.label} className="absolute bottom-0 top-0" style={{ left: mx }}>
             <div className="absolute bottom-0 top-0 border-l border-dashed border-tv-blue/50" />
-            <div
-              className="absolute -translate-x-1/2 whitespace-nowrap rounded bg-tv-blue/80 px-1 text-[9px] text-white"
-              style={{ bottom: markBottom + row * 15 }}
-            >
-              {m.label}
-            </div>
+            {labels && (
+              <div
+                className="absolute -translate-x-1/2 whitespace-nowrap rounded bg-tv-blue/60 px-0.5 text-[9px] leading-3 text-white"
+                style={{ bottom: markBottom + row * 13 }}
+              >
+                {m.label}
+              </div>
+            )}
           </div>
         );
       })}
@@ -236,16 +239,44 @@ function TradeDrawing({
   );
 }
 
-function HLine({ x, w, y, color, label, solid }: { x: number; w: number; y: number; color: string; label: string; solid?: boolean }) {
+/**
+ * A price line across the box. Its label is small and sits just past the
+ * box's right end, so the candles inside the trade stay in view; near the
+ * price axis it tucks inside the box's end instead.
+ */
+function HLine({
+  x,
+  w,
+  y,
+  color,
+  label,
+  solid,
+  plotWidth,
+}: {
+  x: number;
+  w: number;
+  y: number;
+  color: string;
+  label: string | null;
+  solid?: boolean;
+  plotWidth: number;
+}) {
+  const end = x + w;
+  const inside = end > plotWidth - 80;
   return (
     <>
       <div className="absolute" style={{ left: x, width: w, top: y, borderTop: `1px ${solid ? "solid" : "dashed"} ${color}` }} />
-      <div
-        className="absolute -translate-x-full -translate-y-1/2 whitespace-nowrap rounded px-1 text-[10px] font-semibold tabular-nums text-white"
-        style={{ left: x - 2, top: y, background: color }}
-      >
-        {label}
-      </div>
+      {label && (
+        <div
+          className={cn(
+            "absolute -translate-y-1/2 whitespace-nowrap rounded px-0.5 text-[9px] font-medium leading-3 tabular-nums text-white opacity-75",
+            inside && "-translate-x-full",
+          )}
+          style={{ left: inside ? Math.min(end, plotWidth) - 2 : end + 2, top: y, background: color }}
+        >
+          {label}
+        </div>
+      )}
     </>
   );
 }

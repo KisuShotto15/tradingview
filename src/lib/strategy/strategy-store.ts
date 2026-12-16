@@ -20,12 +20,15 @@ interface StrategyState {
   error: string | null;
   variantKey: string;
   sample: Sample;
+  /** Price and signal labels on the chart; the lines and boxes stay either way. */
+  labels: boolean;
   /** Trade selected in the list (and drawn on the chart). */
   selectedId: number | null;
   jump: PendingJump | null;
   load: () => Promise<void>;
   setVariant: (key: string) => void;
   setSample: (s: Sample) => void;
+  toggleLabels: () => void;
   /** Select a trade and ask the chart to open its day. */
   show: (trade: Trade) => void;
   clearJump: () => void;
@@ -41,6 +44,7 @@ export const useStrategyStore = create<StrategyState>((set, get) => ({
   error: null,
   variantKey: "dynamic",
   sample: "all",
+  labels: true,
   selectedId: null,
   jump: null,
   load: async () => {
@@ -58,6 +62,7 @@ export const useStrategyStore = create<StrategyState>((set, get) => ({
   },
   setVariant: (variantKey) => set({ variantKey, selectedId: null }),
   setSample: (sample) => set({ sample }),
+  toggleLabels: () => set({ labels: !get().labels }),
   show: (trade) => {
     const symbol = get().report?.data.symbol ?? "BITGET:BTCUSDT.P";
     set({ selectedId: trade.id, jump: { symbol, trade, nonce: ++nonce } });

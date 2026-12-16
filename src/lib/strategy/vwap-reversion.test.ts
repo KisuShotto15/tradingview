@@ -136,6 +136,37 @@ describe("vwap-reversion simulation", () => {
     if (tr.stopFloor) expect(Math.abs(tr.stopPct - 0.3) < 0.002).toBe(true);
   });
 
+  it("moves the stop just past the entry once the trade reaches +1R", () => {
+    const base = (p: number, i: number): [number, number, number, number] => {
+      const c = i < 30 ? p * (1 + (i % 2 ? 0.0012 : -0.0009)) : p;
+      return [p, Math.max(p, c) + 3, Math.min(p, c) - 3, c];
+    };
+    const flat = m1From(scenario(base));
+    const first = runBacktest(flat, toBars5(flat), [], {}).trades[0];
+    const dist = first.entry - first.stop;
+    // One wick to +1.2R (short of the first target), then a slide well under the entry.
+    expect(first.entry + 1.2 * dist < first.target0).toBe(true);
+    const start = Date.UTC(2025, 0, 15, 14, 20) / 1000;
+    const wickAt = Math.max(30, (first.entryTime - start) / 60 + 1);
+    const rows = scenario((p, i) => {
+      if (i < wickAt) return base(p, i);
+      if (i === wickAt) return [p, first.entry + 1.2 * dist, p - 1, first.entry + 0.5 * dist];
+      const c = Math.max(first.entry * 0.99, p * 0.999);
+      return [p, p + 1, c - 1, c];
+    });
+    const m = m1From(rows);
+    const tr = runBacktest(m, toBars5(m), [], {}).trades[0];
+    expect(tr.entryTime).toBe(first.entryTime);
+    expect(tr.reason).toBe("breakeven");
+    expect(tr.beTime).toBe(start + (wickAt + 1) * 60);
+    expect(tr.exit > tr.entry).toBe(true); // 0.06 % past the entry, less slippage
+    expect(tr.r > -0.5 && tr.r < 0).toBe(true); // only the fees are lost
+    // With the move to break even turned off the same path is a full loss.
+    const off = runBacktest(m, toBars5(m), [], { beAtR: 0 }).trades[0];
+    expect(off.reason).toBe("stop");
+    expect(off.beTime).toBe(0);
+  });
+
   it("a minute that touches stop and target counts as a stop", () => {
     const rows = scenario((p, i) => {
       if (i < 30) {

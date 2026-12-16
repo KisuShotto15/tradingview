@@ -414,7 +414,7 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
         trades close at the end of the UTC day. Coinglass liquidations and news days are not part of this test.
       </li>
       <li>
-        Stop one tick past the swing, at least {(p.minStopPct * 100).toFixed(1)}% and at most {(p.maxStopPct * 100).toFixed(1)}%; when cut, the target is a fixed {p.clippedTargetR}R. The minute
+        Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}% and at most {(p.maxStopPct * 100).toFixed(1)}%; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover the entry fee; when cut, the target is a fixed {p.clippedTargetR}R. The minute
         candles decide stop or target; both in one minute counts as the stop.
       </li>
       <li>

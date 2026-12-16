@@ -85,14 +85,15 @@ const variants: { key: string; label: string; params: Partial<Params> }[] = [
   { key: "dynamic-div", label: "Dynamic, divergence only", params: { exitMode: "dynamic", requireDivergence: true } },
   { key: "band1-div", label: "Band 1, divergence only", params: { exitMode: "band1", requireDivergence: true } },
   { key: "vwap-div", label: "VWAP, divergence only", params: { exitMode: "vwap", requireDivergence: true } },
+  { key: "dynamic-v2", label: "Dynamic, no break even and no stop margin", params: { exitMode: "dynamic", stopBufferPct: 0, beAtR: 0 } },
   // The rule before 16-dic-2026: two confirmation bars and no minimum stop.
-  { key: "dynamic-prev", label: "Dynamic, previous entry (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0 } },
+  { key: "dynamic-prev", label: "Dynamic, first rule (2 bars, no 0.3% stop)", params: { exitMode: "dynamic", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0 } },
 ];
 // Each change alone, printed only, to see which one moves the result.
-const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "solo-entrada", params: { minStopPct: 0 } },
-  { key: "solo-stop", params: { entryRule: "confirm2" } },
-];
+const probes: { key: string; params: Partial<Params> }[] = [];
+for (const buf of [0, 0.0005, 0.001]) for (const be of [0, 1])
+  probes.push({ key: `m${buf * 100}%-be${be}`, params: { stopBufferPct: buf, beAtR: be } });
+probes.push({ key: "be-2fees", params: { beOffsetPct: 0.0014 } });
 
 const out = {
   version: 2,
@@ -115,6 +116,7 @@ const out = {
 
 const REASON: Record<Trade["reason"], string> = {
   stop: "Stop",
+  breakeven: "Break-even stop",
   target: "Target",
   reject: "Rejection at the target",
   lost_level: "Lost a broken band",

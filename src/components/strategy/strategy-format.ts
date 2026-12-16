@@ -39,6 +39,8 @@ export function reasonText(reason: ExitReason, side: Side): string {
   switch (reason) {
     case "stop":
       return "Stop hit";
+    case "breakeven":
+      return "Stop at break even, after reaching +1R";
     case "target":
       return "Target hit";
     case "reject":
@@ -58,6 +60,7 @@ export function reasonText(reason: ExitReason, side: Side): string {
 
 export const REASON_SHORT: Record<ExitReason, string> = {
   stop: "Stop",
+  breakeven: "Break even",
   target: "Target",
   reject: "Rejection",
   lost_level: "Lost band",

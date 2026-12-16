@@ -52,6 +52,14 @@ test("desktop: the strategy tab lists trades and draws the picked one", async ()
     assert.ok(await page.locator(`text=SL `).count(), "the stop is drawn");
     assert.ok(await page.locator("text=Why it entered").count(), "the trade's detail is shown");
     if (shots) await page.screenshot({ path: `${shots}/desktop.png` });
+    // The labels can be hidden so the candles under them show; the lines stay.
+    const shown = await page.locator("text=RSI back").count();
+    await page.click('button[aria-label="Hide labels"]');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator("text=RSI back").count(), shown - 1, "the signal labels are hidden");
+    if (shots) await page.screenshot({ path: `${shots}/desktop-nolabels.png` });
+    await page.click('button[aria-label="Show labels"]');
+    await page.waitForTimeout(300);
     // Stepping to the previous trade keeps the chart on the strategy.
     await page.click('button[aria-label="Previous trade"]');
     await page.waitForTimeout(3000);

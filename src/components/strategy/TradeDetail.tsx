@@ -58,7 +58,9 @@ export function TradeDetail({
           v={`${formatPrice(t.stop)} (${t.stopPct.toFixed(2)}%)${t.stopCut ? ", cut to the 0.5% limit" : t.stopFloor ? ", widened to the 0.3% minimum" : ""}`}
         />
         <Line k="First target" v={`${levelName(t.targetLevel0)} at ${formatPrice(t.target0)}`} />
-        <Line k={`Size at ${riskUsd} USDT risk`} v={`${fixedSize.toFixed(4)} BTC · ${(fixedSize * t.entry).toFixed(0)} USDT`} />
+        <Line k="Risk on this trade" v={`${t.riskUsd < 0.1 ? t.riskUsd.toFixed(4) : fmtUsd(t.riskUsd)} USDT (2% of ${(t.equityAfter - t.pnl).toFixed(2)})`} />
+        {t.beTime > 0 && <Line k="Stop to break even" v={`at ${fmtTime(t.beTime)}, after +1R`} />}
+        <Line k={`Size if risking ${riskUsd} USDT`} v={`${fixedSize.toFixed(4)} BTC · ${(fixedSize * t.entry).toFixed(0)} USDT`} />
         <Line k="Leverage" v={`${t.leverageUsed.toFixed(1)}x${t.levCapped ? " (size capped at 51x)" : ""}`} />
         <Line k="Liquidation" v={formatPrice(t.liq)} />
       </Block>
@@ -73,8 +75,8 @@ export function TradeDetail({
 
       <Block title="Result">
         <Line k="Before costs" v={fmtR(t.grossR)} tone={rTone(t.grossR)} />
-        <Line k={`Fees · funding at ${riskUsd} USDT risk`} v={`${fmtUsd(-t.fees * k)} · ${fmtUsd(-t.funding * k)}`} />
-        <Line k={`P&L at ${riskUsd} USDT risk`} v={`${fmtUsd(t.pnl * k)} USDT`} tone={rTone(t.pnl)} />
+        <Line k={`Fees · funding if risking ${riskUsd} USDT`} v={`${fmtUsd(-t.fees * k)} · ${fmtUsd(-t.funding * k)}`} />
+        <Line k={`P&L if risking ${riskUsd} USDT`} v={`${fmtUsd(t.pnl * k)} USDT`} tone={rTone(t.pnl)} />
         <Line k="Account after (2% compounding)" v={`${t.equityAfter.toFixed(2)} USDT`} />
       </Block>
 
