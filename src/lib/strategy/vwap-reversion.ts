@@ -74,6 +74,8 @@ export type ExitReason =
   | "reject"
   | "lost_level"
   | "above_vwap"
+  /** Momentum: bars in a row reached the next band ahead and closed short of it. */
+  | "band_reject"
   /** Closed at the time limit. */
   | "time_limit"
   | "day_end"
@@ -176,6 +178,23 @@ export interface Params {
   hlFor: "fixed" | "momentum";
   /** Limit this fraction of the price before the level, so a touch that stops just short still fills. */
   hlFront: number;
+  /** Momentum exit once a close comes back inside band N after a close past it in favour (0 = off). */
+  exitBackBand: number;
+  /** Momentum exit on a close back on the other side of the VWAP. */
+  exitVwapBack: boolean;
+  /** Momentum stop just past the VWAP when the VWAP sits between the entry and the swing stop. */
+  stopAtVwap: boolean;
+  /** Skip a VWAP break whose close stops this close to band 1 without passing it, in SD (0 = off, 1 = every close short of band 1). */
+  vwapBreakNear: number;
+  /** A band jump needs the bar to open before the first band line it passes, not only its wick. */
+  bandJumpOpen: boolean;
+  /** No entry if one of the last N bars had a body against the trade of at least impulseBodyAtr ATR (0 = off). */
+  noAgainstBars: number;
+  /** Momentum: after N bars in a row reach the first band ahead and close short of it, act (0 = off). */
+  rejectBand1: number;
+  rejectAction: "be" | "close";
+  /** Momentum exit when the RSI comes back from an extreme it passed (0 = off; e.g. 15 for <15/>85). */
+  impExitRsi: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -243,6 +262,15 @@ export const DEFAULT_PARAMS: Params = {
   hlNone: "2R",
   hlFor: "fixed",
   hlFront: 0,
+  exitBackBand: 0,
+  exitVwapBack: false,
+  stopAtVwap: false,
+  vwapBreakNear: 0,
+  bandJumpOpen: false,
+  noAgainstBars: 0,
+  rejectBand1: 0,
+  rejectAction: "be",
+  impExitRsi: 0,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -630,6 +658,15 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       skip("no_divergence");
       return;
     }
+    if (P.noAgainstBars > 0) {
+      const d = c.side === "long" ? 1 : -1;
+      for (let j = Math.max(1, i - P.noAgainstBars); j < i; j++) {
+        if ((bars[j].o - bars[j].c) * d >= P.impulseBodyAtr * atr[j - 1]) {
+          skip("against_impulse");
+          return;
+        }
+      }
+    }
     if (i < busyUntil) {
       skip("in_position");
       return;
@@ -805,8 +842,8 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         const j = Math.floor(xFar) + 1;
         let kind: Candidate["kind"];
         // The bar has to move the trade's way: a bar that fell into the bands is no long.
-        if (j <= P.bandJumpMaxBand && xc > j + 1 && (b.c - b.o) * d > 0) kind = "band_jump";
-        else if (xo < 0 && xc > 0 && (b.c - b.o) * d >= P.impulseBodyAtr * atr[i - 1]) kind = "vwap_break";
+        if (j <= P.bandJumpMaxBand && xc > j + 1 && (b.c - b.o) * d > 0 && (!P.bandJumpOpen || xo < j)) kind = "band_jump";
+        else if (xo < 0 && xc > 0 && (b.c - b.o) * d >= P.impulseBodyAtr * atr[i - 1] && !(P.vwapBreakNear > 0 && xc < 1 && xc >= 1 - P.vwapBreakNear)) kind = "vwap_break";
         if (!kind) continue;
         signals++;
         const from = Math.max(0, i - P.impulseVolBars + 1);
@@ -873,6 +910,9 @@ function simulate(
   }
   const pad = Math.max(P.tick, ext * P.stopBufferPct);
   let stop = long ? ext - pad : ext + pad;
+  if (P.stopAtVwap && c.kind && (entry - vwap[ei]) * dir > 0 && (vwap[ei] - stop) * dir > 0) {
+    stop = long ? vwap[ei] - Math.max(P.tick, vwap[ei] * P.stopBufferPct) : vwap[ei] + Math.max(P.tick, vwap[ei] * P.stopBufferPct);
+  }
   if ((entry - stop) * dir <= 0) return "no_stop";
   let stopCut = false;
   let stopFloor = false;
@@ -995,6 +1035,13 @@ function simulate(
     : P.holdLimit === "utc" ? (() => { const h = P.holdUtcHour * 3600; const d0 = Math.floor(entryClose / 86400) * 86400 + h; return d0 > entryClose ? d0 : d0 + 86400; })()
     : Infinity;
   let holdDone = false;
+  const zAt = (p: number, k: number) => { const q = lk(k); return sd[q] > 0 ? ((p - vwap[q]) / sd[q]) * dir : 0; };
+  let backArmed = P.exitBackBand > 0 && zAt(eb.c, ei) >= P.exitBackBand;
+  const rejLine = Math.min(3, Math.floor(zAt(eb.c, ei)) + 1);
+  let rejCount = 0;
+  let rejDone = !(P.rejectBand1 > 0 && c.kind);
+  let rsiArmed = false;
+  let vwapArmed = zAt(eb.c, ei) > 0;
 
   outer: for (let k = ei + 1; k < bars.length; k++) {
     const bk = bars[k];
@@ -1033,6 +1080,41 @@ function simulate(
     }
     const close = bk.c;
     const endOfDay = (bk.t + 300) % 86400 === 0;
+    if (c.kind) {
+      let out: ExitReason | null = null;
+      const zc = zAt(close, k);
+      if (P.exitBackBand > 0) {
+        if (zc >= P.exitBackBand) backArmed = true;
+        else if (backArmed) out = "lost_level";
+      }
+      if (P.exitVwapBack) {
+        if (zc > 0) vwapArmed = true;
+        else if (!out && vwapArmed) out = "lost_level";
+      }
+      if (!out && P.impExitRsi > 0) {
+        if (long ? rsi[k] > 100 - P.impExitRsi : rsi[k] < P.impExitRsi) rsiArmed = true;
+        else if (rsiArmed && (long ? rsi[k] <= 100 - P.rsiReentry : rsi[k] >= P.rsiReentry)) out = "reject";
+      }
+      if (!out && !rejDone) {
+        if (zc >= rejLine) rejDone = true;
+        else if (zAt(long ? bk.h : bk.l, k) >= rejLine) {
+          if (++rejCount >= P.rejectBand1) {
+            rejDone = true;
+            if (P.rejectAction === "close") out = "band_reject";
+            else if ((beStop - live) * dir > 0) {
+              live = beStop;
+              if (!beTime) beTime = bk.t + 300;
+            }
+          }
+        } else rejCount = 0;
+      }
+      if (out) {
+        exit = close * (1 - dir * P.slippage);
+        exitTime = bk.t + 300;
+        reason = out;
+        break;
+      }
+    }
     if (!holdDone && bk.t + 300 >= holdAt) {
       holdDone = true;
       if (P.holdAction === "close") {
@@ -1165,7 +1247,6 @@ function simulate(
     nyHour: Math.floor(ny.minutes / 60),
     nyWeekday: ny.weekday,
   };
-  void rsi;
 }
 
 function lowerBound(a: number[], x: number): number {

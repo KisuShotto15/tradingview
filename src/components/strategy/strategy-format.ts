@@ -53,6 +53,10 @@ export function reasonText(reason: ExitReason, side: Side): string {
       return side === "long"
         ? "Closed back below a band it had broken"
         : "Closed back above a band it had broken";
+    case "band_reject":
+      return side === "long"
+        ? "Two bars in a row reached the next band above and closed below it"
+        : "Two bars in a row reached the next band below and closed above it";
     case "time_limit":
       return "Closed at the time limit";
     case "above_vwap":
@@ -71,6 +75,7 @@ export const REASON_SHORT: Record<ExitReason, string> = {
   reject: "Rejection",
   lost_level: "Lost band",
   above_vwap: "Past VWAP",
+  band_reject: "Band rejection",
   time_limit: "Time limit",
   day_end: "Day end",
   data_end: "Data end",
