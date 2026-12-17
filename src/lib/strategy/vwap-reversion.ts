@@ -140,6 +140,10 @@ export interface Params {
    */
   impulse: "off" | "add" | "only";
   impulseBodyAtr: number;
+  /** Stop past the highest high (short) / lowest low (long) of the last N bars up to the entry (0 = the setup's own extreme). */
+  stopSwingBars: number;
+  /** Which entries use `stopSwingBars`: momentum only, or all. */
+  stopSwingFor: "momentum" | "all";
   /** For a momentum entry, bars back (including itself) searched for stopping volume. */
   impulseVolBars: number;
   clippedTargetR: number; // 2
@@ -192,6 +196,8 @@ export const DEFAULT_PARAMS: Params = {
   levelsAfterDayEnd: "frozen",
   impulse: "add",
   impulseBodyAtr: 1.5,
+  stopSwingBars: 8,
+  stopSwingFor: "momentum",
   impulseVolBars: 12,
   clippedTargetR: 2,
   tick: 0.1,
@@ -792,8 +798,12 @@ function simulate(
   const eb = bars[ei];
   const planned = eb.c;
   const entry = planned * (1 + dir * P.slippage);
-  const pad = Math.max(P.tick, c.ep.extreme * P.stopBufferPct);
-  let stop = long ? c.ep.extreme - pad : c.ep.extreme + pad;
+  let ext = c.ep.extreme;
+  if (P.stopSwingBars > 0 && (P.stopSwingFor === "all" || c.kind)) {
+    for (let j = Math.max(0, ei - P.stopSwingBars + 1); j <= ei; j++) ext = long ? Math.min(ext, bars[j].l) : Math.max(ext, bars[j].h);
+  }
+  const pad = Math.max(P.tick, ext * P.stopBufferPct);
+  let stop = long ? ext - pad : ext + pad;
   if ((entry - stop) * dir <= 0) return "no_stop";
   let stopCut = false;
   let stopFloor = false;
