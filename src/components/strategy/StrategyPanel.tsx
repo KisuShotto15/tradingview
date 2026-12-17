@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
-import { sampleTrades, useStrategyStore, type Sample } from "@/lib/strategy/strategy-store";
+import { sampleTrades, useStrategyStore, type KindFilter, type Sample, type TradeFilter } from "@/lib/strategy/strategy-store";
 import { findVariant, type GroupKey, type StrategyReport, type VariantReport } from "@/lib/strategy/report";
 import type { Group, Summary } from "@/lib/strategy/stats";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
@@ -27,8 +27,6 @@ const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "year", label: "Year" },
 ];
 
-type Filter = "all" | "win" | "loss" | "long" | "short";
-type KindFilter = "any" | "reversion" | "band_jump" | "vwap_break";
 const KINDS: { key: KindFilter; label: string }[] = [
   { key: "any", label: "All entries" },
   { key: "reversion", label: "Reversion" },
@@ -380,8 +378,9 @@ function TradeList({
   selectedId: number | null;
   onShow: (t: Trade) => void;
 }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  const [kind, setKind] = useState<KindFilter>("any");
+  const filter = useStrategyStore((s) => s.filter);
+  const kind = useStrategyStore((s) => s.kind);
+  const { setFilter, setKind } = useStrategyStore.getState();
   const [shown, setShown] = useState(PAGE);
   const list = useMemo(() => {
     const f = trades.filter(
@@ -403,7 +402,7 @@ function TradeList({
         }}
       />
       <div className="h-1" />
-      <Segmented
+      <Segmented<TradeFilter>
         options={[
           { key: "all", label: "All" },
           { key: "win", label: "Wins" },

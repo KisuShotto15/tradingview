@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { ChevronLeft, ChevronRight, List, Tag, X } from "lucide-react";
-import { sampleTrades, useStrategyStore } from "@/lib/strategy/strategy-store";
+import { filteredTrades, useStrategyStore } from "@/lib/strategy/strategy-store";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
 import { findVariant } from "@/lib/strategy/report";
 import { useReplayStore } from "@/lib/replay/replay-store";
@@ -40,6 +40,8 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
   const selectedId = useStrategyStore((s) => s.selectedId);
   const variantKey = useStrategyStore((s) => s.variantKey);
   const sample = useStrategyStore((s) => s.sample);
+  const kind = useStrategyStore((s) => s.kind);
+  const filter = useStrategyStore((s) => s.filter);
   const labels = useStrategyStore((s) => s.labels);
   const cursor = useReplayStore((s) => s.cursorIndex);
   const loading = useReplayStore((s) => s.loading);
@@ -53,16 +55,19 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
 
   const variant = report ? findVariant(report, variantKey) : undefined;
   const list = useMemo(
-    () => (variant && report ? sampleTrades(variant.trades, report.cut, sample) : []),
-    [variant, report, sample],
+    () => (variant && report ? filteredTrades(variant.trades, report.cut, sample, kind, filter) : []),
+    [variant, report, sample, kind, filter],
   );
   const t = selectedId != null ? variant?.trades.find((x) => x.id === selectedId) : undefined;
 
   if (!report || !variant || !t || !chart || !series) return null;
   const onSymbol = symbol === report.data.symbol && timeframe === "5m";
+  // The list the panel shows (its filters included). A trade outside it, opened
+  // from a link or before a filter changed, steps to its nearest neighbours in time.
   const at = list.findIndex((x) => x.id === t.id);
-  const step = (d: 1 | -1) => {
-    const n = list[at + d];
+  const prev = at >= 0 ? list[at - 1] : list.filter((x) => x.entryTime < t.entryTime).at(-1);
+  const next = at >= 0 ? list[at + 1] : list.find((x) => x.entryTime > t.entryTime);
+  const step = (n: Trade | undefined) => {
     if (n) useStrategyStore.getState().show(n);
   };
 
@@ -76,7 +81,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
       style={mobile ? { top: Math.max(8, paneHeight - 44) } : undefined}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <IconBtn label="Previous trade" disabled={at <= 0} onClick={() => step(-1)}>
+      <IconBtn label="Previous trade" disabled={!prev} onClick={() => step(prev)}>
         <ChevronLeft className="h-3.5 w-3.5" />
       </IconBtn>
       <span className="min-w-0 truncate px-1 tabular-nums">
@@ -85,7 +90,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
         <span className={cn("font-semibold", rTone(t.r))}>{fmtR(t.r)}</span>{" "}
         <span className="text-tv-text-muted">{REASON_SHORT[t.reason]}</span>
       </span>
-      <IconBtn label="Next trade" disabled={at < 0 || at >= list.length - 1} onClick={() => step(1)}>
+      <IconBtn label="Next trade" disabled={!next} onClick={() => step(next)}>
         <ChevronRight className="h-3.5 w-3.5" />
       </IconBtn>
       <IconBtn
