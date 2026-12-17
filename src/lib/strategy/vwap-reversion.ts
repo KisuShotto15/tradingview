@@ -144,6 +144,8 @@ export interface Params {
   stopSwingBars: number;
   /** Which entries use `stopSwingBars`: momentum only, or all. */
   stopSwingFor: "momentum" | "all";
+  /** Highest band line (in the trade's direction, -3..3) a band jump may close past: -1 = only from the outer bands toward the VWAP, 2 = any zone, also away from the VWAP. */
+  bandJumpMaxBand: number;
   /** For a momentum entry, bars back (including itself) searched for stopping volume. */
   impulseVolBars: number;
   clippedTargetR: number; // 2
@@ -198,6 +200,7 @@ export const DEFAULT_PARAMS: Params = {
   impulseBodyAtr: 1.5,
   stopSwingBars: 8,
   stopSwingFor: "momentum",
+  bandJumpMaxBand: 2,
   impulseVolBars: 12,
   clippedTargetR: 2,
   tick: 0.1,
@@ -760,7 +763,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         const j = Math.floor(xFar) + 1;
         let kind: Candidate["kind"];
         // The bar has to move the trade's way: a bar that fell into the bands is no long.
-        if (j <= -1 && xc > j + 1 && (b.c - b.o) * d > 0) kind = "band_jump";
+        if (j <= P.bandJumpMaxBand && xc > j + 1 && (b.c - b.o) * d > 0) kind = "band_jump";
         else if (xo < 0 && xc > 0 && (b.c - b.o) * d >= P.impulseBodyAtr * atr[i - 1]) kind = "vwap_break";
         if (!kind) continue;
         signals++;

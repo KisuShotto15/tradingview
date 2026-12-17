@@ -83,8 +83,8 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme at band 2 or 3, RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band (low under one band, close over the next, e.g. under -2 and closing over -1) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R.", params: { exitMode: "dynamic" } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "A momentum entry's stop sat just past its own bar's wick.", params: { exitMode: "dynamic", stopSwingBars: 0 } },
+  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme at band 2 or 3, RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (low under one band line, close over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R.", params: { exitMode: "dynamic" } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "A band jump only counted from the outer bands toward the VWAP.", params: { exitMode: "dynamic", bandJumpMaxBand: -1 } },
   { key: "cur-imponly", label: "Current, momentum entries only", group: "more", params: { exitMode: "dynamic", impulse: "only" } },
   { key: "cur-revonly", label: "Current, reversion entries only", group: "more", params: { exitMode: "dynamic", impulse: "off" } },
   { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
@@ -103,8 +103,9 @@ const variants: VariantDef[] = [
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
 const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "base-sin-swing", params: { stopSwingBars: 0 } },
-  { key: "actual-sw8", params: {} },
+  { key: "salto-solo-hacia-vwap", params: { bandJumpMaxBand: -1 } },
+  { key: "actual", params: {} },
+  { key: "actual-solo-impulso", params: { impulse: "only" } },
 ];
 
 const out = {
