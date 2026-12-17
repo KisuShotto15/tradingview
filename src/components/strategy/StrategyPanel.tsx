@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
-import { sampleTrades, useStrategyStore, type KindFilter, type Sample, type TradeFilter } from "@/lib/strategy/strategy-store";
+import { filteredTrades, sampleTrades, useStrategyStore, type KindFilter, type Sample, type TradeFilter, type TradeOrder } from "@/lib/strategy/strategy-store";
 import { findVariant, type GroupKey, type StrategyReport, type VariantReport } from "@/lib/strategy/report";
 import type { Group, Summary } from "@/lib/strategy/stats";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
@@ -380,16 +380,11 @@ function TradeList({
 }) {
   const filter = useStrategyStore((s) => s.filter);
   const kind = useStrategyStore((s) => s.kind);
-  const { setFilter, setKind } = useStrategyStore.getState();
+  const order = useStrategyStore((s) => s.order);
+  const { setFilter, setKind, setOrder } = useStrategyStore.getState();
   const [shown, setShown] = useState(PAGE);
-  const list = useMemo(() => {
-    const f = trades.filter(
-      (t) =>
-        (kind === "any" || (t.entryKind ?? "reversion") === kind) &&
-        (filter === "win" ? t.r > 0 : filter === "loss" ? t.r <= 0 : filter === "all" ? true : t.side === filter),
-    );
-    return f.slice().reverse(); // newest first
-  }, [trades, filter, kind]);
+  // `trades` is already the chosen sample, oldest first.
+  const list = useMemo(() => filteredTrades(trades, 0, "all", kind, filter, order), [trades, filter, kind, order]);
   const avgR = list.length ? list.reduce((a, t) => a + t.r, 0) / list.length : 0;
   return (
     <Section title={`Trades (${list.length}${list.length ? ` · avg ${fmtR(avgR)}` : ""})`}>
@@ -413,6 +408,18 @@ function TradeList({
         value={filter}
         onChange={(v) => {
           setFilter(v);
+          setShown(PAGE);
+        }}
+      />
+      <div className="h-1" />
+      <Segmented<TradeOrder>
+        options={[
+          { key: "newest", label: "Newest first" },
+          { key: "oldest", label: "Oldest first" },
+        ]}
+        value={order}
+        onChange={(v) => {
+          setOrder(v);
           setShown(PAGE);
         }}
       />

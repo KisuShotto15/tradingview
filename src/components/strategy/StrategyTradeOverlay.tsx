@@ -42,6 +42,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
   const sample = useStrategyStore((s) => s.sample);
   const kind = useStrategyStore((s) => s.kind);
   const filter = useStrategyStore((s) => s.filter);
+  const order = useStrategyStore((s) => s.order);
   const labels = useStrategyStore((s) => s.labels);
   const cursor = useReplayStore((s) => s.cursorIndex);
   const loading = useReplayStore((s) => s.loading);
@@ -55,18 +56,19 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
 
   const variant = report ? findVariant(report, variantKey) : undefined;
   const list = useMemo(
-    () => (variant && report ? filteredTrades(variant.trades, report.cut, sample, kind, filter) : []),
-    [variant, report, sample, kind, filter],
+    () => (variant && report ? filteredTrades(variant.trades, report.cut, sample, kind, filter, order) : []),
+    [variant, report, sample, kind, filter, order],
   );
   const t = selectedId != null ? variant?.trades.find((x) => x.id === selectedId) : undefined;
 
   if (!report || !variant || !t || !chart || !series) return null;
   const onSymbol = symbol === report.data.symbol && timeframe === "5m";
-  // The list the panel shows (its filters included). A trade outside it, opened
-  // from a link or before a filter changed, steps to its nearest neighbours in time.
+  // The list the panel shows, its filters and order included.
   const at = list.findIndex((x) => x.id === t.id);
-  const prev = at >= 0 ? list[at - 1] : list.filter((x) => x.entryTime < t.entryTime).at(-1);
-  const next = at >= 0 ? list[at + 1] : list.find((x) => x.entryTime > t.entryTime);
+  // Previous and next as the list shows them; a trade outside the list steps to its nearest neighbours.
+  const before = (x: Trade) => (order === "oldest" ? x.entryTime < t.entryTime : x.entryTime > t.entryTime);
+  const prev = at >= 0 ? list[at - 1] : list.filter(before).at(-1);
+  const next = at >= 0 ? list[at + 1] : list.find((x) => x.entryTime !== t.entryTime && !before(x));
   const step = (n: Trade | undefined) => {
     if (n) useStrategyStore.getState().show(n);
   };
