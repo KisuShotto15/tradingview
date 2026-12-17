@@ -86,6 +86,12 @@ export function TradeDetail({
       <Block title="Why it exited">
         <Line k="Exit" v={reasonText(t.reason, t.side)} />
         <Line k="Price" v={`${formatPrice(t.exit)} at ${fmtTime(t.exitTime)}`} />
+        {t.boxHit !== undefined && t.reason !== "target" && t.reason !== "stop" && (
+          <Line
+            k="Plan if held"
+            v={t.boxHit === "target" ? `first target at ${fmtTime(t.boxEnd ?? 0)}` : t.boxHit === "stop" ? `stop at ${fmtTime(t.boxEnd ?? 0)}` : "neither within 4 h"}
+          />
+        )}
         <Line k="Furthest band passed" v={t.reached ? levelName(t.reached) : "none"} />
         <Line k="Best move in favour" v={fmtR(t.mfeR)} tone="text-tv-green" />
         <Line k="Worst move against" v={fmtR(t.maeR)} tone="text-tv-red" />

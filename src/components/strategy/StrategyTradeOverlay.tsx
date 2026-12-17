@@ -31,8 +31,8 @@ interface Props {
 
 /**
  * The selected backtest trade drawn on the chart, read-only: the signal, the
- * entry, stop and first target as a long/short box from entry to exit, and the
- * exit itself. A small card on top steps to the previous or next trade.
+ * entry, stop and first target as a long/short box from entry to where the plan
+ * ended (first target or stop), and a short mark where the trade really closed. A small card on top steps to the previous or next trade.
  */
 export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, renderTick, symbol, timeframe, mobile }: Props) {
   void renderTick; // re-render on pan/zoom so the geometry follows the chart
@@ -178,12 +178,15 @@ function TradeDrawing({
 
   const xIn = x(t.entryTime);
   const xOut = x(t.exitTime);
+  // The box runs to where the plan ended (first target or stop), even when the
+  // trade closed earlier; the real exit is a short mark inside it.
+  const xEnd = x(Math.max(t.boxEnd ?? t.exitTime, t.exitTime));
   const yE = y(t.entry);
   const yS = y(t.stop);
   const yT = y(t.target0);
   const yX = y(t.exit);
   if (xIn == null || yE == null || yS == null) return null;
-  const right = xOut ?? plotWidth;
+  const right = xEnd ?? xOut ?? plotWidth;
   const w = Math.max(2, right - xIn);
   const clip = (v: number) => Math.max(-20, Math.min(plotWidth + 20, v));
 
@@ -214,11 +217,15 @@ function TradeDrawing({
       <HLine x={xIn} w={w} y={yS} color={SL} label={labels ? `SL ${formatPrice(t.stop)}` : null} plotWidth={plotWidth} />
       {yT != null && <HLine x={xIn} w={w} y={yT} color={TP} label={labels ? `${levelName(t.targetLevel0)} ${formatPrice(t.target0)}` : null} plotWidth={plotWidth} />}
       {xOut != null && yX != null && (
-        // The result is on the card above, so the exit is only a dot here.
-        <div
-          className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white"
-          style={{ left: xOut, top: yX, background: t.r > 0 ? TP : SL }}
-        />
+        // The result is on the card above, so the exit is only a short mark here.
+        <div className="absolute -translate-y-1/2" style={{ left: xOut - 9, top: yX }}>
+          <div className="h-[3px] w-[18px] rounded-sm" style={{ background: t.r > 0 ? TP : SL, boxShadow: "0 0 0 1px #fff" }} />
+          {labels && (
+            <div className="absolute left-[22px] top-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-black/60 px-0.5 text-[9px] leading-3 text-white">
+              Closed {formatPrice(t.exit)}
+            </div>
+          )}
+        </div>
       )}
       {marks.map((m) => {
         const mx = x(m.time);

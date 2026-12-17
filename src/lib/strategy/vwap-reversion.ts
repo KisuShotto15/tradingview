@@ -244,6 +244,13 @@ export interface Trade {
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
+  /**
+   * Where the chart's box ends: the first time price reached the first target
+   * or the plan's stop, or the exit if that came later (looked at up to 4 h).
+   */
+  boxEnd?: number;
+  /** What ended the box: the plan's first target or stop, or neither within 4 h. */
+  boxHit?: "target" | "stop" | "";
   exitTime: number;
   exit: number;
   reason: ExitReason;
@@ -944,6 +951,25 @@ function simulate(
     exitTime = last.t + 300;
   }
 
+  // The plan as drawn: entry to the first target or the plan's stop, whichever
+  // price reached first, even after an early exit.
+  let boxEnd = exitTime;
+  let boxHit: "target" | "stop" | "" = "";
+  {
+    const lastK = Math.min(bars.length - 1, ei + 48);
+    scan: for (let k = ei + 1; k <= lastK; k++) {
+      for (let q = bars[k].m0; q < bars[k].m1; q++) {
+        if (((long ? m.l[q] : m.h[q]) - stop) * dir <= 0) boxHit = "stop";
+        else if (((long ? m.h[q] : m.l[q]) - target0) * dir >= 0) boxHit = "target";
+        if (boxHit) {
+          boxEnd = Math.max(exitTime, m.t[q] + 60);
+          break scan;
+        }
+      }
+    }
+    if (!boxHit) boxEnd = Math.max(exitTime, bars[lastK].t + 300);
+  }
+
   const entryAt = eb.t + 300;
   const fees = notional * P.takerFee + size * exit * (maker ? P.makerFee : P.takerFee);
   let fund = 0;
@@ -971,6 +997,8 @@ function simulate(
     beTime,
     target0: round(target0),
     targetLevel0,
+    boxEnd,
+    boxHit,
     exitTime,
     exit: round(exit),
     reason,
