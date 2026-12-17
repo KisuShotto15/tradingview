@@ -214,6 +214,12 @@ export interface VwapStyle {
   /** Per-band visibility, same order. */
   showBands: [boolean, boolean, boolean];
   lineWidth: 1 | 2 | 3 | 4;
+  /**
+   * Let the VWAP and its bands widen the price scale's auto range. Off by
+   * default: the outer bands stretched the scale far past the candles. Left
+   * out of styles saved before it existed, which reads as off.
+   */
+  affectScale?: boolean;
 }
 
 export const DEFAULT_VWAP_STYLE: VwapStyle = {
@@ -222,6 +228,7 @@ export const DEFAULT_VWAP_STYLE: VwapStyle = {
   bandColors: ["#2fa84f", "#e3c430", "#e5484d"],
   showBands: [true, true, true],
   lineWidth: 1,
+  affectScale: false,
 };
 
 /**

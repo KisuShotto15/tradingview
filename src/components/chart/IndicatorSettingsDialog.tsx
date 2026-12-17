@@ -983,6 +983,19 @@ function VwapSettings() {
         </div>
       ))}
 
+      <label
+        className="flex cursor-pointer items-center gap-2"
+        title="When off, the price scale fits the candles only and the VWAP lines may run off the pane"
+      >
+        <input
+          type="checkbox"
+          checked={!!st.affectScale}
+          onChange={(e) => set({ affectScale: e.target.checked })}
+          className="h-3.5 w-3.5 accent-tv-blue"
+        />
+        <span className="text-xs text-tv-text">Affect price scale</span>
+      </label>
+
       <label className="flex items-center justify-between gap-3">
         <span className="text-xs text-tv-text">Line width</span>
         <div className="flex gap-1">

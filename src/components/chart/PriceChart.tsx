@@ -15,6 +15,7 @@ import {
   PriceScaleMode,
   MismatchDirection,
   createSeriesMarkers,
+  type AutoscaleInfoProvider,
   type IChartApi,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
@@ -3030,16 +3031,23 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
 
     const v = vwapRef.current;
     const visible = !hidden.vwap;
+    // Out of the auto scale unless the user turned "Affect scale" on: the
+    // lines may then run past the top or bottom of the pane.
+    const autoscaleInfoProvider: AutoscaleInfoProvider = vwapStyle.affectScale
+      ? (base) => base()
+      : () => null;
     v.mean.applyOptions({
       color: vwapStyle.color,
       lineWidth: vwapStyle.lineWidth,
       visible,
+      autoscaleInfoProvider,
     });
     v.bands.forEach(([up, dn], i) => {
       const opts = {
         color: vwapStyle.bandColors[i],
         lineWidth: vwapStyle.lineWidth,
         visible: visible && vwapStyle.showBands[i],
+        autoscaleInfoProvider,
       };
       up.applyOptions(opts);
       dn.applyOptions(opts);
