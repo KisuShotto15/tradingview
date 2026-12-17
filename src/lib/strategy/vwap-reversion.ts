@@ -74,6 +74,8 @@ export type ExitReason =
   | "reject"
   | "lost_level"
   | "above_vwap"
+  /** Closed at the time limit. */
+  | "time_limit"
   | "day_end"
   | "data_end";
 
@@ -146,6 +148,14 @@ export interface Params {
   stopSwingFor: "momentum" | "all";
   /** Highest band line (in the trade's direction, -3..3) a band jump may close past: -1 = only from the outer bands toward the VWAP, 2 = any zone, also away from the VWAP. */
   bandJumpMaxBand: number;
+  /** Reversion entries need the leg to reach at least this band (2 or 3). */
+  minDepth: number;
+  /** Time limit on an open trade: "off", N bars after entry ("bars"), or the next HH:00 UTC ("utc"). */
+  holdLimit: "off" | "bars" | "utc";
+  holdBars: number;
+  holdUtcHour: number;
+  /** At the limit: close at market, or move the stop to a break even that covers both fees and slippage. */
+  holdAction: "close" | "be";
   /** For a momentum entry, bars back (including itself) searched for stopping volume. */
   impulseVolBars: number;
   clippedTargetR: number; // 2
@@ -201,6 +211,11 @@ export const DEFAULT_PARAMS: Params = {
   stopSwingBars: 8,
   stopSwingFor: "momentum",
   bandJumpMaxBand: 2,
+  minDepth: 2,
+  holdLimit: "off",
+  holdBars: 48,
+  holdUtcHour: 4,
+  holdAction: "close",
   impulseVolBars: 12,
   clippedTargetR: 2,
   tick: 0.1,
@@ -662,7 +677,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       epL = null;
       const div = !!prevL && i - prevL.idx <= P.divergenceLookback && ep.extreme < prevL.low && ep.minRsi > prevL.rsi;
       prevL = { idx: i, low: ep.extreme, rsi: ep.minRsi };
-      if (ep.minRsi < P.rsiExtreme && ep.depth >= 2) {
+      if (ep.minRsi < P.rsiExtreme && ep.depth >= P.minDepth) {
         let cross = -1;
         for (let j = i; j >= Math.max(1, i - P.crossWindow); j--) if (crossUp(j)) { cross = j; break; }
         cands.push({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: cross, divergence: div });
@@ -695,7 +710,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       epS = null;
       const div = !!prevS && i - prevS.idx <= P.divergenceLookback && ep.extreme > prevS.high && ep.minRsi < prevS.rsi;
       prevS = { idx: i, high: ep.extreme, rsi: ep.minRsi };
-      if (ep.minRsi > 100 - P.rsiExtreme && ep.depth >= 2) {
+      if (ep.minRsi > 100 - P.rsiExtreme && ep.depth >= P.minDepth) {
         let cross = -1;
         for (let j = i; j >= Math.max(1, i - P.crossWindow); j--) if (crossDn(j)) { cross = j; break; }
         cands.push({ side: "short", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: cross, divergence: div });
@@ -887,6 +902,13 @@ function simulate(
   let beTime = 0;
   const beTrigger = P.beAtR > 0 ? entry + dir * P.beAtR * dist : NaN;
   const beStop = entry * (1 + dir * P.beOffsetPct);
+  // Time limit, as the close time of the bar it falls on.
+  const entryClose = eb.t + 300;
+  const holdAt =
+    P.holdLimit === "bars" ? entryClose + P.holdBars * 300
+    : P.holdLimit === "utc" ? (() => { const h = P.holdUtcHour * 3600; const d0 = Math.floor(entryClose / 86400) * 86400 + h; return d0 > entryClose ? d0 : d0 + 86400; })()
+    : Infinity;
+  let holdDone = false;
 
   outer: for (let k = ei + 1; k < bars.length; k++) {
     const bk = bars[k];
@@ -925,6 +947,21 @@ function simulate(
     }
     const close = bk.c;
     const endOfDay = (bk.t + 300) % 86400 === 0;
+    if (!holdDone && bk.t + 300 >= holdAt) {
+      holdDone = true;
+      if (P.holdAction === "close") {
+        exit = close * (1 - dir * P.slippage);
+        exitTime = bk.t + 300;
+        reason = "time_limit";
+        break;
+      }
+      // Break even past both fees and slippage, from the next minute on.
+      const cover = entry * (1 + dir * (2 * P.takerFee + 2 * P.slippage));
+      if ((cover - live) * dir > 0) {
+        live = cover;
+        if (!beTime) beTime = bk.t + 300;
+      }
+    }
     if (mode === "ladder") {
       let out: ExitReason | null = null;
       const tgt = level(tIdx, k);
