@@ -759,7 +759,8 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         // First band line past the bar's far end, toward the VWAP.
         const j = Math.floor(xFar) + 1;
         let kind: Candidate["kind"];
-        if (j <= -1 && xc > j + 1) kind = "band_jump";
+        // The bar has to move the trade's way: a bar that fell into the bands is no long.
+        if (j <= -1 && xc > j + 1 && (b.c - b.o) * d > 0) kind = "band_jump";
         else if (xo < 0 && xc > 0 && (b.c - b.o) * d >= P.impulseBodyAtr * atr[i - 1]) kind = "vwap_break";
         if (!kind) continue;
         signals++;
