@@ -28,6 +28,13 @@ const GROUPS: { key: GroupKey; label: string }[] = [
 ];
 
 type Filter = "all" | "win" | "loss" | "long" | "short";
+type KindFilter = "any" | "reversion" | "band_jump" | "vwap_break";
+const KINDS: { key: KindFilter; label: string }[] = [
+  { key: "any", label: "All entries" },
+  { key: "reversion", label: "Reversion" },
+  { key: "band_jump", label: "Band jump" },
+  { key: "vwap_break", label: "VWAP break" },
+];
 const PAGE = 150;
 
 /**
@@ -374,15 +381,28 @@ function TradeList({
   onShow: (t: Trade) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [kind, setKind] = useState<KindFilter>("any");
   const [shown, setShown] = useState(PAGE);
   const list = useMemo(() => {
-    const f = trades.filter((t) =>
-      filter === "win" ? t.r > 0 : filter === "loss" ? t.r <= 0 : filter === "all" ? true : t.side === filter,
+    const f = trades.filter(
+      (t) =>
+        (kind === "any" || (t.entryKind ?? "reversion") === kind) &&
+        (filter === "win" ? t.r > 0 : filter === "loss" ? t.r <= 0 : filter === "all" ? true : t.side === filter),
     );
     return f.slice().reverse(); // newest first
-  }, [trades, filter]);
+  }, [trades, filter, kind]);
+  const avgR = list.length ? list.reduce((a, t) => a + t.r, 0) / list.length : 0;
   return (
-    <Section title={`Trades (${list.length})`}>
+    <Section title={`Trades (${list.length}${list.length ? ` · avg ${fmtR(avgR)}` : ""})`}>
+      <Segmented
+        options={KINDS}
+        value={kind}
+        onChange={(v) => {
+          setKind(v);
+          setShown(PAGE);
+        }}
+      />
+      <div className="h-1" />
       <Segmented
         options={[
           { key: "all", label: "All" },
