@@ -478,7 +478,7 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       <li>
         Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}%
         {p.maxStopPct > 0 ? ` and at most ${(p.maxStopPct * 100).toFixed(1)}%` : ", never cut however wide"}
-        {p.maxStopAtr > 0 ? `, skipped past ${p.maxStopAtr} ATR(14)` : ""}; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover the entry fee. With no band ahead of the entry the target is a fixed {p.clippedTargetR}R. The minute
+        {p.maxStopAtr > 0 ? `, skipped past ${p.maxStopAtr} ATR(14)` : ""}; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover {p.beOffsetPct >= 2 * p.takerFee ? "both fees and the slippage" : "the entry fee"}. With no band ahead of the entry the target is a fixed {p.clippedTargetR}R. The minute
         candles decide stop or target; both in one minute counts as the stop.
       </li>
       <li>
