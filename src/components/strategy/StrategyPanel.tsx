@@ -452,7 +452,7 @@ function TradeList({
 }
 
 function About({ report, variant }: { report: StrategyReport; variant: VariantReport }) {
-  const p = report.params;
+  const p = variant.params ?? report.params;
   const skipped = Object.entries(variant.skipped).sort((a, b) => b[1] - a[1]);
   return (
     <ul className="list-disc space-y-1 pl-4 text-[11px] text-tv-text-muted">
@@ -477,7 +477,9 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       <li>
         Stop {(p.stopBufferPct * 100).toFixed(2)}% past the swing, at least {(p.minStopPct * 100).toFixed(1)}%
         {p.maxStopPct > 0 ? ` and at most ${(p.maxStopPct * 100).toFixed(1)}%` : ", never cut however wide"}
-        {p.maxStopAtr > 0 ? `, skipped past ${p.maxStopAtr} ATR(14)` : ""}; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover {p.beOffsetPct >= 2 * p.takerFee ? "both fees and the slippage" : "the entry fee"}. With no band ahead of the entry the target is a fixed {p.clippedTargetR}R. The minute
+        {p.maxStopAtr > 0 ? `, skipped past ${p.maxStopAtr} ATR(14)` : ""}; at +{p.beAtR}R it moves {(p.beOffsetPct * 100).toFixed(2)}% past the entry to cover {p.beOffsetPct >= 2 * p.takerFee ? "both fees and the slippage" : "the entry fee"}. {p.hlTarget && p.hlTarget !== "off"
+          ? ` With no band ahead of the entry the target is the nearest UTC-day high (long) or low (short) of today or the last ${p.hlDays} days at least ${p.minRR}R away${p.hlNone === "skip" ? "; with none, the trade is skipped" : p.hlNone === "none" ? "; with none, no target" : `; with none, a fixed ${p.clippedTargetR}R`}.`
+          : ` With no band ahead of the entry the target is a fixed ${p.clippedTargetR}R.`} The minute
         candles decide stop or target; both in one minute counts as the stop.
       </li>
       <li>

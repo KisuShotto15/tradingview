@@ -83,8 +83,8 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (low under one band line, close over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R with the stop 0.13% past the entry, so a trade closed there covers both fees (0.06% each) and the slippage. A trade needs at least 1.5R to its first target at entry; a closer target skips it.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013 } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "Break even covered only the entry fee: the stop went 0.06% past the entry, so a trade closed there lost about 0.06R.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5 } },
+  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (low under one band line, close over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R with the stop 0.13% past the entry, so a trade closed there covers both fees (0.06% each) and the slippage. A trade needs at least 1.5R to its first target at entry; a closer target skips it. No fixed 2R: with no band ahead of the entry, the target is the nearest UTC-day high (long) or low (short) of today or the last 6 days that is at least 1.5R away; with none, the trade is skipped.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" } },
+  { key: "previous", label: "Previous version", group: "main", note: "Momentum entries with no band ahead of the entry had a fixed 2R target.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013 } },
   { key: "cur-imponly", label: "Current, momentum entries only", group: "more", params: { exitMode: "dynamic", impulse: "only" } },
   { key: "cur-revonly", label: "Current, reversion entries only", group: "more", params: { exitMode: "dynamic", impulse: "off" } },
   { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
@@ -102,14 +102,15 @@ const variants: VariantDef[] = [
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
+// Printed only: the day-high/low target against the fixed 2R, by how many past days it looks at.
+const BASE: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013 };
 const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "actual", params: { minDepth: 3 } },
-  { key: "rr15-salta", params: { minDepth: 3, minRR: 1.5 } },
-  { key: "rr15-extiende", params: { minDepth: 3, minRR: 1.5, minRRAction: "extend" } },
-  { key: "rr1-salta", params: { minDepth: 3, minRR: 1 } },
-  { key: "rr2-salta", params: { minDepth: 3, minRR: 2 } },
-  { key: "rr15-salta-04utc", params: { minDepth: 3, minRR: 1.5, holdLimit: "utc", holdUtcHour: 4 } },
-  { key: "rr15-ext-04utc", params: { minDepth: 3, minRR: 1.5, minRRAction: "extend", holdLimit: "utc", holdUtcHour: 4 } },
+  { key: "fixed-2R", params: { ...BASE } },
+  { key: "hl-4d", params: { ...BASE, hlTarget: "days", hlDays: 4, hlPick: "valid", hlNone: "skip" } },
+  { key: "hl-5d", params: { ...BASE, hlTarget: "days", hlDays: 5, hlPick: "valid", hlNone: "skip" } },
+  { key: "hl-6d", params: { ...BASE, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" } },
+  { key: "hl-7d", params: { ...BASE, hlTarget: "days", hlDays: 7, hlPick: "valid", hlNone: "skip" } },
+  { key: "hl-10d", params: { ...BASE, hlTarget: "days", hlDays: 10, hlPick: "valid", hlNone: "skip" } },
 ];
 
 const out = {
@@ -180,6 +181,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
     requireDivergence: !!v.params.requireDivergence,
     entryRule: v.params.entryRule ?? DEFAULT_PARAMS.entryRule,
     minStopPct: v.params.minStopPct ?? DEFAULT_PARAMS.minStopPct,
+    params: { ...DEFAULT_PARAMS, ...v.params },
     signals: res.signals,
     skipped: skips,
     summary: { all: s, in: report(ins), out: report(oos), noGates: summarize(free.trades, DEFAULT_PARAMS.startEquity) },

@@ -162,6 +162,20 @@ export interface Params {
   holdAction: "close" | "be";
   /** For a momentum entry, bars back (including itself) searched for stopping volume. */
   impulseVolBars: number;
+  /**
+   * Target at the day's high or low instead of a fixed 2R: "today" = the UTC day's high (long) or low (short)
+   * so far, "prev" = the previous UTC day's, "days" = the nearest of today's and the last `hlDays` days'.
+   */
+  hlTarget: "off" | "today" | "prev" | "days";
+  hlDays: number;
+  /** "nearest": the closest level past the entry (minRR may skip it); "valid": the closest one at least minRR away. */
+  hlPick: "nearest" | "valid";
+  /** No level past the entry: skip the trade, keep the fixed 2R, or no target (stop and break even only). */
+  hlNone: "skip" | "2R" | "none";
+  /** Which trades use it: those that would get the fixed 2R, or every momentum entry. */
+  hlFor: "fixed" | "momentum";
+  /** Limit this fraction of the price before the level, so a touch that stops just short still fills. */
+  hlFront: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -223,6 +237,12 @@ export const DEFAULT_PARAMS: Params = {
   holdUtcHour: 4,
   holdAction: "close",
   impulseVolBars: 12,
+  hlTarget: "off",
+  hlDays: 1,
+  hlPick: "nearest",
+  hlNone: "2R",
+  hlFor: "fixed",
+  hlFront: 0,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -542,6 +562,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   const atr = atrArr(bars, 14);
   const bigVol = P.stopVolume === "off" ? null : bigVolumeArr(bars, P.stopVolume, P.stopVolumeTop);
   const fundT = funding.map((f) => Math.floor(f[0] / 1000));
+  const hl = P.hlTarget === "off" ? null : dayLevels(bars);
 
   const EPS = 1e-6;
   const crossUp = (i: number) =>
@@ -634,7 +655,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); return; }
       if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); return; }
     }
-    const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1);
+    const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1, hl);
     if (typeof tr === "string") {
       skip(tr);
       return;
@@ -797,6 +818,28 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   return { trades, skipped, signals };
 }
 
+type DayLevels = { day: Int32Array; runHi: Float64Array; runLo: Float64Array; hi: Map<number, number>; lo: Map<number, number> };
+
+/** Per bar: its UTC day and that day's high and low so far; per day: its full high and low. */
+function dayLevels(bars: Bar5[]): DayLevels {
+  const n = bars.length;
+  const day = new Int32Array(n);
+  const runHi = new Float64Array(n);
+  const runLo = new Float64Array(n);
+  const hi = new Map<number, number>();
+  const lo = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const d = Math.floor(bars[i].t / 86400);
+    day[i] = d;
+    const same = i > 0 && day[i - 1] === d;
+    runHi[i] = same ? Math.max(runHi[i - 1], bars[i].h) : bars[i].h;
+    runLo[i] = same ? Math.min(runLo[i - 1], bars[i].l) : bars[i].l;
+    hi.set(d, runHi[i]);
+    lo.set(d, runLo[i]);
+  }
+  return { day, runHi, runLo, hi, lo };
+}
+
 function barIndexAt(bars: Bar5[], timeSec: number, from: number): number {
   let j = from;
   while (j < bars.length && bars[j].t + 300 <= timeSec) j++;
@@ -817,6 +860,7 @@ function simulate(
   funding: [number, number][],
   equity: number,
   id: number,
+  hl: DayLevels | null = null,
 ): Trade | string {
   const long = c.side === "long";
   const dir = long ? 1 : -1;
@@ -893,6 +937,29 @@ function simulate(
     while (tIdx <= 2 && !above(level(tIdx, ei), entry)) tIdx++;
     if (tIdx > 2) fixed2R();
     else targetLevel0 = LEVEL_NAMES[tIdx];
+  }
+  if (hl && !stopCut && (P.hlFor === "momentum" ? !!c.kind : mode === "fixed" && targetLevel0 === "2R")) {
+    const reach = (p: number) => ((p - entry) * dir) / dist;
+    const d0 = hl.day[ei];
+    const lv: [number, string][] = [];
+    if (P.hlTarget === "today" || P.hlTarget === "days") lv.push([long ? hl.runHi[ei] : hl.runLo[ei], long ? "Day high" : "Day low"]);
+    const back = P.hlTarget === "prev" ? 1 : P.hlTarget === "days" ? P.hlDays : 0;
+    for (let k = 1; k <= back; k++) {
+      const v = (long ? hl.hi : hl.lo).get(d0 - k);
+      if (v !== undefined) lv.push([v, k === 1 ? (long ? "PDH" : "PDL") : `${long ? "High" : "Low"} D-${k}`]);
+    }
+    const ahead = lv.filter((x) => reach(x[0]) > 0).sort((a, b) => reach(a[0]) - reach(b[0]));
+    const pick = P.hlPick === "valid" ? ahead.find((x) => reach(x[0]) >= P.minRR - 1e-9) : ahead[0];
+    if (pick) {
+      mode = "fixed";
+      fixedTp = pick[0] * (1 - dir * P.hlFront);
+      targetLevel0 = pick[1];
+    } else if (P.hlNone === "skip") return "no_level";
+    else if (P.hlNone === "none") {
+      mode = "fixed";
+      fixedTp = long ? Infinity : -Infinity;
+      targetLevel0 = "None";
+    } else fixed2R();
   }
   if (P.minRR > 0 && !stopCut) {
     const reach = (p: number) => ((p - entry) * dir) / dist;

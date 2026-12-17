@@ -44,6 +44,8 @@ export interface VariantReport {
   /** Missing in reports before v2, which all used two confirmation bars. */
   entryRule?: EntryRule;
   minStopPct?: number;
+  /** The variant's own parameters, defaults included (older reports lack it). */
+  params?: Params;
   signals: number;
   skipped: Record<string, number>;
   summary: { all: Summary; in: Summary; out: Summary; noGates: Summary };

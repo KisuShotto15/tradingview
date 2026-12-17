@@ -30,6 +30,11 @@ export function levelName(level: string): string {
   if (level.toLowerCase() === "vwap") return "VWAP";
   if (!level) return "none";
   if (level === "2R") return "fixed 2R";
+  if (level === "PDH") return "previous day high";
+  if (level === "PDL") return "previous day low";
+  const back = /^(High|Low) D-(\d+)$/.exec(level);
+  if (back) return `${back[1].toLowerCase()} ${back[2]} days ago`;
+  if (level === "Day high" || level === "Day low") return level.toLowerCase();
   const n = Math.abs(Number(level));
   return Number.isFinite(n) && n > 0 ? `band ${n}` : level;
 }
