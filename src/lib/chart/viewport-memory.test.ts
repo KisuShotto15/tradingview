@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
 import {
   captureViewport,
+  carryViewAcrossTimeframe,
   restoreViewport,
   sameCandles,
 } from "./viewport-memory";
@@ -90,5 +91,61 @@ describe("sameCandles", () => {
 
   it("is false for empty input, so a first load always applies", () => {
     expect(sameCandles([], [])).toBe(false);
+  });
+});
+
+describe("restoreViewport at the live edge", () => {
+  it("follows the newest bars rather than the bars that were newest", () => {
+    // Left on the live edge: last bar on screen, four bars of space.
+    const v = captureViewport({ from: 54, to: 103 }, times);
+    const grown = [...times, ...[1, 2, 3, 4, 5].map((n) => 1000 + (99 + n) * 60)];
+    expect(restoreViewport(v, grown)).toEqual({ from: 59, to: 108 });
+  });
+});
+
+describe("carryViewAcrossTimeframe", () => {
+  // 100 one-hour bars.
+  const hours = Array.from({ length: 100 }, (_, i) => 1000 + i * 3600);
+
+  it("stays on the live edge at the same zoom and gap", () => {
+    expect(carryViewAcrossTimeframe({ span: 50, rightOffset: 4, rightTime: null }, hours, 4)).toEqual({
+      from: 53,
+      to: 103,
+    });
+  });
+
+  it("counts a view one bar short of the newest as live", () => {
+    expect(carryViewAcrossTimeframe({ span: 50, rightOffset: -1, rightTime: 0 }, hours, 4)).toEqual({
+      from: 48,
+      to: 98,
+    });
+  });
+
+  it("keeps the same moment at the right edge from history", () => {
+    const t = hours[40] + 600; // inside bar 40
+    expect(carryViewAcrossTimeframe({ span: 30, rightOffset: -200, rightTime: t }, hours, 4)).toEqual({
+      from: 10.5,
+      to: 40.5,
+    });
+  });
+
+  it("opens live when the moment is older than the loaded history", () => {
+    expect(carryViewAcrossTimeframe({ span: 30, rightOffset: -900, rightTime: 10 }, hours, 4)).toEqual({
+      from: 73,
+      to: 103,
+    });
+  });
+
+  it("opens live when the moment lands on the newest bar", () => {
+    const t = hours[99] + 60;
+    expect(carryViewAcrossTimeframe({ span: 30, rightOffset: -5, rightTime: t }, hours, 4)).toEqual({
+      from: 73,
+      to: 103,
+    });
+  });
+
+  it("gives up without a view or data", () => {
+    expect(carryViewAcrossTimeframe(null, hours, 4)).toBe(null);
+    expect(carryViewAcrossTimeframe({ span: 30, rightOffset: 0, rightTime: null }, [], 4)).toBe(null);
   });
 });

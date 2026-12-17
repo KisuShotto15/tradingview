@@ -108,7 +108,13 @@ import { inChartScope, useDrawingsStore } from "@/lib/store/drawings-store";
 import { unifiedHistory, registerViewportApplier, isApplyingHistory } from "@/lib/history";
 import { registerPricePerPixel } from "@/lib/chart/nudge";
 import { registerChartCapture, composeChartPng } from "@/lib/chart/snapshot";
-import { captureViewport, restoreViewport, sameCandles } from "@/lib/chart/viewport-memory";
+import {
+  captureViewport,
+  carryViewAcrossTimeframe,
+  restoreViewport,
+  sameCandles,
+  type CarriedView,
+} from "@/lib/chart/viewport-memory";
 import { PAGE_BARS, keepOlderHistory, prependOlder, shouldPage } from "@/lib/chart/history-paging";
 import { loadViewport, saveViewport } from "@/lib/chart/viewport-store";
 import { generateId, FIB_LEVELS_DEFAULT } from "@/lib/drawings/types";
@@ -155,6 +161,7 @@ import {
   RSI_SPIKE_UP_FADE,
   RSI_SPIKE_DOWN_STRONG,
   RSI_SPIKE_DOWN_FADE,
+  LIVE_SCROLL_MS,
 } from "./price-chart-constants";
 
 interface Props {
@@ -328,6 +335,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // as the user pans/zooms so it survives a symbol change and can be reapplied
   // to keep the same zoom + scroll position on the next symbol.
   const viewShapeRef = useRef<{ span: number; rightOffset: number } | null>(null);
+  /** Stops the running "back to now" scroll (see `scrollToLive`), if any. */
+  const liveScrollStopRef = useRef<(() => void) | null>(null);
   // Full candle array snapshot captured when bar replay starts (candlesRef holds
   // the truncated slice while replay is active).
   const replayFullRef = useRef<Candle[]>([]);
@@ -3696,6 +3705,27 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         const loadKey = `${symbol}|${timeframe}`;
         const resubscribeOnly =
           loadedKeyRef.current === loadKey && candlesRef.current.length > 0;
+        // Same symbol, another timeframe: the view on screen carries over
+        // (see `carryViewAcrossTimeframe`), read here while the old candles
+        // are still loaded. A symbol change keeps restoring where that chart
+        // was last left.
+        const prevKey = loadedKeyRef.current;
+        const timeframeSwitch =
+          !resubscribeOnly &&
+          prevKey !== null &&
+          prevKey !== loadKey &&
+          prevKey.slice(0, prevKey.lastIndexOf("|")) === symbol;
+        let carried: CarriedView | null = null;
+        if (timeframeSwitch && shape) {
+          const old = candlesRef.current;
+          const range = chartRef.current?.timeScale().getVisibleLogicalRange();
+          let rightTime: number | null = null;
+          if (range && old.length > 0) {
+            const idx = Math.min(old.length - 1, Math.floor(range.to));
+            if (idx >= 0) rightTime = old[idx].time;
+          }
+          carried = { span: shape.span, rightOffset: shape.rightOffset, rightTime };
+        }
         loadedKeyRef.current = loadKey;
 
         if (!resubscribeOnly) {
@@ -3822,15 +3852,25 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         }
         if (!resubscribeOnly && !replaying && chartRef.current && klines.length > 0) {
           const lastIdx = klines.length - 1;
-          // Where this exact chart was last left wins: it is the place the
-          // user chose, and after a restart it is the only record of it.
-          // `shape` below only carries the zoom across from the symbol being
-          // left, which is the right answer for a chart never seen before.
-          const remembered = restoreViewport(
-            loadViewport(symbol, timeframe),
+          // A timeframe switch keeps the view being looked at: from the live
+          // edge it stays on the live edge, rather than reopening that
+          // timeframe wherever it was last left (hours back, at times).
+          const switched = carryViewAcrossTimeframe(
+            carried,
             klines.map((k) => k.time),
+            4,
           );
-          if (remembered) {
+          // Otherwise where this exact chart was last left wins: it is the
+          // place the user chose, and after a restart it is the only record
+          // of it. `shape` below only carries the zoom across from the symbol
+          // being left, which is the right answer for a chart never seen
+          // before.
+          const remembered = switched
+            ? null
+            : restoreViewport(loadViewport(symbol, timeframe), klines.map((k) => k.time));
+          if (switched) {
+            chartRef.current.timeScale().setVisibleLogicalRange(switched);
+          } else if (remembered) {
             chartRef.current.timeScale().setVisibleLogicalRange(remembered);
           } else if (shape) {
             // Preserve the previous zoom (span) and right-edge offset so the new
@@ -4309,6 +4349,52 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
    * and re-setting every series and recomputing every indicator for that is
    * pure churn.
    */
+  /*
+   * "Back to now", animated here rather than by lightweight-charts. Its own
+   * `scrollToRealTime` (5.2) never applies its last step: the frame that
+   * finishes the animation is skipped, so the scroll stops on the frame
+   * before, a few percent short of the live edge. From far back that is
+   * dozens or hundreds of bars, which left the button on screen and took a
+   * second click. This eases to the same offset (the time scale's
+   * `rightOffset`) and always ends exactly on it. A press or wheel on the
+   * chart while it runs hands control back to the user.
+   */
+  function scrollToLive() {
+    const chart = chartRef.current;
+    if (!chart) return;
+    liveScrollStopRef.current?.();
+    const ts = chart.timeScale();
+    const target = ts.options().rightOffset;
+    const start = ts.scrollPosition();
+    const root = outerRef.current;
+    const t0 = performance.now();
+    let raf = 0;
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      root?.removeEventListener("pointerdown", stop, true);
+      root?.removeEventListener("wheel", stop, true);
+      if (liveScrollStopRef.current === stop) liveScrollStopRef.current = null;
+    };
+    const step = (now: number) => {
+      const p = Math.min(1, Math.max(0, (now - t0) / LIVE_SCROLL_MS));
+      const eased = 1 - (1 - p) ** 3;
+      try {
+        ts.scrollToPosition(start + (target - start) * eased, false);
+      } catch {
+        // chart removed mid-scroll
+        stop();
+        return;
+      }
+      if (p < 1) raf = requestAnimationFrame(step);
+      else stop();
+    };
+    liveScrollStopRef.current = stop;
+    raf = requestAnimationFrame(step);
+    // After this click's own pointerdown, so only a later press cancels.
+    root?.addEventListener("pointerdown", stop, true);
+    root?.addEventListener("wheel", stop, true);
+  }
+
   function applyCandlesKeepingView(fetched: Candle[]) {
     // A refetch of the newest bars must not drop the older pages loaded by
     // panning left (`history-paging.ts`).
@@ -5647,7 +5733,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            chartRef.current?.timeScale().scrollToRealTime();
+            scrollToLive();
           }}
           className="pointer-events-auto absolute z-20 flex items-center justify-center rounded-full border border-tv-border bg-tv-panel/95 text-tv-text shadow-md hover:bg-tv-panel-hover active:bg-tv-panel-hover"
           style={{

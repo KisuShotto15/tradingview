@@ -81,7 +81,10 @@ export function restoreViewport(
   if (!sane(saved) || times.length === 0) return null;
   const lastIdx = times.length - 1;
 
-  if (saved.fromTime !== null) {
+  // A view parked on the newest bar is "live", not "these bars": coming back
+  // to it, after a refetch, a restart or a timeframe switch, must show the
+  // newest bars again rather than the ones that were newest when it was left.
+  if (saved.fromTime !== null && !atLiveEdge(saved.rightOffset)) {
     const idx = nearestIndex(times, saved.fromTime);
     if (idx !== null) return { from: idx, to: idx + saved.span };
   }
@@ -90,6 +93,61 @@ export function restoreViewport(
   // with whitespace); reproduce the gap instead.
   const to = lastIdx + saved.rightOffset;
   return { from: to - saved.span, to };
+}
+
+/**
+ * Bars the newest candle may sit short of the right edge and still count as
+ * the live view. The same threshold shows the "back to now" button, so the
+ * view counts as live exactly when that button is hidden.
+ */
+export const LIVE_EDGE_SLACK = 1;
+
+/** True when a view's right edge reaches the newest bar (see `LIVE_EDGE_SLACK`). */
+export function atLiveEdge(rightOffset: number): boolean {
+  return rightOffset >= -LIVE_EDGE_SLACK;
+}
+
+/** The view being left by a timeframe switch, read before its candles are wiped. */
+export interface CarriedView {
+  /** Bars visible across the pane. */
+  span: number;
+  /** Bars of whitespace to the right of the last candle (negative when scrolled back). */
+  rightOffset: number;
+  /** Timestamp of the bar at the right edge, or null when unknown. */
+  rightTime: number | null;
+}
+
+/**
+ * Where a timeframe switch should put the view on the new array.
+ *
+ * It used to reopen wherever that timeframe had last been left, so going
+ * 5m -> 15m from the live edge could land hours in the past, on the bars that
+ * were newest when 15m was last open. The view being looked at now is what
+ * carries over instead: from the live edge the new timeframe opens on its own
+ * live edge, at the same zoom; from history it opens with the same moment at
+ * the right edge. A moment the new array does not reach, or one that lands on
+ * its last bar, opens live with `gap` bars of space.
+ */
+export function carryViewAcrossTimeframe(
+  view: CarriedView | null,
+  times: number[],
+  gap: number,
+): LogicalRange | null {
+  if (!view || times.length === 0) return null;
+  if (!Number.isFinite(view.span) || view.span <= 0 || !Number.isFinite(view.rightOffset)) return null;
+  const lastIdx = times.length - 1;
+  const live = (offset: number): LogicalRange => {
+    const to = lastIdx + offset;
+    return { from: to - view.span, to };
+  };
+  if (atLiveEdge(view.rightOffset)) return live(view.rightOffset);
+  if (view.rightTime === null || !Number.isFinite(view.rightTime) || view.rightTime < times[0]) {
+    return live(gap);
+  }
+  const idx = nearestIndex(times, view.rightTime);
+  if (idx === null || idx >= lastIdx - LIVE_EDGE_SLACK) return live(gap);
+  const to = idx + 0.5;
+  return { from: to - view.span, to };
 }
 
 /** Index of the candle closest to `time`, by binary search. */

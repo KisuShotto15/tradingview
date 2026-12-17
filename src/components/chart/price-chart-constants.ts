@@ -147,3 +147,6 @@ export const FUTURE_AXIS_BARS = 500;
 
 /** Height of the desktop replay toolbar's strip under the chart. */
 export const REPLAY_STRIP_PX = 44;
+
+/** Duration of the "back to now" scroll, as lightweight-charts' own animation. */
+export const LIVE_SCROLL_MS = 400;
