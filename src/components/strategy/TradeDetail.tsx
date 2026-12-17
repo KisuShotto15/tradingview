@@ -34,7 +34,7 @@ export function TradeDetail({
       <div className="flex items-center gap-2">
         <span className={cn("text-sm font-semibold", long ? "text-tv-green" : "text-tv-red")}>{long ? "Long" : "Short"}</span>
         <span className="tabular-nums text-tv-text-muted">
-          {fmtDate(t.entryTime)} · {fmtTime(t.entryTime)} UTC
+          {fmtDate(t.entryTime)} · {fmtTime(t.entryTime)}
         </span>
         <span className={cn("ml-auto text-sm font-semibold tabular-nums", rTone(t.r))}>{fmtR(t.r)}</span>
       </div>

@@ -1,20 +1,19 @@
 import type { ExitReason, Side } from "@/lib/strategy/vwap-reversion";
 
+// Viewer's local zone, the same one the chart's time axis uses for intraday bars.
 const DATE = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
   month: "short",
   day: "numeric",
   year: "numeric",
 });
 const TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "UTC",
   hour: "2-digit",
   minute: "2-digit",
 });
 
-/** "Mar 3, 2025" in UTC, the day the VWAP is anchored to. */
+/** "Mar 3, 2025" in the viewer's local zone. */
 export const fmtDate = (t: number) => DATE.format(new Date(t * 1000));
-/** "14:35" UTC. */
+/** "14:35" in the viewer's local zone. */
 export const fmtTime = (t: number) => TIME.format(new Date(t * 1000));
 export const fmtDateTime = (t: number) => `${fmtDate(t)} ${fmtTime(t)}`;
 

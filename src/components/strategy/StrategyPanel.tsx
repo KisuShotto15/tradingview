@@ -472,7 +472,7 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       <li>
         {variant.signals} signals; {skipped.length ? skipped.map(([k, n]) => `${n} skipped (${k.replace(/_/g, " ")})`).join(", ") : "none skipped"}.
       </li>
-      <li>Report built {fmtDateTime(Date.parse(report.generatedAt) / 1000)} UTC.</li>
+      <li>Report built {fmtDateTime(Date.parse(report.generatedAt) / 1000)}. Trade times are in your local time, like the chart.</li>
     </ul>
   );
 }
