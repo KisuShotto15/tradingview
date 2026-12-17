@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { expect } from "@/test-utils/expect";
-import { cleanYahooIntraday, type YahooBar } from "./yahoo-clean";
+import { cleanYahooIntraday, nySession, type YahooBar } from "./yahoo-clean";
 
 // 2026-12-03 14:30 UTC = 09:30 New York.
 const OPEN = Date.UTC(2026, 11, 3, 14, 30) / 1000;
@@ -46,4 +46,16 @@ test("the input is not mutated", () => {
   const bars = [bar(0, 1000), bar(1, 0), bar(2, 1300)];
   cleanYahooIntraday(bars);
   expect(bars[2].volume).toBe(1300);
+});
+
+test("nySession reads the session from the bar's New York time", () => {
+  expect(nySession(OPEN - 300)).toBe("pre"); // 09:25
+  expect(nySession(OPEN)).toBe("regular"); // 09:30
+  expect(nySession(OPEN + 77 * 300)).toBe("regular"); // 15:55
+  expect(nySession(OPEN + 78 * 300)).toBe("post"); // 16:00
+  // 19:55 New York is still the evening's post-market, not the next pre-market.
+  expect(nySession(Date.UTC(2026, 11, 4, 0, 55) / 1000)).toBe("post");
+  // Summer time: 13:30 UTC is the open in July.
+  expect(nySession(Date.UTC(2026, 6, 15, 13, 25) / 1000)).toBe("pre");
+  expect(nySession(Date.UTC(2026, 6, 15, 13, 30) / 1000)).toBe("regular");
 });

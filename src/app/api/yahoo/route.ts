@@ -1,4 +1,4 @@
-import { cleanYahooIntraday } from "@/lib/providers/yahoo-clean";
+import { cleanYahooIntraday, nySession } from "@/lib/providers/yahoo-clean";
 import { resampleEpoch, resampleSession } from "@/lib/providers/resample";
 import { NextResponse } from "next/server";
 
@@ -15,6 +15,10 @@ import { NextResponse } from "next/server";
 interface YahooChart {
   chart: {
     result: Array<{
+      meta?: {
+        chartPreviousClose?: number;
+        previousClose?: number;
+      };
       timestamp: number[];
       indicators: {
         quote: Array<{
@@ -92,9 +96,13 @@ export async function GET(req: Request) {
   // fanned out across arbitrary values.
   const requested = url.searchParams.get("range");
   const range = requested && SHORT_RANGES.has(requested) ? requested : pickRange(yfInterval);
+  // `prepost=1` adds the pre- and post-market bars. Only the watchlist quote
+  // and the chart's extended-hours line ask for it; the chart's own bars stay
+  // on the regular session, as TradingView draws them by default.
+  const prepost = url.searchParams.get("prepost") === "1";
   const yfUrl =
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
-    `?interval=${yfInterval}&range=${range}&includePrePost=false`;
+    `?interval=${yfInterval}&range=${range}&includePrePost=${prepost}`;
 
   try {
     const res = await fetch(yfUrl, {
@@ -154,11 +162,19 @@ export async function GET(req: Request) {
     const out = !rs ? cleaned : rs.epoch
       ? resampleEpoch(cleaned, rs.target)
       : resampleSession(cleaned, rs.base, rs.target);
+    // With extended hours, the previous regular close (what a stock's daily
+    // change is measured against) and which session the last bar is in.
+    let extra: { prevClose?: number; session?: "pre" | "regular" | "post" } = {};
+    if (prepost) {
+      const prevClose = r.meta?.chartPreviousClose ?? r.meta?.previousClose;
+      const lastT = out[out.length - 1]?.time;
+      extra = { prevClose, session: lastT == null ? undefined : nySession(lastT) };
+    }
     // Public market data, identical for every viewer — let the CDN answer
     // repeat polls (the client re-polls this every 5s) instead of invoking
     // the function each time. Matches the 15s upstream revalidate above.
     return NextResponse.json(
-      { candles: out },
+      { candles: out, ...extra },
       {
         headers: {
           "Cache-Control": "public, max-age=5, s-maxage=15, stale-while-revalidate=60",

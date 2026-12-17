@@ -8,7 +8,7 @@
  * chart uses for them, at a rate their own data deserves.
  */
 import { fetchCandles } from "@/lib/data/fetch";
-import { fetchYahooCandles } from "@/lib/providers/yahoo";
+import { fetchYahooCandles, fetchYahooExtended, hasExtendedHours } from "@/lib/providers/yahoo";
 import { resolveSource } from "@/lib/symbols/source";
 import { fetchFinnhubQuotes, isFinnhubSymbol } from "@/lib/finnhub/client";
 import { getFinnhubKey } from "@/lib/finnhub/store";
@@ -61,6 +61,18 @@ export async function fetchRestQuotes(symbols: string[]): Promise<Quote[]> {
   const results = await Promise.allSettled(
     rest.map(async (symbol) => {
       const src = resolveSource(symbol);
+      // A stock or ETF is priced with its pre- and post-market trades, as
+      // TradingView's watchlist does; its daily bars stop at the last close.
+      if (src.kind === "yahoo" && hasExtendedHours(src.providerSymbol)) {
+        const ext = await fetchYahooExtended(src.providerSymbol).catch(() => null);
+        if (ext) {
+          return {
+            symbol,
+            lastPrice: ext.price,
+            priceChangePercent: ((ext.price - ext.prevClose) / ext.prevClose) * 100,
+          };
+        }
+      }
       const candles =
         src.kind === "yahoo"
           ? await fetchYahooCandles(src.providerSymbol, "1d", "5d")

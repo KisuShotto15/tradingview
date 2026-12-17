@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
-import { isStreamed, quoteFromCandles } from "./quotes";
+import { fetchRestQuotes, isStreamed, quoteFromCandles } from "./quotes";
 
 describe("quoteFromCandles", () => {
   it("prices the last close against the one before", () => {
@@ -20,5 +20,47 @@ describe("isStreamed", () => {
     expect(isStreamed("BTCUSDT.P")).toBe(true);
     expect(isStreamed("BYBIT:SOLUSDT.P")).toBe(true);
     expect(isStreamed("BTCUSDT/ETHUSDT")).toBe(false);
+  });
+});
+
+describe("fetchRestQuotes", () => {
+  it("prices a stock with its pre-market trade and an index with its daily bars", async () => {
+    const real = globalThis.fetch;
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      seen.push(url);
+      const body = url.includes("prepost=1")
+        ? { candles: [{ time: 1, open: 650, high: 652, low: 649, close: 651.6 }], prevClose: 638.94, session: "pre" }
+        : { candles: [{ time: 1, close: 100 }, { time: 2, close: 101 }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const qs = await fetchRestQuotes(["QQQ", "SPX"]);
+      const qqq = qs.find((q) => q.symbol === "QQQ");
+      expect(qqq?.lastPrice).toBe(651.6);
+      expect(Math.round((qqq?.priceChangePercent ?? 0) * 100) / 100).toBe(1.98);
+      expect(qs.find((q) => q.symbol === "SPX")?.priceChangePercent).toBe(1);
+      expect(seen.some((u) => u.includes("symbol=%5EGSPC") && u.includes("prepost"))).toBe(false);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it("falls back to the daily bars when Yahoo gives no previous close", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const body = url.includes("prepost=1")
+        ? { candles: [{ time: 1, close: 651.6 }] }
+        : { candles: [{ time: 1, close: 626.53 }, { time: 2, close: 638.94 }] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const [q] = await fetchRestQuotes(["QQQ"]);
+      expect(q.lastPrice).toBe(638.94);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

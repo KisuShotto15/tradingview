@@ -40,6 +40,19 @@ function isNyClose(timeSec: number): boolean {
   return h === 16 && m === 0;
 }
 
+/**
+ * US session of a bar from its New York clock time. Read from the bar, not
+ * from Yahoo's `currentTradingPeriod`, which already points at the next day
+ * overnight and would call last evening's post-market bar "pre".
+ */
+export function nySession(timeSec: number): "pre" | "regular" | "post" {
+  const parts = NY_HM.formatToParts(new Date(timeSec * 1000));
+  const h = Number(parts.find((p) => p.type === "hour")?.value) % 24;
+  const m = Number(parts.find((p) => p.type === "minute")?.value);
+  const mins = h * 60 + m;
+  return mins < 9 * 60 + 30 ? "pre" : mins >= 16 * 60 ? "post" : "regular";
+}
+
 export function cleanYahooIntraday<T extends YahooBar>(bars: T[]): T[] {
   const out = bars.map((b) => ({ ...b }));
 

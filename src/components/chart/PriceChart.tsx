@@ -117,6 +117,7 @@ import { PaneScaleButtons } from "./PaneScaleButtons";
 import { useFreehandDrawing } from "./useFreehandDrawing";
 import { usePriceAxisWheelZoom } from "./usePriceAxisWheelZoom";
 import { useHighLowLines } from "./useHighLowLines";
+import { useExtendedHoursLine } from "./useExtendedHoursLine";
 import { usePaneStretchPersistence } from "./usePaneStretchPersistence";
 import { durationLabel, constrainToAxis, smaOf } from "@/lib/chart/price-chart-math";
 import {
@@ -571,6 +572,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // TradingView's High/Low price lines; see the hook. Called here because
   // effect order is part of the behaviour.
   useHighLowLines(showHighLowLines, { chartRef, candleSeriesRef, candlesRef, hiTagRef, loTagRef });
+  useExtendedHoursLine(symbol, candleSeriesRef);
 
   // Helper — compute pane top offsets from chart layout
   function recomputePaneOffsets() {
