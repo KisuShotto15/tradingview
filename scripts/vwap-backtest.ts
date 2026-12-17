@@ -83,8 +83,8 @@ function report(trades: Trade[]) {
 // key as an alias so saved links keep working). Every other variant sits under "More variants".
 type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (low under one band line, close over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R.", params: { exitMode: "dynamic", minDepth: 3 } },
-  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "Reversion also from band 2.", params: { exitMode: "dynamic" } },
+  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (low under one band line, close over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h). No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R. A trade needs at least 1.5R to its first target at entry; a closer target skips it.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5 } },
+  { key: "previous", label: "Previous version", group: "main", aliases: ["dynamic"], note: "No minimum reward to risk: a trade was taken even when its first target sat under 1.5R.", params: { exitMode: "dynamic", minDepth: 3 } },
   { key: "cur-imponly", label: "Current, momentum entries only", group: "more", params: { exitMode: "dynamic", impulse: "only" } },
   { key: "cur-revonly", label: "Current, reversion entries only", group: "more", params: { exitMode: "dynamic", impulse: "off" } },
   { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
@@ -103,11 +103,13 @@ const variants: VariantDef[] = [
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
 const probes: { key: string; params: Partial<Params> }[] = [
-  { key: "rev-banda3", params: { minDepth: 3 } },
-  { key: "b3-cierre-04utc", params: { minDepth: 3, holdLimit: "utc", holdUtcHour: 4 } },
-  { key: "b3-be-04utc", params: { minDepth: 3, holdLimit: "utc", holdUtcHour: 4, holdAction: "be" } },
-  { key: "cierre-04utc", params: { holdLimit: "utc", holdUtcHour: 4 } },
-  { key: "solo-impulso", params: { impulse: "only" } },
+  { key: "actual", params: { minDepth: 3 } },
+  { key: "rr15-salta", params: { minDepth: 3, minRR: 1.5 } },
+  { key: "rr15-extiende", params: { minDepth: 3, minRR: 1.5, minRRAction: "extend" } },
+  { key: "rr1-salta", params: { minDepth: 3, minRR: 1 } },
+  { key: "rr2-salta", params: { minDepth: 3, minRR: 2 } },
+  { key: "rr15-salta-04utc", params: { minDepth: 3, minRR: 1.5, holdLimit: "utc", holdUtcHour: 4 } },
+  { key: "rr15-ext-04utc", params: { minDepth: 3, minRR: 1.5, minRRAction: "extend", holdLimit: "utc", holdUtcHour: 4 } },
 ];
 
 const out = {

@@ -150,6 +150,10 @@ export interface Params {
   bandJumpMaxBand: number;
   /** Reversion entries need the leg to reach at least this band (2 or 3). */
   minDepth: number;
+  /** Minimum reward to risk at entry (0 = off). */
+  minRR: number;
+  /** Below it: "skip" the trade, or "extend" the first target to the first level at least that far (or a fixed target at that R). */
+  minRRAction: "skip" | "extend";
   /** Time limit on an open trade: "off", N bars after entry ("bars"), or the next HH:00 UTC ("utc"). */
   holdLimit: "off" | "bars" | "utc";
   holdBars: number;
@@ -212,6 +216,8 @@ export const DEFAULT_PARAMS: Params = {
   stopSwingFor: "momentum",
   bandJumpMaxBand: 2,
   minDepth: 2,
+  minRR: 0,
+  minRRAction: "skip",
   holdLimit: "off",
   holdBars: 48,
   holdUtcHour: 4,
@@ -887,6 +893,19 @@ function simulate(
     while (tIdx <= 2 && !above(level(tIdx, ei), entry)) tIdx++;
     if (tIdx > 2) fixed2R();
     else targetLevel0 = LEVEL_NAMES[tIdx];
+  }
+  if (P.minRR > 0 && !stopCut) {
+    const reach = (p: number) => ((p - entry) * dir) / dist;
+    const first = mode === "fixed" ? fixedTp : level(tIdx, ei);
+    if (reach(first) < P.minRR - 1e-9) {
+      if (P.minRRAction === "skip") return "low_rr";
+      if (mode === "ladder") while (tIdx <= 2 && reach(level(tIdx, ei)) < P.minRR - 1e-9) tIdx++;
+      if (mode === "fixed" || tIdx > 2) {
+        mode = "fixed";
+        fixedTp = entry + dir * P.minRR * dist;
+        targetLevel0 = `${P.minRR}R`;
+      } else targetLevel0 = LEVEL_NAMES[tIdx];
+    }
   }
   const target0 = mode === "fixed" ? fixedTp : level(tIdx, ei);
   let floor = -1;
