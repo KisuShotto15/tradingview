@@ -71,8 +71,14 @@ const cut = Math.floor((from + (to - from) * 0.7) / 86400) * 86400;
 console.log(`1m: ${T.length} (${expected - T.length} faltan) ${new Date(from * 1000).toISOString()} → ${new Date(to * 1000).toISOString()}`);
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-// Bitget's smallest BTCUSDT order.
-const MIN_SIZE = 0.001;
+// The contract's price step and smallest order come from the data's meta.json; BTCUSDT's when it has none.
+const meta = fs.existsSync(path.join(dir, "meta.json")) ? JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")) : {};
+const SYMBOL: string = meta.symbol || "BTCUSDT";
+const ct = meta.contract;
+const TICK = ct && ct.priceEndStep > 0 ? ct.priceEndStep / 10 ** ct.pricePlace : 0.1;
+const MIN_SIZE = ct && ct.minTradeNum > 0 ? ct.minTradeNum : 0.001;
+const runSym = (p: Partial<Params>) => runBacktest(m, bars, funding, { tick: TICK, ...p });
+console.log(`${SYMBOL}: tick ${TICK}, orden mínima ${MIN_SIZE}`);
 function report(trades: Trade[]) {
   const start = trades.length ? trades[0].equityAfter - trades[0].pnl : DEFAULT_PARAMS.startEquity;
   return summarize(trades, Math.round(start * 100) / 100);
@@ -129,8 +135,8 @@ const out = {
   strategy: "vwap-reversion-v2",
   generatedAt: new Date().toISOString(),
   data: {
-    source: "Bitget USDT-M BTCUSDT perpetual, 1-minute candles (5-minute bars built from them)",
-    symbol: "BITGET:BTCUSDT.P",
+    source: `Bitget USDT-M ${SYMBOL} perpetual, 1-minute candles (5-minute bars built from them)`,
+    symbol: `BITGET:${SYMBOL}.P`,
     from,
     to,
     bars1m: T.length,
@@ -138,7 +144,7 @@ const out = {
     funding: funding.length,
     fundingBitgetFrom: Number.isFinite(bitgetFrom) ? Math.floor(bitgetFrom / 1000) : null,
   },
-  params: DEFAULT_PARAMS,
+  params: { ...DEFAULT_PARAMS, tick: TICK },
   cut,
   variants: [] as unknown[],
 };
@@ -168,12 +174,12 @@ function accountLife(trades: Trade[], start: number) {
 }
 
 for (const v of process.env.PROBE_ONLY ? [] : variants) {
-  const res = runBacktest(m, bars, funding, v.params);
+  const res = runSym(v.params);
   const all = res.trades;
   const ins = all.filter((t) => t.entryTime < cut);
   const oos = all.filter((t) => t.entryTime >= cut);
   // The same signals with no risk gates, to see what the rules themselves change.
-  const free = runBacktest(m, bars, funding, { ...v.params, riskGates: false });
+  const free = runSym({ ...v.params, riskGates: false });
   const skips: Record<string, number> = {};
   for (const s of res.skipped) skips[s.why] = (skips[s.why] || 0) + 1;
   const s = report(all);
@@ -215,7 +221,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
 }
 
 for (const pr of probes) {
-  const all = runBacktest(m, bars, funding, pr.params).trades;
+  const all = runSym(pr.params).trades;
   const inn = all.filter((t) => t.entryTime < cut);
   const s = report(inn);
   const yrs = [2022, 2023, 2024, 2025].map((y) => { const x = inn.filter((t) => new Date(t.entryTime * 1000).getUTCFullYear() === y); return `${y} ${x.length}/${x.reduce((a, t) => a + t.r, 0).toFixed(1)}R`; }).join(" ");
