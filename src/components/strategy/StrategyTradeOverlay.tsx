@@ -198,7 +198,13 @@ function TradeDrawing({
   const clip = (v: number) => Math.max(-20, Math.min(plotWidth + 20, v));
 
   const marks: { time: number; label: string }[] =
-    t.entryKind && t.entryKind !== "reversion"
+    t.entryKind === "amd"
+      ? [
+          ...(t.structTime != null ? [{ time: t.structTime + BAR / 2, label: t.side === "long" ? "Structure low" : "Structure high" }] : []),
+          { time: t.extremeTime + BAR / 2, label: "Sweep" },
+          { time: t.reentryTime + BAR / 2, label: "Reclaim" },
+        ]
+    : t.entryKind && t.entryKind !== "reversion"
       ? [{ time: t.extremeTime + BAR / 2, label: t.entryKind === "band_jump" ? "Band jump" : "VWAP break" }]
       : [
           { time: t.extremeTime + BAR / 2, label: `RSI ${t.minRsi.toFixed(0)}` },

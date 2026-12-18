@@ -84,27 +84,21 @@ function report(trades: Trade[]) {
   return summarize(trades, Math.round(start * 100) / 100);
 }
 
-// The first two are the ones shown by default: "current" is the latest rule asked for and
-// "previous" the one it replaced. Each new change moves current to previous (give the old
-// key as an alias so saved links keep working). Every other variant sits under "More variants".
-type VariantDef = { key: string; label: string; group: "main" | "more"; note?: string; aliases?: string[]; params: Partial<Params> };
+// Grouped by setup. Each setup shows its current version and the one it replaced: a new change
+// moves current to previous (give the old key as an alias so saved links keep working).
+// "Combined" is the strategy as traded (reversion + momentum); AMD is measured on its own.
+type VariantDef = { key: string; label: string; setup: "combined" | "reversion" | "momentum" | "amd"; version: "current" | "previous"; note?: string; aliases?: string[]; params: Partial<Params> };
+const CUR_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip", bandJumpOpen: true, noAgainstBars: 3, rejectBand1: 2, rejectAction: "close" };
+const PREV_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" };
+const PREV_NOTE = "A band jump also counted with only the wick under the line, entries right after a strong bar against the trade were taken, and a momentum trade had no exit for being rejected at the next band.";
 const variants: VariantDef[] = [
-  { key: "current", label: "Current version", group: "main", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (opens and has its low under one band line and closes over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2; a wick alone under the line does not count) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h), and neither is taken if one of the 3 bars before had a body of 1.5 ATR or more against the trade. No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R with the stop 0.13% past the entry, so a trade closed there covers both fees (0.06% each) and the slippage. A trade needs at least 1.5R to its first target at entry; a closer target skips it. No fixed 2R: with no band ahead of the entry, the target is the nearest UTC-day high (long) or low (short) of today or the last 6 days that is at least 1.5R away; with none, the trade is skipped. A momentum trade closes when 2 bars in a row reach the next band ahead and close short of it.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip", bandJumpOpen: true, noAgainstBars: 3, rejectBand1: 2, rejectAction: "close" } },
-  { key: "previous", label: "Previous version", group: "main", note: "A band jump also counted with only the wick under the line, entries right after a strong bar against the trade were taken, and a momentum trade had no exit for being rejected at the next band.", params: { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" } },
-  { key: "cur-imponly", label: "Current, momentum entries only", group: "more", params: { exitMode: "dynamic", impulse: "only" } },
-  { key: "cur-revonly", label: "Current, reversion entries only", group: "more", params: { exitMode: "dynamic", impulse: "off" } },
-  { key: "cur-volday", label: "Current, stopping volume of the day", group: "more", params: { exitMode: "dynamic", stopVolume: "day" } },
-  { key: "cur-nostoch", label: "Current, stochastic not required", group: "more", params: { exitMode: "dynamic", requireCross: false } },
-  { key: "band1", label: "Exit at band 1 only", group: "more", params: { exitMode: "band1" } },
-  { key: "vwap", label: "Exit at VWAP only", group: "more", params: { exitMode: "vwap" } },
-  { key: "dynamic-div", label: "Reversion, divergence only", group: "more", params: { exitMode: "dynamic", requireDivergence: true, impulse: "off" } },
-  { key: "band1-div", label: "Band 1, divergence only", group: "more", params: { exitMode: "band1", requireDivergence: true, impulse: "off" } },
-  { key: "vwap-div", label: "VWAP, divergence only", group: "more", params: { exitMode: "vwap", requireDivergence: true, impulse: "off" } },
-  { key: "dynamic-max1", label: "Current, skip stops over 1%", group: "more", params: { exitMode: "dynamic", maxStopPct: 0.01 } },
-  { key: "dynamic-atr2", label: "Current, skip stops over 2 ATR", group: "more", params: { exitMode: "dynamic", maxStopAtr: 2 } },
-  { key: "dynamic-cut", label: "Older: stop cut to 0.5% at 51x", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-v2", label: "Older: no break even, no stop margin", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
-  { key: "dynamic-prev", label: "Older: first rule (2 bars, no 0.3% stop)", group: "more", params: { exitMode: "dynamic", closeAtDayEnd: true, maxEntryBandFrac: 0, stopVolume: "off", impulse: "off", entryRule: "confirm2", minStopPct: 0, stopBufferPct: 0, beAtR: 0, maxStopPct: 0.005, maxStopAtr: 0, wideStop: "cut", autoLeverage: false, leverage: 51 } },
+  { key: "current", label: "Current", setup: "combined", version: "current", note: "Two entries. Reversion: RSI extreme with the leg reaching band 3 (band 2 alone no longer counts), RSI back, stochastic cross, first close back over the band. Momentum, where the VWAP outranks the indicators: a bar that moves the trade's way and jumps a whole band in any zone, toward the VWAP or away from it (opens and has its low under one band line and closes over the next, e.g. under -2 and closing over -1, or under +1 and closing over +2; a wick alone under the line does not count) or opens under the VWAP and closes over it with a body of at least 1.5 ATR. Both need stopping volume (a bar among the 3 largest of the last 48 h), and neither is taken if one of the 3 bars before had a body of 1.5 ATR or more against the trade. No band-gap filter. Trades open at 00:00 UTC carry on. Stop at the swing plus 0.1%; a momentum entry's stop goes past the highest high (short) or lowest low (long) of the last 8 bars (40 min), not just its own bar. Leverage up to 51x, break even at +1R with the stop 0.13% past the entry, so a trade closed there covers both fees (0.06% each) and the slippage. A trade needs at least 1.5R to its first target at entry; a closer target skips it. No fixed 2R: with no band ahead of the entry, the target is the nearest UTC-day high (long) or low (short) of today or the last 6 days that is at least 1.5R away; with none, the trade is skipped. A momentum trade closes when 2 bars in a row reach the next band ahead and close short of it.", params: CUR_RULES },
+  { key: "previous", label: "Previous", setup: "combined", version: "previous", note: PREV_NOTE, params: PREV_RULES },
+  { key: "rev-current", label: "Current", setup: "reversion", version: "current", aliases: ["cur-revonly"], note: "Reversion entries alone, with the current rules: RSI extreme with the leg reaching band 3, RSI back, stochastic cross, first close back over the band, stopping volume.", params: { ...CUR_RULES, impulse: "off" } },
+  { key: "rev-previous", label: "Previous", setup: "reversion", version: "previous", note: "Reversion entries alone, with the previous rules.", params: { ...PREV_RULES, impulse: "off" } },
+  { key: "mom-current", label: "Current", setup: "momentum", version: "current", aliases: ["cur-imponly"], note: "Momentum entries alone, with the current rules: a bar that jumps a whole band (opening before the line) or breaks the VWAP with a 1.5 ATR body, with stopping volume and no strong bar against the trade in the 3 before.", params: { ...CUR_RULES, impulse: "only" } },
+  { key: "mom-previous", label: "Previous", setup: "momentum", version: "previous", note: `Momentum entries alone, with the previous rules. ${PREV_NOTE}`, params: { ...PREV_RULES, impulse: "only" } },
+  { key: "amd-current", label: "Current", setup: "amd", version: "current", note: "AMD (low sweep and reclaim), measured on its own and not part of the strategy. A structure low under the VWAP (the lowest bar of 12 bars on each side, 1 hour) is traded through and a 5-minute bar closes back over it within 6 bars; entry at that close, stop 0.1% past the sweep's low, stopping volume between the structure low and the reclaim. Targets, 1.5R minimum and break even as in the reversion. Shorts are the mirror with a structure high over the VWAP.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, amd: true, amdPivot: 12, amdNeedVol: true } },
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
@@ -192,7 +186,8 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
   out.variants.push({
     key: v.key,
     label: v.label,
-    group: v.group,
+    setup: v.setup,
+    version: v.version,
     ...(v.note ? { note: v.note } : {}),
     ...(v.aliases ? { aliases: v.aliases } : {}),
     exitMode: v.params.exitMode,
@@ -208,7 +203,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
       hour: groupBy(all, (t) => t.nyHour, Array.from({ length: 24 }, (_, i) => i)),
       weekday: groupBy(all, (t) => WD[t.nyWeekday], WD),
       reason: groupBy(all, (t) => REASON[t.reason]),
-      entry: groupBy(all, (t) => (t.entryKind === "band_jump" ? "Momentum: band jump" : t.entryKind === "vwap_break" ? "Momentum: VWAP break" : "Reversion from a band")),
+      entry: groupBy(all, (t) => (t.entryKind === "band_jump" ? "Momentum: band jump" : t.entryKind === "vwap_break" ? "Momentum: VWAP break" : t.entryKind === "amd" ? "AMD" : "VWAP Reversion")),
       depth: groupBy(all, (t) => `Reached band ${t.depth}`),
       divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
       stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : t.stopPct < 0.5 ? "Swing stop under 0.5%" : t.stopPct < 1 ? "Swing stop 0.5% to 1%" : "Swing stop 1% or more")),
@@ -226,8 +221,20 @@ for (const pr of probes) {
   const s = report(inn);
   const yrs = [2022, 2023, 2024, 2025].map((y) => { const x = inn.filter((t) => new Date(t.entryTime * 1000).getUTCFullYear() === y); return `${y} ${x.length}/${x.reduce((a, t) => a + t.r, 0).toFixed(1)}R`; }).join(" ");
   console.log(pr.key.padEnd(14), `dentro n=${s.n} E=${s.expR}R bruto=${(s.expR + s.costR).toFixed(3)}R acierto=${(s.winRate * 100).toFixed(0)}% |`, yrs, "|",
-    ["band_jump", "vwap_break"].map((k) => { const x = inn.filter((t) => (t.entryKind ?? "reversion") === k); return `${k} ${x.length} ${report(x).expR}R`; }).join(" · "),
+    ["reversion", "band_jump", "vwap_break", "amd"].map((k) => { const x = inn.filter((t) => (t.entryKind ?? "reversion") === k); return `${k} ${x.length} ${report(x).expR}R`; }).join(" · "),
     process.env.SHOW_OUT ? `|| FUERA n=${all.length - inn.length} E=${report(all.filter((t) => t.entryTime >= cut)).expR}R TOTAL E=${report(all).expR}R` : "");
+  // Where AMD entries go wrong: exit reasons, gross result, stop size, best move reached.
+  const amd = inn.filter((t) => t.entryKind === "amd");
+  if (amd.length) {
+    const by: Record<string, number[]> = {};
+    for (const t of amd) (by[t.reason] ??= []).push(t.r);
+    const avg = (xs: number[]) => xs.reduce((q, v) => q + v, 0) / Math.max(1, xs.length);
+    const med = (xs: number[]) => { const z = [...xs].sort((p, q) => p - q); return z.length ? z[Math.floor(z.length / 2)] : 0; };
+    const side = (sd: string) => { const x = amd.filter((t) => t.side === sd); return `${sd} ${x.length} ${report(x).expR}R`; };
+    console.log(`  AMD ${pr.key} | salidas`, Object.entries(by).map(([k, v]) => `${k} ${v.length} ${avg(v).toFixed(2)}R`).join(" · "),
+      `| bruto ${avg(amd.map((t) => t.grossR)).toFixed(3)}R costo ${avg(amd.map((t) => t.grossR - t.r)).toFixed(3)}R | stop med ${med(amd.map((t) => t.stopPct)).toFixed(2)}%`,
+      `| MFE med ${med(amd.map((t) => t.mfeR)).toFixed(2)}R, ≥1R ${(amd.filter((t) => t.mfeR >= 1).length / amd.length * 100).toFixed(0)}% | objetivo med ${med(amd.map((t) => Math.abs(t.target0 - t.entry) / Math.abs(t.entry - t.stop))).toFixed(2)}R |`, side("long"), "·", side("short"));
+  }
 }
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });

@@ -197,6 +197,24 @@ export interface Params {
   impExitRsi: number;
   /** Entry hours: "ny" from 1 h before the NY open, "london" from 07:00 UTC, "all" the whole day; all end at 00:00 UTC except "all". */
   entryWindow: "ny" | "london" | "all";
+  /**
+   * AMD (low sweep and reclaim): a structure low (pivot of `amdPivot` bars each side) under the
+   * VWAP is traded through and a 5-minute bar closes back over it within `amdWait` bars. Entry at
+   * that close, stop past the sweep's extreme, exits like the reversion. Shorts are the mirror.
+   */
+  amd: boolean;
+  amdPivot: number;
+  amdWait: number;
+  /** How long a structure low stays live, in bars. */
+  amdMaxAge: number;
+  /** Require stopping volume between the structure low and the reclaim. */
+  amdNeedVol: boolean;
+  /** Structure low must sit on the far side of the VWAP (under it for longs). */
+  amdVwapSide: boolean;
+  /** Minimum R:R to the first target for AMD entries (-1 = same as minRR). */
+  amdMinRR: number;
+  /** Drop the indicator-based reversion entry. */
+  reversionOff: boolean;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -274,6 +292,14 @@ export const DEFAULT_PARAMS: Params = {
   rejectAction: "be",
   impExitRsi: 0,
   entryWindow: "ny",
+  amd: false,
+  amdPivot: 6,
+  amdWait: 6,
+  amdMaxAge: 288,
+  amdNeedVol: false,
+  amdVwapSide: true,
+  amdMinRR: -1,
+  reversionOff: false,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -321,7 +347,10 @@ export interface Trade {
   /** The entry close's place in the gap between two bands, from the band behind it (0 to 1). */
   bandFrac?: number;
   /** How it entered: reversion from a band extreme, or momentum through the VWAP or a band. */
-  entryKind?: "reversion" | "vwap_break" | "band_jump";
+  entryKind?: "reversion" | "vwap_break" | "band_jump" | "amd";
+  /** AMD only: the structure low (high for shorts) that was swept and taken back, and its bar. */
+  structPrice?: number;
+  structTime?: number;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -581,7 +610,7 @@ interface Candidate {
   rsiAtReentry: number;
   crossIdx: number; // -1 while waiting
   divergence: boolean;
-  kind?: "vwap_break" | "band_jump";
+  kind?: "vwap_break" | "band_jump" | "amd";
 }
 
 const LEVEL_NAMES = ["-2", "-1", "VWAP"];
@@ -645,7 +674,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       return;
     }
     let volAt = -1;
-    if (bigVol) {
+    if (bigVol && (c.kind !== "amd" || P.amdNeedVol)) {
       for (let j = c.ep.start; j <= i; j++) if (bigVol[j] === 1) { volAt = j; break; }
       if (volAt < 0) {
         skip("no_stop_volume");
@@ -707,6 +736,10 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
     if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
     tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
     tr.entryKind = c.kind ?? "reversion";
+    if (c.kind === "amd") {
+      tr.structTime = bars[c.ep.start].t;
+      tr.structPrice = c.side === "long" ? bars[c.ep.start].l : bars[c.ep.start].h;
+    }
     trades.push(tr);
     equity = tr.equityAfter;
     busyUntil = barIndexAt(bars, tr.exitTime, i);
@@ -717,6 +750,10 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (dayConsec >= P.maxConsecLosses) dayStopped = true;
     } else dayConsec = 0;
   };
+
+  type Piv = { idx: number; px: number; swept: number; ext: number };
+  const pivL: Piv[] = [];
+  const pivS: Piv[] = [];
 
   for (let i = 1; i < n; i++) {
     if (Number.isNaN(rsi[i]) || Number.isNaN(st.d[i])) continue;
@@ -794,7 +831,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (c.crossIdx < 0 && i > c.reentryIdx) {
         if (c.side === "long" ? crossUp(i) : crossDn(i)) c.crossIdx = i;
       }
-      if (P.impulse === "only") continue;
+      if (P.impulse === "only" || P.reversionOff) continue;
       if (c.crossIdx >= 0 || !P.requireCross) {
         signals++;
         pending.push({ c, signalIdx: Math.max(c.crossIdx, c.reentryIdx) });
@@ -858,6 +895,55 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         enter({ side, ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind }, i);
       }
     }
+
+    // ---- AMD: a structure low is traded through and a close takes it back
+    if (P.amd && sd[i] > 0) {
+      const N = P.amdPivot;
+      const pIdx = i - N;
+      if (pIdx - N >= 0) {
+        let isLow = true;
+        let isHigh = true;
+        for (let j = pIdx - N; j <= i; j++) {
+          if (j === pIdx) continue;
+          if (j < pIdx ? bars[j].l <= bars[pIdx].l : bars[j].l < bars[pIdx].l) isLow = false;
+          if (j < pIdx ? bars[j].h >= bars[pIdx].h : bars[j].h > bars[pIdx].h) isHigh = false;
+        }
+        if (isLow && (!P.amdVwapSide || bars[pIdx].l < vwap[pIdx])) pivL.push({ idx: pIdx, px: bars[pIdx].l, swept: -1, ext: bars[pIdx].l });
+        if (isHigh && (!P.amdVwapSide || bars[pIdx].h > vwap[pIdx])) pivS.push({ idx: pIdx, px: bars[pIdx].h, swept: -1, ext: bars[pIdx].h });
+      }
+      for (const side of ["long", "short"] as Side[]) {
+        const long = side === "long";
+        const list = long ? pivL : pivS;
+        let fired = false;
+        for (let q = list.length - 1; q >= 0; q--) {
+          const pv = list[q];
+          if (i - pv.idx > P.amdMaxAge) {
+            list.splice(q, 1);
+            continue;
+          }
+          if (pv.idx >= i - N) continue;
+          const far = long ? b.l : b.h;
+          if (pv.swept < 0) {
+            if ((far - pv.px) * (long ? 1 : -1) < 0) {
+              pv.swept = i;
+              pv.ext = far;
+            } else continue;
+          } else if ((far - pv.ext) * (long ? 1 : -1) < 0) pv.ext = far;
+          const back = long ? b.c > pv.px : b.c < pv.px;
+          if (!back) {
+            if (i - pv.swept >= P.amdWait) list.splice(q, 1);
+            continue;
+          }
+          list.splice(q, 1);
+          if (fired) continue;
+          fired = true;
+          signals++;
+          const xs = ((pv.ext - vwap[i]) / sd[i]) * (long ? -1 : 1);
+          const ep: Episode = { start: pv.idx, minRsi: rsi[i], extremeIdx: pv.swept, extreme: pv.ext, extremeBar: pv.swept, depth: Math.max(0, Math.min(3, Math.floor(xs))) };
+          enter({ side, ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "amd" }, i);
+        }
+      }
+    }
   }
   return { trades, skipped, signals };
 }
@@ -908,16 +994,19 @@ function simulate(
 ): Trade | string {
   const long = c.side === "long";
   const dir = long ? 1 : -1;
+  // Momentum entries (VWAP break, band jump) have their own stop and exits; AMD exits like the reversion.
+  const mom = !!c.kind && c.kind !== "amd";
+  const minRR = c.kind === "amd" && P.amdMinRR >= 0 ? P.amdMinRR : P.minRR;
   const eb = bars[ei];
   const planned = eb.c;
   const entry = planned * (1 + dir * P.slippage);
   let ext = c.ep.extreme;
-  if (P.stopSwingBars > 0 && (P.stopSwingFor === "all" || c.kind)) {
+  if (P.stopSwingBars > 0 && (P.stopSwingFor === "all" || mom)) {
     for (let j = Math.max(0, ei - P.stopSwingBars + 1); j <= ei; j++) ext = long ? Math.min(ext, bars[j].l) : Math.max(ext, bars[j].h);
   }
   const pad = Math.max(P.tick, ext * P.stopBufferPct);
   let stop = long ? ext - pad : ext + pad;
-  if (P.stopAtVwap && c.kind && (entry - vwap[ei]) * dir > 0 && (vwap[ei] - stop) * dir > 0) {
+  if (P.stopAtVwap && mom && (entry - vwap[ei]) * dir > 0 && (vwap[ei] - stop) * dir > 0) {
     stop = long ? vwap[ei] - Math.max(P.tick, vwap[ei] * P.stopBufferPct) : vwap[ei] + Math.max(P.tick, vwap[ei] * P.stopBufferPct);
   }
   if ((entry - stop) * dir <= 0) return "no_stop";
@@ -985,7 +1074,7 @@ function simulate(
     if (tIdx > 2) fixed2R();
     else targetLevel0 = LEVEL_NAMES[tIdx];
   }
-  if (hl && !stopCut && (P.hlFor === "momentum" ? !!c.kind : mode === "fixed" && targetLevel0 === "2R")) {
+  if (hl && !stopCut && (P.hlFor === "momentum" ? mom : mode === "fixed" && targetLevel0 === "2R")) {
     const reach = (p: number) => ((p - entry) * dir) / dist;
     const d0 = hl.day[ei];
     const lv: [number, string][] = [];
@@ -996,7 +1085,7 @@ function simulate(
       if (v !== undefined) lv.push([v, k === 1 ? (long ? "PDH" : "PDL") : `${long ? "High" : "Low"} D-${k}`]);
     }
     const ahead = lv.filter((x) => reach(x[0]) > 0).sort((a, b) => reach(a[0]) - reach(b[0]));
-    const pick = P.hlPick === "valid" ? ahead.find((x) => reach(x[0]) >= P.minRR - 1e-9) : ahead[0];
+    const pick = P.hlPick === "valid" ? ahead.find((x) => reach(x[0]) >= minRR - 1e-9) : ahead[0];
     if (pick) {
       mode = "fixed";
       fixedTp = pick[0] * (1 - dir * P.hlFront);
@@ -1008,16 +1097,16 @@ function simulate(
       targetLevel0 = "None";
     } else fixed2R();
   }
-  if (P.minRR > 0 && !stopCut) {
+  if (minRR > 0 && !stopCut) {
     const reach = (p: number) => ((p - entry) * dir) / dist;
     const first = mode === "fixed" ? fixedTp : level(tIdx, ei);
-    if (reach(first) < P.minRR - 1e-9) {
+    if (reach(first) < minRR - 1e-9) {
       if (P.minRRAction === "skip") return "low_rr";
-      if (mode === "ladder") while (tIdx <= 2 && reach(level(tIdx, ei)) < P.minRR - 1e-9) tIdx++;
+      if (mode === "ladder") while (tIdx <= 2 && reach(level(tIdx, ei)) < minRR - 1e-9) tIdx++;
       if (mode === "fixed" || tIdx > 2) {
         mode = "fixed";
-        fixedTp = entry + dir * P.minRR * dist;
-        targetLevel0 = `${P.minRR}R`;
+        fixedTp = entry + dir * minRR * dist;
+        targetLevel0 = `${minRR}R`;
       } else targetLevel0 = LEVEL_NAMES[tIdx];
     }
   }
@@ -1046,7 +1135,7 @@ function simulate(
   let backArmed = P.exitBackBand > 0 && zAt(eb.c, ei) >= P.exitBackBand;
   const rejLine = Math.min(3, Math.floor(zAt(eb.c, ei)) + 1);
   let rejCount = 0;
-  let rejDone = !(P.rejectBand1 > 0 && c.kind);
+  let rejDone = !(P.rejectBand1 > 0 && mom);
   let rsiArmed = false;
   let vwapArmed = zAt(eb.c, ei) > 0;
 
@@ -1087,7 +1176,7 @@ function simulate(
     }
     const close = bk.c;
     const endOfDay = (bk.t + 300) % 86400 === 0;
-    if (c.kind) {
+    if (mom) {
       let out: ExitReason | null = null;
       const zc = zAt(close, k);
       if (P.exitBackBand > 0) {

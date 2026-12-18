@@ -20,6 +20,7 @@ for k in range(1, n + 1):
     for line in open(f"{tmp}/log{k}"):
         m = re.match(r"(\w+): tick", line)
         if m: sym = m.group(1)
+        if line.startswith("  AMD"): print(f"{sym:8} {line.rstrip()}")
         m = re.match(r"(\S+)\s+dentro n=(\d+) E=(-?[\d.]+)R", line)
         if not m: continue
         key, cnt, e = m.group(1), int(m.group(2)), float(m.group(3))

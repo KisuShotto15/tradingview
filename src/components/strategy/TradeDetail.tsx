@@ -40,7 +40,15 @@ export function TradeDetail({
       </div>
 
       <Block title="Why it entered">
-        {t.entryKind && t.entryKind !== "reversion" ? (
+        {t.entryKind === "amd" ? (
+          <>
+            <Line k="Setup" v={`AMD: swept a structure ${long ? "low" : "high"} and closed back ${long ? "over" : "under"} it`} />
+            {t.structPrice != null && t.structTime != null && <Line k={`Structure ${long ? "low" : "high"}`} v={`${formatPrice(t.structPrice)} at ${fmtTime(t.structTime)}`} />}
+            <Line k="Sweep" v={`traded ${long ? "under" : "over"} it at ${fmtTime(t.extremeTime)}, closed back at ${fmtTime(t.reentryTime)}`} />
+            {t.stopVolTime != null && <Line k="Stopping volume" v={`bar at ${fmtTime(t.stopVolTime)}`} />}
+            <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
+          </>
+        ) : t.entryKind && t.entryKind !== "reversion" ? (
           <>
             <Line k="Entry type" v={t.entryKind === "band_jump" ? "Momentum: jumped a whole band in one bar" : "Momentum: broke the VWAP with a strong body"} />
             <Line k={`Bar's ${long ? "low" : "high"}`} v={t.depth > 0 ? `past ${band} of the VWAP` : "inside band 1"} />

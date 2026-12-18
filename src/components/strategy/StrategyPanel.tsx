@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { filteredTrades, sampleTrades, useStrategyStore, type KindFilter, type Sample, type TradeFilter, type TradeOrder } from "@/lib/strategy/strategy-store";
-import { findVariant, type GroupKey, type StrategyReport, type VariantReport } from "@/lib/strategy/report";
+import { findVariant, setupLabel, setupOf, SETUPS, type GroupKey, type StrategyReport, type VariantReport } from "@/lib/strategy/report";
 import type { Group, Summary } from "@/lib/strategy/stats";
 import type { Trade } from "@/lib/strategy/vwap-reversion";
 import { cn } from "@/lib/utils";
@@ -29,9 +29,10 @@ const GROUPS: { key: GroupKey; label: string }[] = [
 
 const KINDS: { key: KindFilter; label: string }[] = [
   { key: "any", label: "All entries" },
-  { key: "reversion", label: "Reversion" },
-  { key: "band_jump", label: "Band jump" },
-  { key: "vwap_break", label: "VWAP break" },
+  { key: "reversion", label: "VWAP Reversion" },
+  { key: "band_jump", label: "Momentum: band jump" },
+  { key: "vwap_break", label: "Momentum: VWAP break" },
+  { key: "amd", label: "AMD" },
 ];
 const PAGE = 150;
 
@@ -79,11 +80,13 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   const selectedId = useStrategyStore((s) => s.selectedId);
   const { setVariant, setSample } = useStrategyStore.getState();
   const variant = findVariant(report, variantKey);
-  // Older reports have no groups: show them all as before.
-  const main = report.variants.filter((v) => (v.group ?? "main") === "main");
-  const more = report.variants.filter((v) => v.group === "more");
-  const [showMore, setShowMore] = useState(variant.group === "more");
   const trades = useMemo(() => sampleTrades(variant.trades, report.cut, sample), [variant, report.cut, sample]);
+  // Each setup has its current version and, once it changed, the previous one. Older reports
+  // carry no setups: their main rules count as "Combined" and the rest are left out.
+  const shown = report.variants.filter((v) => v.setup != null || (v.group ?? "main") === "main");
+  const setup = setupOf(variant);
+  const setups = SETUPS.filter((x) => shown.some((v) => setupOf(v) === x.key));
+  const versions = shown.filter((v) => setupOf(v) === setup);
   const summary = variant.summary[sample];
   const selected = selectedId != null ? variant.trades.find((t) => t.id === selectedId) ?? null : null;
 
@@ -101,8 +104,26 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   return (
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overscroll-contain text-xs">
       <div className="sticky top-0 z-10 space-y-2 border-b border-tv-border bg-tv-bg p-2">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Setup">
+          {setups.map((x) => (
+            <button
+              key={x.key}
+              onClick={() => {
+                const v = shown.find((w) => setupOf(w) === x.key && w.version !== "previous") ?? shown.find((w) => setupOf(w) === x.key);
+                if (v) setVariant(v.key);
+              }}
+              aria-pressed={x.key === setup}
+              className={cn(
+                "rounded border px-2 py-0.5 text-[11px]",
+                x.key === setup ? "border-tv-blue bg-tv-blue/10 text-tv-text" : "border-tv-border text-tv-text-muted active:bg-tv-panel-hover",
+              )}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-2 gap-1" role="group" aria-label="Version">
-          {main.map((v) => {
+          {versions.map((v) => {
             const e = v.summary[sample].expR;
             return (
               <button
@@ -119,35 +140,8 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
               </button>
             );
           })}
+          {versions.length === 1 && <span className="self-center px-1 text-[10px] text-tv-text-muted">No previous version yet</span>}
         </div>
-        {more.length > 0 && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowMore((x) => !x)}
-              aria-expanded={showMore}
-              className="shrink-0 text-[11px] text-tv-blue"
-            >
-              {showMore ? "Hide variants" : `More variants (${more.length})`}
-            </button>
-            {showMore && (
-              <select
-                value={variant.group === "more" ? variant.key : ""}
-                onChange={(e) => setVariant(e.target.value)}
-                className="min-w-0 flex-1 rounded border border-tv-border bg-tv-panel px-1 py-1 text-[11px] text-tv-text"
-                aria-label="More variants"
-              >
-                <option value="" disabled>
-                  Pick a variant
-                </option>
-                {more.map((v) => (
-                  <option key={v.key} value={v.key}>
-                    {v.label} ({fmtR(v.summary[sample].expR)})
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
         {variant.note && <p className="text-[10px] leading-snug text-tv-text-muted">{variant.note}</p>}
         <Segmented options={SAMPLES} value={sample} onChange={setSample} />
       </div>
@@ -170,7 +164,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
       </Section>
 
       <Section title="Rules compared (expectancy per trade)">
-        <Compare variants={showMore ? [...main, ...more] : main} current={variant.key} onPick={setVariant} />
+        <Compare variants={shown} current={variant.key} onPick={setVariant} />
       </Section>
 
       <Breakdown variant={variant} />
@@ -326,7 +320,7 @@ function Compare({ variants, current, onPick }: { variants: VariantReport[]; cur
             onClick={() => onPick(v.key)}
             className={cn("cursor-pointer", v.key === current && "bg-tv-blue/10")}
           >
-            <td className="py-1 pr-1">{v.label}</td>
+            <td className="py-1 pr-1">{v.setup ? `${setupLabel(setupOf(v))} · ${v.label}` : v.label}</td>
             <td className="py-1 text-right">{v.summary.all.n}</td>
             <td className={cn("py-1 text-right", rTone(v.summary.in.expR))}>{fmtR(v.summary.in.expR)}</td>
             <td className={cn("py-1 text-right", rTone(v.summary.out.expR))}>{fmtR(v.summary.out.expR)}</td>
@@ -473,7 +467,7 @@ function About({ report, variant }: { report: StrategyReport; variant: VariantRe
       </li>
       <li>
         Signal: RSI({p.rsiLen}) below {p.rsiExtreme} (above {100 - p.rsiExtreme} for shorts), price at band 2 or 3 of the UTC-day VWAP,
-        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then the first close back past the deepest band reached (dropped after {p.maxWaitBars} bars without one). Entry at that close{p.stopVolume && p.stopVolume !== "off" ? `, with stopping volume (a bar among the ${p.stopVolumeTop} largest volumes of ${p.stopVolume === "day" ? "the UTC day so far" : "the last 48 hours"}, from the leg's start to the entry)` : ""}{p.maxEntryBandFrac ? `, only if it sits in the first ${Math.round(p.maxEntryBandFrac * 100)}% of the gap past the band behind it (not halfway to the next band)` : ""}.{p.impulse && p.impulse !== "off" ? ` Momentum entry${p.impulse === "only" ? " (alone)" : " (besides the reversion)"}: a 5-minute bar that jumps a whole band, or crosses the VWAP with a body of at least ${p.impulseBodyAtr} ATR(14), entered at its close with the stop past its extreme and stopping volume within the ${p.impulseVolBars} bars before.${p.bandJumpOpen ? " A band jump needs the bar to open before the first band line it passes, not just a wick past it." : ""}${p.noAgainstBars ? ` No entry if one of the ${p.noAgainstBars} bars before had a body of ${p.impulseBodyAtr} ATR or more against the trade.` : ""}` : ""} The previous entry, two closes past the band and no minimum stop, is kept as its own rule to compare.
+        RSI back past {p.rsiReentry} ({100 - p.rsiReentry} for shorts) and a Stoch RSI ({p.stochRsiLen},{p.stochLen},{p.stochK},{p.stochD}) cross within {p.crossWindow} bars, then the first close back past the deepest band reached (dropped after {p.maxWaitBars} bars without one). Entry at that close{p.stopVolume && p.stopVolume !== "off" ? `, with stopping volume (a bar among the ${p.stopVolumeTop} largest volumes of ${p.stopVolume === "day" ? "the UTC day so far" : "the last 48 hours"}, from the leg's start to the entry)` : ""}{p.maxEntryBandFrac ? `, only if it sits in the first ${Math.round(p.maxEntryBandFrac * 100)}% of the gap past the band behind it (not halfway to the next band)` : ""}.{p.impulse && p.impulse !== "off" ? ` Momentum entry${p.impulse === "only" ? " (alone)" : " (besides the reversion)"}: a 5-minute bar that jumps a whole band, or crosses the VWAP with a body of at least ${p.impulseBodyAtr} ATR(14), entered at its close with the stop past its extreme and stopping volume within the ${p.impulseVolBars} bars before.${p.bandJumpOpen ? " A band jump needs the bar to open before the first band line it passes, not just a wick past it." : ""}${p.noAgainstBars ? ` No entry if one of the ${p.noAgainstBars} bars before had a body of ${p.impulseBodyAtr} ATR or more against the trade.` : ""}` : ""} Each setup (VWAP Reversion, Momentum, AMD) is also run on its own; Combined is the strategy as traded, reversion and momentum together.
       </li>
       <li>
         Entries from one hour before the New York cash open until 00:00 UTC. No Saturdays; Sundays only from 18:00 New York.{" "}

@@ -8,7 +8,7 @@ import type { Trade } from "./vwap-reversion";
 export type Sample = "all" | "in" | "out";
 /** Trade list filters: result or side, and the kind of entry. */
 export type TradeFilter = "all" | "win" | "loss" | "long" | "short";
-export type KindFilter = "any" | "reversion" | "band_jump" | "vwap_break";
+export type KindFilter = "any" | "reversion" | "band_jump" | "vwap_break" | "amd";
 /** Trade list order by entry time. */
 export type TradeOrder = "newest" | "oldest";
 

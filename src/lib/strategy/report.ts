@@ -33,8 +33,11 @@ export type GroupKey = "side" | "hour" | "weekday" | "reason" | "depth" | "diver
 export interface VariantReport {
   key: string;
   label: string;
-  /** "main": shown by default (current and previous version); "more": behind "More variants". Missing in older reports. */
+  /** Older reports: "main" (current and previous) or "more". */
   group?: "main" | "more";
+  /** The setup this rule tests and which of its versions it is. Missing in older reports (all "combined"). */
+  setup?: SetupKey;
+  version?: "current" | "previous";
   /** One line on what the rule does. */
   note?: string;
   /** Older keys that saved links may still use. */
@@ -55,6 +58,19 @@ export interface VariantReport {
   account: { half: number | null; tenth: number | null; belowMinSize: number | null; minSize: number };
   trades: Trade[];
 }
+
+export type SetupKey = "combined" | "reversion" | "momentum" | "amd";
+
+/** Setups in the order shown, with their universal names. */
+export const SETUPS: { key: SetupKey; label: string }[] = [
+  { key: "combined", label: "Combined" },
+  { key: "reversion", label: "VWAP Reversion" },
+  { key: "momentum", label: "Momentum" },
+  { key: "amd", label: "AMD" },
+];
+
+export const setupOf = (v: VariantReport): SetupKey => v.setup ?? "combined";
+export const setupLabel = (k: SetupKey) => SETUPS.find((s) => s.key === k)?.label ?? k;
 
 export const REPORT_PATH = "/backtest/vwap-reversion.json";
 
