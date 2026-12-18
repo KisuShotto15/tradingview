@@ -195,6 +195,8 @@ export interface Params {
   rejectAction: "be" | "close";
   /** Momentum exit when the RSI comes back from an extreme it passed (0 = off; e.g. 15 for <15/>85). */
   impExitRsi: number;
+  /** Entry hours: "ny" from 1 h before the NY open, "london" from 07:00 UTC, "all" the whole day; all end at 00:00 UTC except "all". */
+  entryWindow: "ny" | "london" | "all";
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -271,6 +273,7 @@ export const DEFAULT_PARAMS: Params = {
   rejectBand1: 0,
   rejectAction: "be",
   impExitRsi: 0,
+  entryWindow: "ny",
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -410,11 +413,15 @@ export function nyClock(timeSec: number): NyClock {
   return { day, minutes: Math.floor((local - day * 86400) / 60), weekday: (((day + 4) % 7) + 7) % 7 };
 }
 
-/** Entries allowed at `timeSec`: 1 h before the NY open to 00:00 UTC, no weekend except Sunday from 18:00 NY. */
-export function inWindow(timeSec: number): boolean {
+/**
+ * Entries allowed at `timeSec`: 1 h before the NY open to 00:00 UTC ("ny"), from 07:00 UTC ("london")
+ * or the whole day ("all"); never on the weekend except Sunday from 18:00 NY.
+ */
+export function inWindow(timeSec: number, mode: "ny" | "london" | "all" = "ny"): boolean {
   const ny = nyClock(timeSec);
   const utcMin = Math.floor((((timeSec % 86400) + 86400) % 86400) / 60);
-  if (utcMin < 510 - nyOffsetMin(timeSec)) return false;
+  if (mode === "ny" && utcMin < 510 - nyOffsetMin(timeSec)) return false;
+  if (mode === "london" && utcMin < 420) return false;
   if (ny.weekday === 6) return false;
   if (ny.weekday === 0 && ny.minutes < 18 * 60) return false;
   return true;
@@ -633,7 +640,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
     // Entry candidate at the close of bar i.
     const entryAt = b.t + 300;
     const skip = (why: string) => skipped.push({ time: entryAt, side: c.side, why });
-    if (!inWindow(entryAt)) {
+    if (!inWindow(entryAt, P.entryWindow)) {
       skip("window");
       return;
     }
