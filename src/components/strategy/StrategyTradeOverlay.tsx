@@ -197,8 +197,11 @@ function TradeDrawing({
   const w = Math.max(2, right - xIn);
   const clip = (v: number) => Math.max(-20, Math.min(plotWidth + 20, v));
 
+  const pdName = t.entryKind === "pdn" ? "Rejection" : t.entryKind === "pdr" ? "Sweep" : t.entryKind === "pdb" ? "Breakout" : null;
   const marks: { time: number; label: string }[] =
-    t.entryKind === "amd"
+    pdName
+      ? [{ time: t.entryBar + BAR / 2, label: `${pdName} ${(t.entryKind === "pdb" ? t.side === "long" : t.side === "short") ? "PDH" : "PDL"}` }]
+    : t.entryKind === "amd"
       ? [
           ...(t.structTime != null ? [{ time: t.structTime + BAR / 2, label: t.side === "long" ? "Structure low" : "Structure high" }] : []),
           { time: t.extremeTime + BAR / 2, label: "Sweep" },

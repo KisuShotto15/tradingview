@@ -59,7 +59,7 @@ export interface VariantReport {
   trades: Trade[];
 }
 
-export type SetupKey = "combined" | "reversion" | "momentum" | "amd";
+export type SetupKey = "combined" | "reversion" | "momentum" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout";
 
 /** Setups in the order shown, with their universal names. */
 export const SETUPS: { key: SetupKey; label: string }[] = [
@@ -67,6 +67,9 @@ export const SETUPS: { key: SetupKey; label: string }[] = [
   { key: "reversion", label: "VWAP Reversion" },
   { key: "momentum", label: "Momentum" },
   { key: "amd", label: "AMD" },
+  { key: "pd_reject", label: "PDH/PDL Rejection" },
+  { key: "pd_sweep", label: "PDH/PDL Sweep" },
+  { key: "pd_breakout", label: "PDH/PDL Breakout" },
 ];
 
 export const setupOf = (v: VariantReport): SetupKey => v.setup ?? "combined";

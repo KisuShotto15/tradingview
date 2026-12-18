@@ -33,6 +33,9 @@ const KINDS: { key: KindFilter; label: string }[] = [
   { key: "band_jump", label: "Momentum: band jump" },
   { key: "vwap_break", label: "Momentum: VWAP break" },
   { key: "amd", label: "AMD" },
+  { key: "pdn", label: "PDH/PDL Rejection" },
+  { key: "pdr", label: "PDH/PDL Sweep" },
+  { key: "pdb", label: "PDH/PDL Breakout" },
 ];
 const PAGE = 150;
 

@@ -215,6 +215,24 @@ export interface Params {
   amdMinRR: number;
   /** Drop the indicator-based reversion entry. */
   reversionOff: boolean;
+  /**
+   * Range fade at the previous UTC day's high/low: price trades past it and a 5-minute bar closes
+   * back inside; short at that close under the high (long over the low), stop past the day's extreme
+   * since the break, target the VWAP. Once per side per day.
+   */
+  pdr: boolean;
+  /** Only on range days: Kaufman efficiency of the 10 daily closes up to the day before under 0.3. */
+  pdrRangeOnly: boolean;
+  pdrNeedVol: boolean;
+  /** Minimum R:R for these entries (-1 = same as minRR). */
+  pdrMinRR: number;
+  /** Which fade: "sweep" (traded past the level, closed back inside), "near" (came close without taking it and rejected), or both. */
+  pdrMode: "sweep" | "near" | "both" | "breakout";
+  /** "breakout" mode: long on the first 5-minute close over the previous day's high (short under the low), with the momentum stop and exits. */
+  /** "Near": the bar's high (low) within this many ATR(14) of the level, without passing it. */
+  pdrNearAtr: number;
+  /** "Near" stop: past the rejection bar's extreme, or past the level itself. */
+  pdrNearStop: "bar" | "level";
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -300,6 +318,13 @@ export const DEFAULT_PARAMS: Params = {
   amdVwapSide: true,
   amdMinRR: -1,
   reversionOff: false,
+  pdr: false,
+  pdrRangeOnly: true,
+  pdrNeedVol: false,
+  pdrMinRR: -1,
+  pdrMode: "sweep",
+  pdrNearAtr: 0.25,
+  pdrNearStop: "bar",
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -347,7 +372,7 @@ export interface Trade {
   /** The entry close's place in the gap between two bands, from the band behind it (0 to 1). */
   bandFrac?: number;
   /** How it entered: reversion from a band extreme, or momentum through the VWAP or a band. */
-  entryKind?: "reversion" | "vwap_break" | "band_jump" | "amd";
+  entryKind?: "reversion" | "vwap_break" | "band_jump" | "amd" | "pdr" | "pdn" | "pdb";
   /** AMD only: the structure low (high for shorts) that was swept and taken back, and its bar. */
   structPrice?: number;
   structTime?: number;
@@ -610,7 +635,7 @@ interface Candidate {
   rsiAtReentry: number;
   crossIdx: number; // -1 while waiting
   divergence: boolean;
-  kind?: "vwap_break" | "band_jump" | "amd";
+  kind?: "vwap_break" | "band_jump" | "amd" | "pdr" | "pdn" | "pdb";
 }
 
 const LEVEL_NAMES = ["-2", "-1", "VWAP"];
@@ -627,6 +652,22 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
   const bigVol = P.stopVolume === "off" ? null : bigVolumeArr(bars, P.stopVolume, P.stopVolumeTop);
   const fundT = funding.map((f) => Math.floor(f[0] / 1000));
   const hl = P.hlTarget === "off" ? null : dayLevels(bars);
+  const dl = P.pdr ? (hl ?? dayLevels(bars)) : null;
+  // Range days for the previous-day fade: efficiency of the last 10 daily closes before the day.
+  const rangeDay = new Set<number>();
+  if (dl) {
+    const closeOf = new Map<number, number>();
+    for (const b of bars) closeOf.set(Math.floor(b.t / 86400), b.c);
+    const ds = [...closeOf.keys()].sort((a, b) => a - b);
+    const cl = ds.map((d) => closeOf.get(d)!);
+    for (let k = 11; k < ds.length; k++) {
+      let path = 0;
+      for (let j = k - 10; j <= k - 1; j++) path += Math.abs(cl[j] - cl[j - 1]);
+      const er = path > 0 ? Math.abs(cl[k - 1] - cl[k - 11]) / path : 0;
+      if (er < 0.3) rangeDay.add(ds[k]);
+    }
+  }
+  const pd = { day: -1, upExt: NaN, dnExt: NaN, upStart: -1, dnStart: -1, upDone: false, dnDone: false, upNear: false, dnNear: false };
 
   const EPS = 1e-6;
   const crossUp = (i: number) =>
@@ -674,7 +715,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       return;
     }
     let volAt = -1;
-    if (bigVol && (c.kind !== "amd" || P.amdNeedVol)) {
+    if (bigVol && (c.kind !== "amd" || P.amdNeedVol) && ((c.kind !== "pdr" && c.kind !== "pdn" && c.kind !== "pdb") || P.pdrNeedVol)) {
       for (let j = c.ep.start; j <= i; j++) if (bigVol[j] === 1) { volAt = j; break; }
       if (volAt < 0) {
         skip("no_stop_volume");
@@ -736,6 +777,15 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
     if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
     tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
     tr.entryKind = c.kind ?? "reversion";
+    if ((c.kind === "pdr" || c.kind === "pdn" || c.kind === "pdb") && dl) {
+      const d = dl.day[i];
+      const useHigh = c.kind === "pdb" ? c.side === "long" : c.side === "short";
+      const lv = (useHigh ? dl.hi : dl.lo).get(d - 1);
+      if (lv !== undefined) {
+        tr.structPrice = lv;
+        tr.structTime = (d - 1) * 86400;
+      }
+    }
     if (c.kind === "amd") {
       tr.structTime = bars[c.ep.start].t;
       tr.structPrice = c.side === "long" ? bars[c.ep.start].l : bars[c.ep.start].h;
@@ -896,6 +946,80 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       }
     }
 
+    // ---- range fade at the previous day's high / low
+    if (dl && sd[i] > 0) {
+      const d = dl.day[i];
+      if (d !== pd.day) Object.assign(pd, { day: d, upExt: NaN, dnExt: NaN, upStart: -1, dnStart: -1, upDone: false, dnDone: false, upNear: false, dnNear: false });
+      const sweepOn = P.pdrMode === "sweep" || P.pdrMode === "both";
+      const nearOn = P.pdrMode === "near" || P.pdrMode === "both";
+      const near = P.pdrNearAtr * (atr[i - 1] || 0);
+      const pdh = dl.hi.get(d - 1);
+      const pdl = dl.lo.get(d - 1);
+      const ok = !P.pdrRangeOnly || rangeDay.has(d);
+      // Breakout: the first close past the level, from a close inside it.
+      if (P.pdrMode === "breakout" && ok) {
+        const pc = bars[i - 1].c;
+        if (pdh !== undefined && !pd.upNear && pc <= pdh && b.c > pdh) {
+          pd.upNear = true;
+          signals++;
+          const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.l, extremeBar: i, depth: 0 };
+          enter({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdb" }, i);
+        }
+        if (pdl !== undefined && !pd.dnNear && pc >= pdl && b.c < pdl) {
+          pd.dnNear = true;
+          signals++;
+          const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.h, extremeBar: i, depth: 0 };
+          enter({ side: "short", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdb" }, i);
+        }
+      }
+      // A break of the level today rules out the "near" fade for the rest of the day.
+      if (pdh !== undefined && b.h > pdh && pd.upStart < 0) pd.upStart = i;
+      if (pdl !== undefined && b.l < pdl && pd.dnStart < 0) pd.dnStart = i;
+      // Came close to the level without taking it, and the bar closed against it.
+      if (nearOn && ok && pdh !== undefined && pd.upStart < 0 && !pd.upNear && near > 0 && b.h <= pdh && pdh - b.h <= near && b.c < b.o && vwap[i] < b.c && !(b.h > pdh)) {
+        pd.upNear = true;
+        signals++;
+        const ext = P.pdrNearStop === "level" ? pdh : b.h;
+        const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: ext, extremeBar: i, depth: 0 };
+        enter({ side: "short", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdn" }, i);
+      }
+      if (nearOn && ok && pdl !== undefined && pd.dnStart < 0 && !pd.dnNear && near > 0 && b.l >= pdl && b.l - pdl <= near && b.c > b.o && vwap[i] > b.c) {
+        pd.dnNear = true;
+        signals++;
+        const ext = P.pdrNearStop === "level" ? pdl : b.l;
+        const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: ext, extremeBar: i, depth: 0 };
+        enter({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdn" }, i);
+      }
+      if (sweepOn && pdh !== undefined && !pd.upDone) {
+        if (b.h > pdh) {
+          if (pd.upStart < 0) pd.upStart = i;
+          pd.upExt = Number.isNaN(pd.upExt) ? b.h : Math.max(pd.upExt, b.h);
+        }
+        if (pd.upStart >= 0 && b.c < pdh) {
+          pd.upDone = true;
+          if (ok && vwap[i] < b.c) {
+            signals++;
+            const ep: Episode = { start: pd.upStart, minRsi: rsi[i], extremeIdx: i, extreme: pd.upExt, extremeBar: i, depth: 0 };
+            enter({ side: "short", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdr" }, i);
+          }
+        }
+      }
+      if (sweepOn && pdl !== undefined && !pd.dnDone) {
+        if (b.l < pdl) {
+          if (pd.dnStart < 0) pd.dnStart = i;
+          pd.dnExt = Number.isNaN(pd.dnExt) ? b.l : Math.min(pd.dnExt, b.l);
+        }
+        if (pd.dnStart >= 0 && b.c > pdl) {
+          pd.dnDone = true;
+          if (ok && vwap[i] > b.c) {
+            signals++;
+            const ep: Episode = { start: pd.dnStart, minRsi: rsi[i], extremeIdx: i, extreme: pd.dnExt, extremeBar: i, depth: 0 };
+            enter({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdr" }, i);
+          }
+        }
+      }
+    }
+
     // ---- AMD: a structure low is traded through and a close takes it back
     if (P.amd && sd[i] > 0) {
       const N = P.amdPivot;
@@ -995,8 +1119,8 @@ function simulate(
   const long = c.side === "long";
   const dir = long ? 1 : -1;
   // Momentum entries (VWAP break, band jump) have their own stop and exits; AMD exits like the reversion.
-  const mom = !!c.kind && c.kind !== "amd";
-  const minRR = c.kind === "amd" && P.amdMinRR >= 0 ? P.amdMinRR : P.minRR;
+  const mom = !!c.kind && c.kind !== "amd" && c.kind !== "pdr" && c.kind !== "pdn";
+  const minRR = c.kind === "amd" && P.amdMinRR >= 0 ? P.amdMinRR : (c.kind === "pdr" || c.kind === "pdn" || c.kind === "pdb") && P.pdrMinRR >= 0 ? P.pdrMinRR : P.minRR;
   const eb = bars[ei];
   const planned = eb.c;
   const entry = planned * (1 + dir * P.slippage);

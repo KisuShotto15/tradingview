@@ -87,7 +87,7 @@ function report(trades: Trade[]) {
 // Grouped by setup. Each setup shows its current version and the one it replaced: a new change
 // moves current to previous (give the old key as an alias so saved links keep working).
 // "Combined" is the strategy as traded (reversion + momentum); AMD is measured on its own.
-type VariantDef = { key: string; label: string; setup: "combined" | "reversion" | "momentum" | "amd"; version: "current" | "previous"; note?: string; aliases?: string[]; params: Partial<Params> };
+type VariantDef = { key: string; label: string; setup: "combined" | "reversion" | "momentum" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout"; version: "current" | "previous"; note?: string; aliases?: string[]; params: Partial<Params> };
 const CUR_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip", bandJumpOpen: true, noAgainstBars: 3, rejectBand1: 2, rejectAction: "close" };
 const PREV_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" };
 const PREV_NOTE = "A band jump also counted with only the wick under the line, entries right after a strong bar against the trade were taken, and a momentum trade had no exit for being rejected at the next band.";
@@ -99,6 +99,9 @@ const variants: VariantDef[] = [
   { key: "mom-current", label: "Current", setup: "momentum", version: "current", aliases: ["cur-imponly"], note: "Momentum entries alone, with the current rules: a bar that jumps a whole band (opening before the line) or breaks the VWAP with a 1.5 ATR body, with stopping volume and no strong bar against the trade in the 3 before.", params: { ...CUR_RULES, impulse: "only" } },
   { key: "mom-previous", label: "Previous", setup: "momentum", version: "previous", note: `Momentum entries alone, with the previous rules. ${PREV_NOTE}`, params: { ...PREV_RULES, impulse: "only" } },
   { key: "amd-current", label: "Current", setup: "amd", version: "current", note: "AMD (low sweep and reclaim), measured on its own and not part of the strategy. A structure low under the VWAP (the lowest bar of 12 bars on each side, 1 hour) is traded through and a 5-minute bar closes back over it within 6 bars; entry at that close, stop 0.1% past the sweep's low, stopping volume between the structure low and the reclaim. Targets, 1.5R minimum and break even as in the reversion. Shorts are the mirror with a structure high over the VWAP.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, amd: true, amdPivot: 12, amdNeedVol: true } },
+  { key: "pdrej-current", label: "Current", setup: "pd_reject", version: "current", note: "Range days only (the last 10 daily closes moved on net less than 30% of the path they travelled). Price comes within 1 ATR(14) of the previous UTC day's high without taking it (the high not broken earlier that day) and the 5-minute bar closes down; short at that close, stop 0.1% past the bar's high. Target band 1, then the VWAP if it breaks band 1; no minimum R:R, since band 1 is usually under 1R away. Once per side per day; longs are the mirror at the previous day's low. Measured on its own, not part of the strategy.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "near", pdrNearAtr: 1, pdrMinRR: 0 } },
+  { key: "pdsweep-current", label: "Current", setup: "pd_sweep", version: "current", note: "Range days only. Price takes the previous UTC day's high; bars that close over it are not entered, and the short is the first 5-minute close back under it. Stop 0.1% past the day's high since the break. Target band 1, then the VWAP if it breaks band 1; no minimum R:R. Once per side per day; longs are the mirror at the previous day's low. Measured on its own, not part of the strategy.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "sweep", pdrMinRR: 0 } },
+  { key: "pdbreak-current", label: "Current", setup: "pd_breakout", version: "current", note: "Range days only. Long on the first 5-minute close over the previous UTC day's high, coming from a close under it (short on the first close under the previous day's low). Stop and exits as the momentum entries: stop past the lowest low of the last 8 bars, targets at the bands or day highs at least 1.5R away, break even at +1R, close after 2 rejections at the next band. Once per side per day. Measured on its own, not part of the strategy.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "breakout" } },
 ];
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
@@ -203,7 +206,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
       hour: groupBy(all, (t) => t.nyHour, Array.from({ length: 24 }, (_, i) => i)),
       weekday: groupBy(all, (t) => WD[t.nyWeekday], WD),
       reason: groupBy(all, (t) => REASON[t.reason]),
-      entry: groupBy(all, (t) => (t.entryKind === "band_jump" ? "Momentum: band jump" : t.entryKind === "vwap_break" ? "Momentum: VWAP break" : t.entryKind === "amd" ? "AMD" : "VWAP Reversion")),
+      entry: groupBy(all, (t) => (t.entryKind === "band_jump" ? "Momentum: band jump" : t.entryKind === "vwap_break" ? "Momentum: VWAP break" : t.entryKind === "amd" ? "AMD" : t.entryKind === "pdn" ? "PDH/PDL Rejection" : t.entryKind === "pdr" ? "PDH/PDL Sweep" : t.entryKind === "pdb" ? "PDH/PDL Breakout" : "VWAP Reversion")),
       depth: groupBy(all, (t) => `Reached band ${t.depth}`),
       divergence: groupBy(all, (t) => (t.divergence ? "With divergence" : "No divergence")),
       stopCut: groupBy(all, (t) => (t.stopCut ? "Stop cut to 0.5% (2R target)" : t.stopFloor ? "Stop widened to 0.3%" : t.stopPct < 0.5 ? "Swing stop under 0.5%" : t.stopPct < 1 ? "Swing stop 0.5% to 1%" : "Swing stop 1% or more")),
@@ -221,10 +224,10 @@ for (const pr of probes) {
   const s = report(inn);
   const yrs = [2022, 2023, 2024, 2025].map((y) => { const x = inn.filter((t) => new Date(t.entryTime * 1000).getUTCFullYear() === y); return `${y} ${x.length}/${x.reduce((a, t) => a + t.r, 0).toFixed(1)}R`; }).join(" ");
   console.log(pr.key.padEnd(14), `dentro n=${s.n} E=${s.expR}R bruto=${(s.expR + s.costR).toFixed(3)}R acierto=${(s.winRate * 100).toFixed(0)}% |`, yrs, "|",
-    ["reversion", "band_jump", "vwap_break", "amd"].map((k) => { const x = inn.filter((t) => (t.entryKind ?? "reversion") === k); return `${k} ${x.length} ${report(x).expR}R`; }).join(" · "),
+    ["reversion", "band_jump", "vwap_break", "amd", "pdr", "pdn", "pdb"].map((k) => { const x = inn.filter((t) => (t.entryKind ?? "reversion") === k); return `${k} ${x.length} ${report(x).expR}R`; }).join(" · "),
     process.env.SHOW_OUT ? `|| FUERA n=${all.length - inn.length} E=${report(all.filter((t) => t.entryTime >= cut)).expR}R TOTAL E=${report(all).expR}R` : "");
   // Where AMD entries go wrong: exit reasons, gross result, stop size, best move reached.
-  const amd = inn.filter((t) => t.entryKind === "amd");
+  const amd = inn.filter((t) => t.entryKind === "amd" || t.entryKind === "pdr" || t.entryKind === "pdn" || t.entryKind === "pdb");
   if (amd.length) {
     const by: Record<string, number[]> = {};
     for (const t of amd) (by[t.reason] ??= []).push(t.r);

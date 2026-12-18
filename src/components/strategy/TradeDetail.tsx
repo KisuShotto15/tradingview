@@ -40,7 +40,22 @@ export function TradeDetail({
       </div>
 
       <Block title="Why it entered">
-        {t.entryKind === "amd" ? (
+        {t.entryKind === "pdn" || t.entryKind === "pdr" || t.entryKind === "pdb" ? (
+          <>
+            <Line
+              k="Setup"
+              v={
+                t.entryKind === "pdn"
+                  ? `Rejection: came near the previous day's ${long ? "low" : "high"} without taking it and closed ${long ? "up" : "down"}`
+                  : t.entryKind === "pdr"
+                    ? `Sweep: took the previous day's ${long ? "low" : "high"} and closed back ${long ? "over" : "under"} it`
+                    : `Breakout: closed ${long ? "over the previous day's high" : "under the previous day's low"}`
+              }
+            />
+            {t.structPrice != null && <Line k={(t.entryKind === "pdb" ? long : !long) ? "Previous day's high" : "Previous day's low"} v={formatPrice(t.structPrice)} />}
+            <Line k="Entry" v={`${formatPrice(t.entry)} at ${fmtTime(t.entryTime)}`} />
+          </>
+        ) : t.entryKind === "amd" ? (
           <>
             <Line k="Setup" v={`AMD: swept a structure ${long ? "low" : "high"} and closed back ${long ? "over" : "under"} it`} />
             {t.structPrice != null && t.structTime != null && <Line k={`Structure ${long ? "low" : "high"}`} v={`${formatPrice(t.structPrice)} at ${fmtTime(t.structTime)}`} />}
