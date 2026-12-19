@@ -107,7 +107,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   return (
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overscroll-contain text-xs">
       <div className="sticky top-0 z-10 space-y-2 border-b border-tv-border bg-tv-bg p-2">
-        <div className="-mx-2 flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]" role="group" aria-label="Setup">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Setup">
           {setups.map((x) => (
             <button
               key={x.key}
@@ -125,7 +125,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
             </button>
           ))}
         </div>
-        <div className={cn("grid gap-1", versions.length > 2 ? "grid-cols-3" : "grid-cols-2")} role="group" aria-label="Version">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Version">
           {versions.map((v) => {
             const e = v.summary[sample].expR;
             return (
@@ -134,11 +134,11 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
                 onClick={() => setVariant(v.key)}
                 aria-pressed={v.key === variant.key}
                 className={cn(
-                  "flex min-w-0 flex-col items-start rounded border px-2 py-0.5 text-left",
+                  "flex flex-1 basis-auto flex-col items-start whitespace-nowrap rounded border px-2 py-0.5 text-left",
                   v.key === variant.key ? "border-tv-blue bg-tv-blue/10 text-tv-text" : "border-tv-border text-tv-text-muted active:bg-tv-panel-hover",
                 )}
               >
-                <span className="w-full truncate text-[11px]">{v.label}</span>
+                <span className="text-[11px]">{v.label}</span>
                 <span className={cn("tabular-nums text-sm font-medium", rTone(e))}>{fmtR(e)}</span>
               </button>
             );
@@ -448,7 +448,7 @@ function TradeList({
           setShown(PAGE);
         }}
       />
-      <ul className="mt-2 max-h-[65dvh] divide-y divide-tv-border/50 overflow-y-auto overscroll-contain">
+      <ul className="@container mt-2 max-h-[65dvh] divide-y divide-tv-border/50 overflow-y-auto overscroll-contain">
         {list.slice(0, shown).map((t) => (
           <li key={t.id}>
             <button
@@ -458,13 +458,16 @@ function TradeList({
                 t.id === selectedId && "bg-tv-blue/10",
               )}
             >
-              <span className={cn("w-9 shrink-0 text-[10px] font-semibold uppercase", t.side === "long" ? "text-tv-green" : "text-tv-red")}>
+              <span className={cn("w-10 shrink-0 text-[10px] font-semibold uppercase", t.side === "long" ? "text-tv-green" : "text-tv-red")}>
                 {t.side}
               </span>
-              <span className="min-w-0 flex-1 truncate tabular-nums">
-                {fmtDate(t.entryTime)} <span className="text-tv-text-muted">{fmtTime(t.entryTime)}</span>
+              {/* In a narrow panel the year drops out so the time and the result still fit. */}
+              <span className="shrink-0 whitespace-nowrap tabular-nums">
+                {fmtDate(t.entryTime).replace(/, \d{4}$/, "")}
+                <span className="hidden @[19rem]:inline">{fmtDate(t.entryTime).match(/, \d{4}$/)?.[0]}</span>{" "}
+                <span className="text-tv-text-muted">{fmtTime(t.entryTime)}</span>
               </span>
-              <span className="shrink-0 text-[10px] text-tv-text-muted">{REASON_SHORT[t.reason]}</span>
+              <span className="min-w-0 flex-1 truncate text-right text-[10px] text-tv-text-muted">{REASON_SHORT[t.reason]}</span>
               <span className={cn("w-14 shrink-0 text-right font-semibold tabular-nums", rTone(t.r))}>{fmtR(t.r)}</span>
               <ChevronRight className="h-3 w-3 shrink-0 text-tv-text-muted" />
             </button>
