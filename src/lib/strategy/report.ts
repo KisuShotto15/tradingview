@@ -38,6 +38,8 @@ export interface VariantReport {
   /** The setup this rule tests and which of its versions it is. Missing in older reports (all "combined"). */
   setup?: SetupKey;
   version?: "current" | "previous";
+  /** Chart the trades open on, when it is not the report's own (e.g. a run on Binance data). */
+  symbol?: string;
   /** One line on what the rule does. */
   note?: string;
   /** Older keys that saved links may still use. */
@@ -59,13 +61,14 @@ export interface VariantReport {
   trades: Trade[];
 }
 
-export type SetupKey = "combined" | "reversion" | "momentum" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout";
+export type SetupKey = "combined" | "reversion" | "momentum" | "momentum_binance" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout";
 
 /** Setups in the order shown, with their universal names. */
 export const SETUPS: { key: SetupKey; label: string }[] = [
   { key: "combined", label: "Combined" },
   { key: "reversion", label: "VWAP Reversion" },
   { key: "momentum", label: "Momentum" },
+  { key: "momentum_binance", label: "Momentum · Binance" },
   { key: "amd", label: "AMD" },
   { key: "pd_reject", label: "PDH/PDL Rejection" },
   { key: "pd_sweep", label: "PDH/PDL Sweep" },

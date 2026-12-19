@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { withBase } from "@/lib/base-path";
-import { REPORT_PATH, type StrategyReport } from "./report";
+import { findVariant, REPORT_PATH, type StrategyReport } from "./report";
 import type { Trade } from "./vwap-reversion";
 
 export type Sample = "all" | "in" | "out";
@@ -99,7 +99,8 @@ export const useStrategyStore = create<StrategyState>((set, get) => ({
   },
   toggleLabels: () => set({ labels: !get().labels }),
   show: (trade) => {
-    const symbol = get().report?.data.symbol ?? "BITGET:BTCUSDT.P";
+    const r = get().report;
+    const symbol = (r && findVariant(r, get().variantKey).symbol) ?? r?.data.symbol ?? "BITGET:BTCUSDT.P";
     set({ selectedId: trade.id, jump: { symbol, trade, nonce: ++nonce } });
   },
   clearJump: () => set({ jump: null }),

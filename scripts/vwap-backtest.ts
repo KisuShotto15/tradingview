@@ -74,6 +74,9 @@ const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 // The contract's price step and smallest order come from the data's meta.json; BTCUSDT's when it has none.
 const meta = fs.existsSync(path.join(dir, "meta.json")) ? JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")) : {};
 const SYMBOL: string = meta.symbol || "BTCUSDT";
+const EXCHANGE: "bitget" | "binance" = meta.exchange === "binance" ? "binance" : "bitget";
+// The chart the trades open on: Charts shows Binance perps with no prefix.
+const CHART_SYMBOL = EXCHANGE === "binance" ? `${SYMBOL}.P` : `BITGET:${SYMBOL}.P`;
 const ct = meta.contract;
 const TICK = ct && ct.priceEndStep > 0 ? ct.priceEndStep / 10 ** ct.pricePlace : 0.1;
 const MIN_SIZE = ct && ct.minTradeNum > 0 ? ct.minTradeNum : 0.001;
@@ -132,8 +135,8 @@ const out = {
   strategy: "vwap-reversion-v2",
   generatedAt: new Date().toISOString(),
   data: {
-    source: `Bitget USDT-M ${SYMBOL} perpetual, 1-minute candles (5-minute bars built from them)`,
-    symbol: `BITGET:${SYMBOL}.P`,
+    source: `${EXCHANGE === "binance" ? "Binance" : "Bitget"} USDT-M ${SYMBOL} perpetual, 1-minute candles (5-minute bars built from them)`,
+    symbol: CHART_SYMBOL,
     from,
     to,
     bars1m: T.length,
@@ -170,7 +173,9 @@ function accountLife(trades: Trade[], start: number) {
   };
 }
 
-for (const v of process.env.PROBE_ONLY ? [] : variants) {
+// ONLY_VARIANTS=a,b runs just those (e.g. the Binance run that merge-variant.mjs adds to the report).
+const only = process.env.ONLY_VARIANTS?.split(",");
+for (const v of process.env.PROBE_ONLY ? [] : variants.filter((x) => !only || only.includes(x.key))) {
   const res = runSym(v.params);
   const all = res.trades;
   const ins = all.filter((t) => t.entryTime < cut);
@@ -191,6 +196,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants) {
     label: v.label,
     setup: v.setup,
     version: v.version,
+    symbol: CHART_SYMBOL,
     ...(v.note ? { note: v.note } : {}),
     ...(v.aliases ? { aliases: v.aliases } : {}),
     exitMode: v.params.exitMode,

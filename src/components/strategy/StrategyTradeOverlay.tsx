@@ -62,7 +62,7 @@ export function StrategyTradeOverlay({ chart, series, plotWidth, paneHeight, ren
   const t = selectedId != null ? variant?.trades.find((x) => x.id === selectedId) : undefined;
 
   if (!report || !variant || !t || !chart || !series) return null;
-  const onSymbol = symbol === report.data.symbol && timeframe === "5m";
+  const onSymbol = symbol === (variant.symbol ?? report.data.symbol) && timeframe === "5m";
   // The list the panel shows, its filters and order included.
   const at = list.findIndex((x) => x.id === t.id);
   // Previous and next as the list shows them; a trade outside the list steps to its nearest neighbours.
