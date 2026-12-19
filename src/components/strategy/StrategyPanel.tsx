@@ -107,7 +107,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
   return (
     <div ref={scroller} className="flex h-full flex-col overflow-y-auto overscroll-contain text-xs">
       <div className="sticky top-0 z-10 space-y-2 border-b border-tv-border bg-tv-bg p-2">
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Setup">
+        <div className="-mx-2 flex gap-1 overflow-x-auto px-2 [scrollbar-width:none]" role="group" aria-label="Setup">
           {setups.map((x) => (
             <button
               key={x.key}
@@ -117,7 +117,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
               }}
               aria-pressed={x.key === setup}
               className={cn(
-                "rounded border px-2 py-0.5 text-[11px]",
+                "shrink-0 whitespace-nowrap rounded border px-2 py-0.5 text-[11px]",
                 x.key === setup ? "border-tv-blue bg-tv-blue/10 text-tv-text" : "border-tv-border text-tv-text-muted active:bg-tv-panel-hover",
               )}
             >
@@ -125,7 +125,7 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-1" role="group" aria-label="Version">
+        <div className={cn("grid gap-1", versions.length > 2 ? "grid-cols-3" : "grid-cols-2")} role="group" aria-label="Version">
           {versions.map((v) => {
             const e = v.summary[sample].expR;
             return (
@@ -134,18 +134,18 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
                 onClick={() => setVariant(v.key)}
                 aria-pressed={v.key === variant.key}
                 className={cn(
-                  "flex flex-col items-start rounded border px-2 py-1 text-left",
+                  "flex min-w-0 flex-col items-start rounded border px-2 py-0.5 text-left",
                   v.key === variant.key ? "border-tv-blue bg-tv-blue/10 text-tv-text" : "border-tv-border text-tv-text-muted active:bg-tv-panel-hover",
                 )}
               >
-                <span className="text-[11px]">{v.label}</span>
+                <span className="w-full truncate text-[11px]">{v.label}</span>
                 <span className={cn("tabular-nums text-sm font-medium", rTone(e))}>{fmtR(e)}</span>
               </button>
             );
           })}
           {versions.length === 1 && <span className="self-center px-1 text-[10px] text-tv-text-muted">No previous version yet</span>}
         </div>
-        {variant.note && <p className="text-[10px] leading-snug text-tv-text-muted">{variant.note}</p>}
+        {variant.note && <VersionNote note={variant.note} />}
         <Segmented options={SAMPLES} value={sample} onChange={setSample} />
       </div>
 
@@ -177,6 +177,34 @@ function ReportView({ report, onShowTrade }: { report: StrategyReport; onShowTra
       <Section title="About this test">
         <About report={report} variant={variant} />
       </Section>
+    </div>
+  );
+}
+
+// The version's description folds to two lines so the trades keep the room; the choice is remembered.
+const NOTE_KEY = "bt.noteOpen";
+function VersionNote({ note }: { note: string }) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(NOTE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(NOTE_KEY, open ? "0" : "1");
+    } catch {
+      /* no storage: the choice lasts until the page reloads */
+    }
+  };
+  return (
+    <div className="text-[10px] leading-snug text-tv-text-muted">
+      <p className={cn(!open && "line-clamp-2")}>{note}</p>
+      <button onClick={toggle} className="mt-0.5 text-tv-blue">
+        {open ? "Show less" : "Show more"}
+      </button>
     </div>
   );
 }
@@ -420,7 +448,7 @@ function TradeList({
           setShown(PAGE);
         }}
       />
-      <ul className="mt-2 divide-y divide-tv-border/50">
+      <ul className="mt-2 max-h-[65dvh] divide-y divide-tv-border/50 overflow-y-auto overscroll-contain">
         {list.slice(0, shown).map((t) => (
           <li key={t.id}>
             <button
