@@ -170,6 +170,57 @@ export interface KeyLevelsConfig {
   quarterly: { open: boolean; prevOpen: boolean; prevHL: boolean; prevMid: boolean; color: string };
   yearly:    { open: boolean; prevOpen: boolean; currHL: boolean; currMid: boolean; color: string };
   fourHour:  { open: boolean; prevHL: boolean; prevMid: boolean; color: string };
+  /** Trading-session highs and lows, in New York time (follows US daylight saving). */
+  sessions:  KeyLevelSessions;
+}
+
+export interface SessionLevelConfig {
+  /** High/low of the latest instance of the session (still forming while it runs). */
+  curr: boolean;
+  /** High/low of the instance before it. */
+  prev: boolean;
+  /** "HH:MM" New York time. An end at or before the start crosses midnight. */
+  start: string;
+  end: string;
+  color: string;
+}
+
+export interface KeyLevelSessions {
+  asia: SessionLevelConfig;
+  london: SessionLevelConfig;
+  newYork: SessionLevelConfig;
+}
+
+export const DEFAULT_KEY_LEVEL_SESSIONS: KeyLevelSessions = {
+  asia:    { curr: true, prev: false, start: "20:00", end: "03:00", color: "#ce93d8" },
+  london:  { curr: true, prev: false, start: "03:00", end: "08:00", color: "#4fc3f7" },
+  newYork: { curr: true, prev: false, start: "08:00", end: "16:00", color: "#ffb74d" },
+};
+
+/**
+ * A key-levels config with every section filled in. Configs saved before a
+ * section existed (persisted, cloud-synced or in a saved layout) lack it, and
+ * the store hands them over whole, so every reader goes through this.
+ */
+export function withKeyLevelDefaults(cfg: Partial<KeyLevelsConfig> | undefined): KeyLevelsConfig {
+  const c = (cfg ?? {}) as Partial<KeyLevelsConfig>;
+  const s = (c.sessions ?? {}) as Partial<KeyLevelSessions>;
+  return {
+    ...DEFAULT_KEY_LEVELS,
+    ...c,
+    daily:     { ...DEFAULT_KEY_LEVELS.daily,     ...(c.daily     ?? {}) },
+    monday:    { ...DEFAULT_KEY_LEVELS.monday,    ...(c.monday    ?? {}) },
+    weekly:    { ...DEFAULT_KEY_LEVELS.weekly,    ...(c.weekly    ?? {}) },
+    monthly:   { ...DEFAULT_KEY_LEVELS.monthly,   ...(c.monthly   ?? {}) },
+    quarterly: { ...DEFAULT_KEY_LEVELS.quarterly, ...(c.quarterly ?? {}) },
+    yearly:    { ...DEFAULT_KEY_LEVELS.yearly,    ...(c.yearly    ?? {}) },
+    fourHour:  { ...DEFAULT_KEY_LEVELS.fourHour,  ...(c.fourHour  ?? {}) },
+    sessions: {
+      asia:    { ...DEFAULT_KEY_LEVEL_SESSIONS.asia,    ...(s.asia    ?? {}) },
+      london:  { ...DEFAULT_KEY_LEVEL_SESSIONS.london,  ...(s.london  ?? {}) },
+      newYork: { ...DEFAULT_KEY_LEVEL_SESSIONS.newYork, ...(s.newYork ?? {}) },
+    },
+  };
 }
 
 export const DEFAULT_KEY_LEVELS: KeyLevelsConfig = {
@@ -184,6 +235,7 @@ export const DEFAULT_KEY_LEVELS: KeyLevelsConfig = {
   quarterly: { open: true,  prevOpen: false, prevHL: false, prevMid: false, color: "#ffa726" },
   yearly:    { open: true,  prevOpen: false, currHL: false, currMid: false, color: "#ef5350" },
   fourHour:  { open: false,                  prevHL: false, prevMid: false, color: "#ab47bc" },
+  sessions:  DEFAULT_KEY_LEVEL_SESSIONS,
 };
 
 export interface AdxStyle {
@@ -1108,19 +1160,27 @@ export const useChartStore = create<ChartState>()(
         }
       },
 
-      setKeyLevels: (patch) => set((st) => ({
-        keyLevels: {
-          ...st.keyLevels,
-          ...patch,
-          daily:     { ...st.keyLevels.daily,     ...(patch.daily     ?? {}) },
-          monday:    { ...st.keyLevels.monday,    ...(patch.monday    ?? {}) },
-          weekly:    { ...st.keyLevels.weekly,    ...(patch.weekly    ?? {}) },
-          monthly:   { ...st.keyLevels.monthly,   ...(patch.monthly   ?? {}) },
-          quarterly: { ...st.keyLevels.quarterly, ...(patch.quarterly ?? {}) },
-          yearly:    { ...st.keyLevels.yearly,    ...(patch.yearly    ?? {}) },
-          fourHour:  { ...st.keyLevels.fourHour,  ...(patch.fourHour  ?? {}) },
-        },
-      })),
+      setKeyLevels: (patch) => set((st) => {
+        const cur = withKeyLevelDefaults(st.keyLevels);
+        return {
+          keyLevels: withKeyLevelDefaults({
+            ...cur,
+            ...patch,
+            daily:     { ...cur.daily,     ...(patch.daily     ?? {}) },
+            monday:    { ...cur.monday,    ...(patch.monday    ?? {}) },
+            weekly:    { ...cur.weekly,    ...(patch.weekly    ?? {}) },
+            monthly:   { ...cur.monthly,   ...(patch.monthly   ?? {}) },
+            quarterly: { ...cur.quarterly, ...(patch.quarterly ?? {}) },
+            yearly:    { ...cur.yearly,    ...(patch.yearly    ?? {}) },
+            fourHour:  { ...cur.fourHour,  ...(patch.fourHour  ?? {}) },
+            sessions: {
+              asia:    { ...cur.sessions.asia,    ...(patch.sessions?.asia    ?? {}) },
+              london:  { ...cur.sessions.london,  ...(patch.sessions?.london  ?? {}) },
+              newYork: { ...cur.sessions.newYork, ...(patch.sessions?.newYork ?? {}) },
+            },
+          }),
+        };
+      }),
 
       setSqueezeStyle: (patch) => {
         if (!isApplyingHistory) {
@@ -1806,6 +1866,7 @@ export const useChartStore = create<ChartState>()(
           config: { ...DEFAULT_CONFIG, ...(p.config ?? {}) },
           // A nested style added later must not arrive as a partial object.
           vrvpStyle: { ...DEFAULT_VRVP_STYLE, ...(p.vrvpStyle ?? {}) },
+          keyLevels: withKeyLevelDefaults(p.keyLevels),
         };
         /*
          * Panes are reconciled against the layout rather than trusted, and

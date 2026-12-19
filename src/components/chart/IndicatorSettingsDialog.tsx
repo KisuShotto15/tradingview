@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -31,7 +31,11 @@ import {
   type UserEMA,
   type SqueezeStyle,
   type KeyLevelsConfig,
+  type KeyLevelSessions,
+  type SessionLevelConfig,
+  withKeyLevelDefaults,
 } from "@/lib/store/chart-store";
+import { parseSessionTime } from "@/lib/indicators/keylevels";
 
 const TITLES: Record<IndicatorKey, string> = {
   rsi: "RSI",
@@ -42,7 +46,7 @@ const TITLES: Record<IndicatorKey, string> = {
   squeeze: "Squeeze Momentum",
   vumanchu: "VuManChu Cipher B",
   obv: "On-Balance Volume",
-  keylevels: "Key Levels (W,M,Q,Y)",
+  keylevels: "Key Levels & Sessions",
   vwap: "Anchored VWAP",
   vrvp: "Visible Range Volume Profile",
   walls: "Order Walls",
@@ -892,6 +896,33 @@ function KLCheck({
   );
 }
 
+/** "HH:MM" New York time; kept as typed until it is a valid time. */
+function SessionTime({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  onCommit: (v: string) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5 text-[11px] text-tv-text">
+      <span className="w-8 text-tv-text-muted">{label}</span>
+      <input
+        type="time"
+        step={900}
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value.slice(0, 5);
+          if (parseSessionTime(v) !== null) onCommit(v);
+        }}
+        className="rounded border border-tv-border bg-tv-bg px-1 py-0.5 text-[11px] tabular-nums text-tv-text"
+      />
+    </label>
+  );
+}
+
 function KLGroup({
   title,
   color,
@@ -1130,8 +1161,13 @@ function VrvpSettings() {
 }
 
 function KeyLevelsSettings() {
-  const kl = useChartStore((s) => s.keyLevels);
+  const stored = useChartStore((s) => s.keyLevels);
+  const kl = useMemo(() => withKeyLevelDefaults(stored), [stored]);
   const setKL = useChartStore((s) => s.setKeyLevels);
+
+  function patchSession(key: keyof KeyLevelSessions, diff: Partial<SessionLevelConfig>) {
+    setKL({ sessions: { ...kl.sessions, [key]: { ...kl.sessions[key], ...diff } } });
+  }
 
   function patch<K extends keyof KeyLevelsConfig>(
     section: K,
@@ -1195,9 +1231,25 @@ function KeyLevelsSettings() {
       <KLGroup title="Daily" color={kl.daily.color} onColor={(c) => patch("daily", { color: c })}>
         <KLCheck label="Daily Open" checked={kl.daily.open} onChange={(v) => patch("daily", { open: v })} />
         <KLCheck label="Previous Daily Open" checked={kl.daily.prevOpen} onChange={(v) => patch("daily", { prevOpen: v })} />
-        <KLCheck label="Previous H/L" checked={kl.daily.prevHL} onChange={(v) => patch("daily", { prevHL: v })} />
+        <KLCheck label="Previous H/L (PDH/PDL)" checked={kl.daily.prevHL} onChange={(v) => patch("daily", { prevHL: v })} />
         <KLCheck label="Previous Mid" checked={kl.daily.prevMid} onChange={(v) => patch("daily", { prevMid: v })} />
       </KLGroup>
+
+      <span className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-tv-text-muted">
+        Sessions · New York time
+      </span>
+      {([
+        ["asia", "Asia", "Asia"],
+        ["london", "London", "Lon"],
+        ["newYork", "New York", "NY"],
+      ] as const).map(([key, title, tag]) => (
+        <KLGroup key={key} title={title} color={kl.sessions[key].color} onColor={(c) => patchSession(key, { color: c })}>
+          <KLCheck label={`High/Low (${tag}H/${tag}L)`} checked={kl.sessions[key].curr} onChange={(v) => patchSession(key, { curr: v })} />
+          <KLCheck label={`Previous H/L (P${tag}H/L)`} checked={kl.sessions[key].prev} onChange={(v) => patchSession(key, { prev: v })} />
+          <SessionTime label="Start" value={kl.sessions[key].start} onCommit={(v) => patchSession(key, { start: v })} />
+          <SessionTime label="End" value={kl.sessions[key].end} onCommit={(v) => patchSession(key, { end: v })} />
+        </KLGroup>
+      ))}
 
       <KLGroup title="Monday Range" color={kl.monday.color} onColor={(c) => patch("monday", { color: c })}>
         <KLCheck label="Monday Range" checked={kl.monday.range} onChange={(v) => patch("monday", { range: v })} />

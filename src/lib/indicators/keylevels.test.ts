@@ -1,8 +1,8 @@
 import { describe, it } from "node:test";
 import { expect } from "@/test-utils/expect";
-import { computeKeyLevels, type KeyLevelSources } from "./keylevels";
+import { computeKeyLevels, computeSessionLevels, type KeyLevelSources } from "./keylevels";
 import type { Candle } from "@/lib/binance/types";
-import type { KeyLevelsConfig } from "@/lib/store/chart-store";
+import { DEFAULT_KEY_LEVEL_SESSIONS, withKeyLevelDefaults, type KeyLevelsConfig, type KeyLevelSessions } from "@/lib/store/chart-store";
 
 const ALL: KeyLevelsConfig = {
   distance: 20,
@@ -16,6 +16,11 @@ const ALL: KeyLevelsConfig = {
   quarterly: { open: true, prevOpen: true, prevHL: true, prevMid: true, color: "#5" },
   yearly:    { open: true, prevOpen: true, currHL: true, currMid: true, color: "#6" },
   fourHour:  { open: true, prevHL: true, prevMid: true, color: "#7" },
+  sessions: {
+    asia:    { ...DEFAULT_KEY_LEVEL_SESSIONS.asia,    curr: false, prev: false },
+    london:  { ...DEFAULT_KEY_LEVEL_SESSIONS.london,  curr: false, prev: false },
+    newYork: { ...DEFAULT_KEY_LEVEL_SESSIONS.newYork, curr: false, prev: false },
+  },
 };
 
 const START = Date.UTC(2025, 0, 1) / 1000;
@@ -123,5 +128,90 @@ describe("computeKeyLevels", () => {
     for (const k of ["MO", "PMO", "PMH", "PML", "QO", "YO", "PYO", "WO", "PWH", "PWL", "DO", "PDH"]) {
       expect(`${k} ${got[k]}`).toBe(`${k} ${truth[k]}`);
     }
+  });
+});
+
+const SESS_ALL: KeyLevelSessions = {
+  asia:    { ...DEFAULT_KEY_LEVEL_SESSIONS.asia,    curr: true, prev: true },
+  london:  { ...DEFAULT_KEY_LEVEL_SESSIONS.london,  curr: true, prev: true },
+  newYork: { ...DEFAULT_KEY_LEVEL_SESSIONS.newYork, curr: true, prev: true },
+};
+
+/** Brute force: high/low of M1 between two UTC instants [from, to). */
+function range(from: number, to: number): { h: number; l: number } {
+  let h = -Infinity;
+  let l = Infinity;
+  for (const c of M1) {
+    if (c.time < from || c.time >= to) continue;
+    if (c.high > h) h = c.high;
+    if (c.low < l) l = c.low;
+  }
+  return { h, l };
+}
+const utc = (d: number, h: number, m = 0) => Date.UTC(2026, 11, d, h, m) / 1000;
+
+describe("session levels", () => {
+  // NOW is Mon 14-Dec 13:59 UTC = 08:59 New York (EST, UTC-5).
+  // Asia 20:00-03:00 NY = 01:00-08:00 UTC; London 03:00-08:00 NY = 08:00-13:00 UTC;
+  // New York 08:00-16:00 NY = 13:00-21:00 UTC.
+  const intraday = series["15m"].slice(-300);
+  const truth = {
+    AsiaH: range(utc(14, 1), utc(14, 8)).h, AsiaL: range(utc(14, 1), utc(14, 8)).l,
+    PAsiaH: range(utc(13, 1), utc(13, 8)).h, PAsiaL: range(utc(13, 1), utc(13, 8)).l,
+    LonH: range(utc(14, 8), utc(14, 13)).h, LonL: range(utc(14, 8), utc(14, 13)).l,
+    PLonH: range(utc(13, 8), utc(13, 13)).h, PLonL: range(utc(13, 8), utc(13, 13)).l,
+    // The New York session is running: 13:00 UTC to now.
+    NYH: range(utc(14, 13), NOW + 60).h, NYL: range(utc(14, 13), NOW + 60).l,
+    PNYH: range(utc(13, 13), utc(13, 21)).h, PNYL: range(utc(13, 13), utc(13, 21)).l,
+  };
+
+  it("match the 1m history on every timeframe up to 4h", () => {
+    for (const [tf, sec] of Object.entries(TF)) {
+      if (sec > 14400) continue;
+      // Sources fetched a minute ago: the last 15m bar is still open, the chart has the rest.
+      const got = asMap(computeSessionLevels(series[tf].slice(-1000), SESS_ALL, intraday, sec));
+      for (const [k, v] of Object.entries(truth)) {
+        expect(`${tf} ${k} ${got[k]}`).toBe(`${tf} ${k} ${v}`);
+      }
+    }
+  });
+
+  it("anchor each line at its session's start", () => {
+    const lv = computeSessionLevels(M1.slice(-6000), SESS_ALL, intraday, 60);
+    const at = Object.fromEntries(lv.map((l) => [l.label, l.startTime]));
+    expect(at.AsiaH).toBe(utc(14, 1));
+    expect(at.PLonL).toBe(utc(13, 8));
+    expect(at.NYH).toBe(utc(14, 13));
+  });
+
+  it("follow daylight saving (New York in EDT)", () => {
+    // 15-Jul-2026 is EDT (UTC-4): London 03:00 NY = 07:00 UTC.
+    const t0 = Date.UTC(2026, 6, 13) / 1000;
+    const bars: Candle[] = [];
+    for (let t = t0; t < t0 + 3 * 86400; t += 900) {
+      const p = t === Date.UTC(2026, 6, 15, 7) / 1000 ? 200 : t === Date.UTC(2026, 6, 15, 6, 45) / 1000 ? 300 : 100;
+      bars.push({ time: t, open: 100, high: p, low: 90, close: 100, volume: 1 });
+    }
+    const got = asMap(computeSessionLevels(bars, SESS_ALL, bars, 900));
+    expect(got.LonH).toBe(200); // 07:00 UTC is inside London
+    expect(got.AsiaH).toBe(300); // 06:45 UTC = 02:45 NY is still Asia
+  });
+
+  it("an old saved config gets the session defaults", () => {
+    const old = { ...ALL } as Partial<KeyLevelsConfig>;
+    delete old.sessions;
+    const cfg = withKeyLevelDefaults(old);
+    expect(cfg.sessions.newYork.start).toBe("08:00");
+    expect(cfg.daily.prevHL).toBe(true);
+    const labels = computeKeyLevels(series["15m"].slice(-1000), cfg, { ...sources, intraday }, 900).map((l) => l.label);
+    expect(labels.includes("NYH")).toBe(true);
+    expect(labels.includes("PNYH")).toBe(false);
+  });
+
+  it("draw nothing for a session with an invalid time", () => {
+    const bad: KeyLevelSessions = { ...SESS_ALL, asia: { ...SESS_ALL.asia, start: "25:00" } };
+    const got = asMap(computeSessionLevels(M1.slice(-1000), bad, intraday, 60));
+    expect(got.AsiaH).toBe(undefined);
+    expect(typeof got.LonH).toBe("number");
   });
 });

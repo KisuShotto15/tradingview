@@ -5,6 +5,7 @@ import {
   useChartStore,
   DEFAULT_CONFIG,
   applyRemoteWatchlists,
+  withKeyLevelDefaults,
   type Watchlist,
 } from "@/lib/store/chart-store";
 import {
@@ -134,7 +135,7 @@ export function useCloudSync() {
             ...(!cloudLayouts && {
               ...(vs.adxStyle      && { adxStyle:      vs.adxStyle }),
               ...(vs.squeezeStyle  && { squeezeStyle:  vs.squeezeStyle }),
-              ...(vs.keyLevels     && { keyLevels:     vs.keyLevels }),
+              ...(vs.keyLevels     && { keyLevels:     withKeyLevelDefaults(vs.keyLevels) }),
               ...(vs.userEMAs      !== undefined && { userEMAs: vs.userEMAs }),
               ...(vs.chartType     && { chartType:     vs.chartType }),
             }),

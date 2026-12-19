@@ -31,7 +31,7 @@ const ENTRIES: Entry[] = [
   { key: "adx",       group: "Trend",       label: (c) => `ADX (${c.adx})` },
   { key: "squeeze",   group: "Momentum",    label: () => "Squeeze Momentum [LazyBear]" },
   { key: "vumanchu",  group: "Momentum",    label: () => "VuManChu Cipher B + Div" },
-  { key: "keylevels", group: "Levels",      label: () => "Key Levels (W,M,Q,Y)" },
+  { key: "keylevels", group: "Levels",      label: () => "Key Levels & Sessions" },
   { key: "walls",     group: "Order book",  label: () => "Order Walls (Binance spot, BTC)" },
 ];
 

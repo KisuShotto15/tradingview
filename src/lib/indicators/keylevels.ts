@@ -1,5 +1,5 @@
 import type { Candle } from "@/lib/binance/types";
-import type { KeyLevelsConfig } from "@/lib/store/chart-store";
+import type { KeyLevelsConfig, KeyLevelSessions, SessionLevelConfig } from "@/lib/store/chart-store";
 
 /**
  * Key Levels indicator — produces a list of horizontal price levels for a chart
@@ -107,6 +107,8 @@ export interface KeyLevelSources {
   fourHour?: readonly Candle[];
   /** Monthly candles — monthly, quarterly and yearly levels. */
   monthly?: readonly Candle[];
+  /** 15m candles covering the last ~3 days — session highs and lows. */
+  intraday?: readonly Candle[];
 }
 
 /**
@@ -299,6 +301,149 @@ export function computeKeyLevels(
     }
   }
 
+  // ── SESSIONS (Asia, London, New York)
+  if (cfg.sessions) out.push(...computeSessionLevels(candles, cfg.sessions, sources?.intraday, tf));
+
+  return out;
+}
+
+// ─────────────────────────────────────────────────────────────── sessions
+
+const NY_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour12: false,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const nyOffsetCache = new Map<number, number>();
+
+/** Minutes to add to UTC to get New York time (-240 or -300), cached per hour. */
+function nyOffsetMin(timeSec: number): number {
+  const h = Math.floor(timeSec / 3600);
+  const hit = nyOffsetCache.get(h);
+  if (hit !== undefined) return hit;
+  const p = Object.fromEntries(NY_FMT.formatToParts(new Date(h * 3600 * 1000)).map((x) => [x.type, x.value]));
+  const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000;
+  const off = Math.round((local - h * 3600) / 60);
+  nyOffsetCache.set(h, off);
+  return off;
+}
+
+/** "HH:MM" → minutes past midnight; null when malformed. */
+export function parseSessionTime(v: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
+  if (!m) return null;
+  const h = +m[1];
+  const min = +m[2];
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
+
+interface SessionDef {
+  key: keyof KeyLevelSessions;
+  label: string;
+  name: string;
+}
+const SESSION_DEFS: SessionDef[] = [
+  { key: "asia", label: "Asia", name: "Asia" },
+  { key: "london", label: "Lon", name: "London" },
+  { key: "newYork", label: "NY", name: "New York" },
+];
+
+/**
+ * The instance of a session a bar belongs to, keyed by the instance's start
+ * (unix seconds), or null when the bar falls outside it. A session whose end
+ * is at or before its start runs across New York midnight.
+ */
+function sessionStartOf(time: number, start: number, end: number): number | null {
+  const local = time + nyOffsetMin(time) * 60;
+  const dayLocal = Math.floor(local / 86400) * 86400;
+  const m = Math.floor((local - dayLocal) / 60);
+  let since: number;
+  if (start < end) {
+    if (m < start || m >= end) return null;
+    since = m - start;
+  } else {
+    if (m >= start) since = m - start;
+    else if (m < end) since = m + 1440 - start;
+    else return null;
+  }
+  // Back from the bar's own minute, so a DST change inside the session only
+  // shifts the anchor by the hour it gained or lost.
+  return Math.floor(time / 60) * 60 - since * 60;
+}
+
+/**
+ * Highs and lows of the latest and the previous instance of each enabled
+ * session. Built from 15m candles fetched for the purpose, so they do not
+ * depend on the chart's timeframe; the chart's own bars are merged in to keep
+ * the running session live when they cannot straddle a session edge.
+ */
+export function computeSessionLevels(
+  candles: readonly Candle[],
+  sessions: KeyLevelSessions,
+  intraday: readonly Candle[] | undefined,
+  chartTfSec: number,
+): KeyLevel[] {
+  const active = SESSION_DEFS
+    .map((d) => ({ def: d, cfg: sessions[d.key] as SessionLevelConfig | undefined }))
+    .filter((x): x is { def: SessionDef; cfg: SessionLevelConfig } => !!x.cfg && (x.cfg.curr || x.cfg.prev))
+    .map((x) => ({ ...x, start: parseSessionTime(x.cfg.start), end: parseSessionTime(x.cfg.end) }))
+    .filter((x) => x.start !== null && x.end !== null && x.start !== x.end) as {
+      def: SessionDef; cfg: SessionLevelConfig; start: number; end: number;
+    }[];
+  if (active.length === 0) return [];
+
+  const tfMin = chartTfSec / 60;
+  const chartFits = chartTfSec > 0 && chartTfSec <= 3600 && 3600 % chartTfSec === 0
+    && active.every((a) => a.start % tfMin === 0 && a.end % tfMin === 0);
+
+  let bars: readonly Bar[];
+  if (intraday && intraday.length > 0) {
+    if (chartFits) {
+      const lastSrc = intraday[intraday.length - 1].time;
+      bars = [...intraday, ...candles.filter((c) => c.time >= lastSrc)];
+    } else {
+      bars = intraday;
+    }
+  } else if (chartFits) {
+    bars = candles;
+  } else {
+    return [];
+  }
+
+  const out: KeyLevel[] = [];
+  for (const a of active) {
+    const buckets = new Map<number, PeriodAgg>();
+    for (const b of bars) {
+      const st = sessionStartOf(b.time, a.start, a.end);
+      if (st === null) continue;
+      const prev = buckets.get(st);
+      if (!prev) buckets.set(st, { open: b.open, high: b.high, low: b.low, close: b.close, startTime: st });
+      else {
+        if (b.high > prev.high) prev.high = b.high;
+        if (b.low < prev.low) prev.low = b.low;
+      }
+    }
+    // An instance that began before the first bar we hold is only partly seen.
+    const first = bars.length > 0 ? bars[0].time : 0;
+    const whole = Array.from(buckets.values())
+      .filter((x) => x.startTime >= first)
+      .sort((x, y) => x.startTime - y.startTime);
+    const { curr, prev } = lastTwo(whole);
+    const { label, name } = a.def;
+    if (curr && a.cfg.curr) {
+      out.push({ price: curr.high, startTime: curr.startTime, label: `${label}H`, color: a.cfg.color, tooltip: `${name} session high` });
+      out.push({ price: curr.low,  startTime: curr.startTime, label: `${label}L`, color: a.cfg.color, tooltip: `${name} session low` });
+    }
+    if (prev && a.cfg.prev) {
+      out.push({ price: prev.high, startTime: prev.startTime, label: `P${label}H`, color: a.cfg.color, tooltip: `Previous ${name} session high` });
+      out.push({ price: prev.low,  startTime: prev.startTime, label: `P${label}L`, color: a.cfg.color, tooltip: `Previous ${name} session low` });
+    }
+  }
   return out;
 }
 

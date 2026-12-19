@@ -61,6 +61,7 @@ import {
   useChartStore,
   type IndicatorKey,
   DEFAULT_CHART_COLORS,
+  withKeyLevelDefaults,
 } from "@/lib/store/chart-store";
 import { formatPrice, formatVolume, priceFormatFor, axisPriceFormatter } from "@/lib/format";
 import { ArrowUpDown, Bell, ChevronUp, ChevronsRight, Copy, Eraser, Maximize2, Settings2, Trash2 } from "lucide-react";
@@ -438,10 +439,13 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // keeps the setting but draws nothing, and it returns on a minute chart.
   const vwapShown = indicators.vwap && timeframe.endsWith("m");
   const vrvpStyle = useChartStore((s) => s.vrvpStyle);
-  const keyLevelsCfg = useChartStore((s) => s.keyLevels);
-  /** Daily/4h/monthly candles from the exchange, so the levels don't depend on
-   *  how much history the chart's timeframe has loaded. */
-  const keyLevelSources = useKeyLevelSources(symbol, indicators.keylevels);
+  const keyLevelsStored = useChartStore((s) => s.keyLevels);
+  // Configs saved before a section (e.g. sessions) existed arrive without it.
+  const keyLevelsCfg = useMemo(() => withKeyLevelDefaults(keyLevelsStored), [keyLevelsStored]);
+  const sessionLevelsOn = Object.values(keyLevelsCfg.sessions).some((x) => x.curr || x.prev);
+  /** Daily/4h/monthly (and 15m for sessions) candles from the exchange, so the
+   *  levels don't depend on how much history the chart's timeframe has loaded. */
+  const keyLevelSources = useKeyLevelSources(symbol, indicators.keylevels, sessionLevelsOn);
   const keyLevelSourcesRef = useRef(keyLevelSources);
   keyLevelSourcesRef.current = keyLevelSources;
   const chartColors = useChartStore((s) => s.chartColors);
@@ -1981,7 +1985,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
         }
         // Open Key Levels settings if click is near a key level line (within 8px)
         if (state.indicators.keylevels && !state.hidden.keylevels && candleSeriesRef.current) {
-          const levels = computeKeyLevels(candlesRef.current, state.keyLevels, keyLevelSourcesRef.current, timeframeToSeconds(timeframeRef.current));
+          const levels = computeKeyLevels(candlesRef.current, withKeyLevelDefaults(state.keyLevels), keyLevelSourcesRef.current, timeframeToSeconds(timeframeRef.current));
           for (const lvl of levels) {
             const yCoord = candleSeriesRef.current.priceToCoordinate(lvl.price);
             if (yCoord !== null && Math.abs((yCoord as number) - relY) <= 8) {
