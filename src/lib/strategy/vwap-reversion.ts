@@ -237,6 +237,8 @@ export interface Params {
   pdbBodyAtr: number;
   /** Reversion confirmation: the close must be back past this band at most (e.g. 2: a leg to band 3 still needs a close past band 2; 0 = the deepest band reached). */
   confirmBand: number;
+  /** AMD and PDH/PDL sweep: the reclaim close must sit at least this many ATR(14) back past the level (0 = any close back). */
+  reclaimAtr: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -331,6 +333,7 @@ export const DEFAULT_PARAMS: Params = {
   pdrNearStop: "bar",
   pdbBodyAtr: 0,
   confirmBand: 0,
+  reclaimAtr: 0,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -1005,7 +1008,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
           if (pd.upStart < 0) pd.upStart = i;
           pd.upExt = Number.isNaN(pd.upExt) ? b.h : Math.max(pd.upExt, b.h);
         }
-        if (pd.upStart >= 0 && b.c < pdh) {
+        if (pd.upStart >= 0 && b.c < pdh - P.reclaimAtr * (atr[i - 1] || 0)) {
           pd.upDone = true;
           if (ok && vwap[i] < b.c) {
             signals++;
@@ -1019,7 +1022,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
           if (pd.dnStart < 0) pd.dnStart = i;
           pd.dnExt = Number.isNaN(pd.dnExt) ? b.l : Math.min(pd.dnExt, b.l);
         }
-        if (pd.dnStart >= 0 && b.c > pdl) {
+        if (pd.dnStart >= 0 && b.c > pdl + P.reclaimAtr * (atr[i - 1] || 0)) {
           pd.dnDone = true;
           if (ok && vwap[i] > b.c) {
             signals++;
@@ -1063,7 +1066,8 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
               pv.ext = far;
             } else continue;
           } else if ((far - pv.ext) * (long ? 1 : -1) < 0) pv.ext = far;
-          const back = long ? b.c > pv.px : b.c < pv.px;
+          const m = P.reclaimAtr * (atr[i - 1] || 0);
+          const back = long ? b.c > pv.px + m : b.c < pv.px - m;
           if (!back) {
             if (i - pv.swept >= P.amdWait) list.splice(q, 1);
             continue;

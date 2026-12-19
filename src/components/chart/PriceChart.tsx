@@ -340,6 +340,14 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   // Full candle array snapshot captured when bar replay starts (candlesRef holds
   // the truncated slice while replay is active).
   const replayFullRef = useRef<Candle[]>([]);
+  /*
+   * The frame a day session asked for (a backtest trade from its signal to its
+   * exit), applied by the slice render itself right after it draws that
+   * session's candles. Setting it from the load two frames later lost the race
+   * about half the time: the slice could land after the range, and the chart
+   * then kept an older view.
+   */
+  const replayFrameRef = useRef<{ full: Candle[]; range: { from: number; to: number } } | null>(null);
   const savedPaneHeightsRef = useRef<number[]>([]);
   /** Previous `subPanesHidden`, so the collapse effect can tell a real
    *  transition from a re-run caused by an indicator being toggled. */
@@ -4877,6 +4885,19 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       lastRendered = cursorIndex;
       lastFull = full;
       applyReplayCandles(full.slice(0, Math.min(cursorIndex + 1, full.length)));
+      // A new session's own frame, right after its candles are drawn, and once
+      // more on the next frames in case anything settles the view after them.
+      const frame = replayFrameRef.current;
+      if (frame && frame.full === full) {
+        replayFrameRef.current = null;
+        const ts = chartRef.current?.timeScale();
+        ts?.setVisibleLogicalRange(frame.range);
+        requestAnimationFrame(() => {
+          chartRef.current?.timeScale().setVisibleLogicalRange(frame.range);
+          requestAnimationFrame(() => chartRef.current?.timeScale().setVisibleLogicalRange(frame.range));
+        });
+        return;
+      }
       // Never move the viewport on the initial pick — later candles just vanish
       // in place. Once advancing, follow the right edge only when the cursor
       // scrolls off (so panning back to inspect stays free).
@@ -4972,12 +4993,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           fA >= 0 && fB >= fA
             ? { from: fA - 40, to: fB + Math.max(12, Math.round((fB - fA) * 0.3)) }
             : { from: idx - Math.max(60, barsInWindow), to: idx + barsInWindow + 4 };
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            if (cancelled) return;
-            chartRef.current?.timeScale().setVisibleLogicalRange(range);
-          }),
-        );
+        // The slice render applies it once this array is on the chart.
+        replayFrameRef.current = { full: arr, range };
       } catch (e) {
         if (cancelled) return;
         console.error("Session load failed:", e);
