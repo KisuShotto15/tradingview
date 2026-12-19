@@ -233,6 +233,8 @@ export interface Params {
   pdrNearAtr: number;
   /** "Near" stop: past the rejection bar's extreme, or past the level itself. */
   pdrNearStop: "bar" | "level";
+  /** Breakout acceleration: the breaking bar's body, the trade's way, at least this many ATR(14) (0 = off). */
+  pdbBodyAtr: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -325,6 +327,7 @@ export const DEFAULT_PARAMS: Params = {
   pdrMode: "sweep",
   pdrNearAtr: 0.25,
   pdrNearStop: "bar",
+  pdbBodyAtr: 0,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -959,13 +962,14 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       // Breakout: the first close past the level, from a close inside it.
       if (P.pdrMode === "breakout" && ok) {
         const pc = bars[i - 1].c;
-        if (pdh !== undefined && !pd.upNear && pc <= pdh && b.c > pdh) {
+        const body = P.pdbBodyAtr * (atr[i - 1] || 0);
+        if (pdh !== undefined && !pd.upNear && pc <= pdh && b.c > pdh && b.c - b.o >= body) {
           pd.upNear = true;
           signals++;
           const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.l, extremeBar: i, depth: 0 };
           enter({ side: "long", ep, reentryIdx: i, rsiAtReentry: rsi[i], crossIdx: i, divergence: false, kind: "pdb" }, i);
         }
-        if (pdl !== undefined && !pd.dnNear && pc >= pdl && b.c < pdl) {
+        if (pdl !== undefined && !pd.dnNear && pc >= pdl && b.c < pdl && b.o - b.c >= body) {
           pd.dnNear = true;
           signals++;
           const ep: Episode = { start: i, minRsi: rsi[i], extremeIdx: i, extreme: b.h, extremeBar: i, depth: 0 };
