@@ -1230,6 +1230,7 @@ function KeyLevelsSettings() {
 
       <KLGroup title="Daily" color={kl.daily.color} onColor={(c) => patch("daily", { color: c })}>
         <KLCheck label="Daily Open" checked={kl.daily.open} onChange={(v) => patch("daily", { open: v })} />
+        <KLCheck label="Today H/L from 00:00 UTC (DH/DL)" checked={kl.daily.currHL} onChange={(v) => patch("daily", { currHL: v })} />
         <KLCheck label="Previous Daily Open" checked={kl.daily.prevOpen} onChange={(v) => patch("daily", { prevOpen: v })} />
         <KLCheck label="Previous H/L (PDH/PDL)" checked={kl.daily.prevHL} onChange={(v) => patch("daily", { prevHL: v })} />
         <KLCheck label="Previous Mid" checked={kl.daily.prevMid} onChange={(v) => patch("daily", { prevMid: v })} />

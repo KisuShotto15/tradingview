@@ -9,7 +9,7 @@ const ALL: KeyLevelsConfig = {
   textSize: "Medium",
   lineWidth: "Small",
   alwaysShow: false,
-  daily:     { open: true, prevOpen: true, prevHL: true, prevMid: true, color: "#1" },
+  daily:     { open: true, currHL: true, prevOpen: true, prevHL: true, prevMid: true, color: "#1" },
   monday:    { range: true, mid: true, color: "#2" },
   weekly:    { open: true, prevOpen: true, prevHL: true, prevMid: true, color: "#3" },
   monthly:   { open: true, prevOpen: true, prevHL: true, prevMid: true, color: "#4" },
@@ -84,7 +84,7 @@ describe("computeKeyLevels", () => {
   it("gives the same levels on every timeframe with the exchange's HTF candles", () => {
     // The truth: every level from the full 1m history, no sources needed.
     const truth = asMap(computeKeyLevels(M1, ALL, undefined, 60));
-    expect(Object.keys(truth).length).toBe(32);
+    expect(Object.keys(truth).length).toBe(34);
     for (const [tf, sec] of Object.entries(TF)) {
       const chart = series[tf].slice(-1000); // what the chart loads
       const got = asMap(computeKeyLevels(chart, ALL, sources, sec));
@@ -202,10 +202,20 @@ describe("session levels", () => {
     delete old.sessions;
     const cfg = withKeyLevelDefaults(old);
     expect(cfg.sessions.newYork.start).toBe("08:00");
+    expect(cfg.sessions.newYork.curr).toBe(false);
     expect(cfg.daily.prevHL).toBe(true);
-    const labels = computeKeyLevels(series["15m"].slice(-1000), cfg, { ...sources, intraday }, 900).map((l) => l.label);
-    expect(labels.includes("NYH")).toBe(true);
-    expect(labels.includes("PNYH")).toBe(false);
+  });
+
+  it("a config saved before today's H/L turns it on and the sessions off", () => {
+    const { currHL: _drop, ...dailyOld } = ALL.daily;
+    void _drop;
+    const old = { ...ALL, daily: dailyOld, sessions: SESS_ALL } as unknown as Partial<KeyLevelsConfig>;
+    const cfg = withKeyLevelDefaults(old);
+    expect(cfg.daily.currHL).toBe(true);
+    expect(cfg.sessions.asia.curr).toBe(false);
+    expect(cfg.sessions.asia.prev).toBe(true); // only the default it replaced is switched off
+    const again = withKeyLevelDefaults({ ...cfg, sessions: SESS_ALL });
+    expect(again.sessions.london.curr).toBe(true); // a later choice is kept
   });
 
   it("draw nothing for a session with an invalid time", () => {
@@ -213,5 +223,19 @@ describe("session levels", () => {
     const got = asMap(computeSessionLevels(M1.slice(-1000), bad, intraday, 60));
     expect(got.AsiaH).toBe(undefined);
     expect(typeof got.LonH).toBe("number");
+  });
+});
+
+describe("today's high and low", () => {
+  it("run from 00:00 UTC to now on every timeframe up to 4h", () => {
+    const from = Date.UTC(2026, 11, 14) / 1000;
+    const r = range(from, NOW + 60);
+    for (const [tf, sec] of Object.entries(TF)) {
+      if (sec > 14400) continue;
+      const lv = computeKeyLevels(series[tf].slice(-1000), ALL, sources, sec);
+      const got = asMap(lv);
+      expect(`${tf} ${got.DH} ${got.DL}`).toBe(`${tf} ${r.h} ${r.l}`);
+      expect(lv.find((l) => l.label === "DH")!.startTime).toBe(from);
+    }
   });
 });

@@ -199,6 +199,10 @@ export function computeKeyLevels(
     if (cfg.daily.open) {
       out.push({ price: d.curr.open, startTime: d.curr.startTime, label: "DO", color: cfg.daily.color, tooltip: "Daily Open" });
     }
+    if (cfg.daily.currHL) {
+      out.push({ price: d.curr.high, startTime: d.curr.startTime, label: "DH", color: cfg.daily.color, tooltip: "Day High (since 00:00 UTC)" });
+      out.push({ price: d.curr.low,  startTime: d.curr.startTime, label: "DL", color: cfg.daily.color, tooltip: "Day Low (since 00:00 UTC)" });
+    }
   }
   if (d.prev) {
     if (cfg.daily.prevOpen) out.push({ price: d.prev.open, startTime: d.prev.startTime, label: "PDO", color: cfg.daily.color, tooltip: "Previous Daily Open" });

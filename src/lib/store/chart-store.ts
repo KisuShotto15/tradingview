@@ -163,7 +163,8 @@ export interface KeyLevelsConfig {
   lineWidth: "Small" | "Medium" | "Large";
   alwaysShow: boolean;
 
-  daily:     { open: boolean; prevOpen: boolean; prevHL: boolean; prevMid: boolean; color: string };
+  /** currHL: today's high and low since 00:00 UTC (the VWAP reset), still forming. */
+  daily:     { open: boolean; currHL: boolean; prevOpen: boolean; prevHL: boolean; prevMid: boolean; color: string };
   monday:    { range: boolean; mid: boolean; color: string };
   weekly:    { open: boolean; prevOpen: boolean; prevHL: boolean; prevMid: boolean; color: string };
   monthly:   { open: boolean; prevOpen: boolean; prevHL: boolean; prevMid: boolean; color: string };
@@ -192,9 +193,9 @@ export interface KeyLevelSessions {
 }
 
 export const DEFAULT_KEY_LEVEL_SESSIONS: KeyLevelSessions = {
-  asia:    { curr: true, prev: false, start: "20:00", end: "03:00", color: "#ce93d8" },
-  london:  { curr: true, prev: false, start: "03:00", end: "08:00", color: "#4fc3f7" },
-  newYork: { curr: true, prev: false, start: "08:00", end: "16:00", color: "#ffb74d" },
+  asia:    { curr: false, prev: false, start: "20:00", end: "03:00", color: "#ce93d8" },
+  london:  { curr: false, prev: false, start: "03:00", end: "08:00", color: "#4fc3f7" },
+  newYork: { curr: false, prev: false, start: "08:00", end: "16:00", color: "#ffb74d" },
 };
 
 /**
@@ -203,8 +204,15 @@ export const DEFAULT_KEY_LEVEL_SESSIONS: KeyLevelSessions = {
  * the store hands them over whole, so every reader goes through this.
  */
 export function withKeyLevelDefaults(cfg: Partial<KeyLevelsConfig> | undefined): KeyLevelsConfig {
-  const c = (cfg ?? {}) as Partial<KeyLevelsConfig>;
-  const s = (c.sessions ?? {}) as Partial<KeyLevelSessions>;
+  let c = (cfg ?? {}) as Partial<KeyLevelsConfig>;
+  let s = (c.sessions ?? {}) as Partial<KeyLevelSessions>;
+  // Saved before "today's high/low" existed (19-Dec-2026): turn it on and the
+  // session highs/lows off, which it replaced as the default.
+  if (c.daily && (c.daily as Partial<KeyLevelsConfig["daily"]>).currHL === undefined) {
+    c = { ...c, daily: { ...c.daily, currHL: true } };
+    const off = <T extends object>(x: T | undefined) => (x ? { ...x, curr: false } : x);
+    s = { asia: off(s.asia), london: off(s.london), newYork: off(s.newYork) } as Partial<KeyLevelSessions>;
+  }
   return {
     ...DEFAULT_KEY_LEVELS,
     ...c,
@@ -228,7 +236,7 @@ export const DEFAULT_KEY_LEVELS: KeyLevelsConfig = {
   textSize: "Medium",
   lineWidth: "Small",
   alwaysShow: false,
-  daily:     { open: true,  prevOpen: false, prevHL: false, prevMid: false, color: "#08bcd4" },
+  daily:     { open: true,  currHL: true, prevOpen: false, prevHL: false, prevMid: false, color: "#08bcd4" },
   monday:    { range: true,  mid: true,                                     color: "#ffffff" },
   weekly:    { open: true,  prevOpen: true,  prevHL: true,  prevMid: true,  color: "#ffeb3b" },
   monthly:   { open: true,  prevOpen: true,  prevHL: true,  prevMid: true,  color: "#26a69a" },
