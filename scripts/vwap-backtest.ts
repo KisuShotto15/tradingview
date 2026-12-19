@@ -7,46 +7,50 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { DEFAULT_PARAMS, runBacktest, toBars5, type M1, type Params, type Trade } from "@/lib/strategy/vwap-reversion";
+import { DEFAULT_PARAMS, alignBars, runBacktest, toBars5, type M1, type Params, type Trade } from "@/lib/strategy/vwap-reversion";
 import { groupBy, summarize } from "@/lib/strategy/stats";
 
 const dir = process.argv[2];
 const outFile = process.argv[3] || "public/backtest/vwap-reversion.json";
 if (!dir) throw new Error("Falta la carpeta de datos");
 
-const files = fs.readdirSync(path.join(dir, "1m")).filter((f) => f.endsWith(".csv.gz")).sort();
-const T: number[] = [];
-const O: number[] = [];
-const H: number[] = [];
-const L: number[] = [];
-const C: number[] = [];
-const V: number[] = [];
-let last = -1;
-for (const f of files) {
-  const txt = zlib.gunzipSync(fs.readFileSync(path.join(dir, "1m", f))).toString();
-  for (const line of txt.split("\n")) {
-    if (!line) continue;
-    const p = line.split(",");
-    const t = Math.floor(Number(p[0]) / 1000);
-    if (t <= last) continue;
-    last = t;
-    T.push(t);
-    O.push(+p[1]);
-    H.push(+p[2]);
-    L.push(+p[3]);
-    C.push(+p[4]);
-    V.push(+p[5]);
+function loadM1(d: string) {
+  const files = fs.readdirSync(path.join(d, "1m")).filter((f) => f.endsWith(".csv.gz")).sort();
+  const T: number[] = [];
+  const O: number[] = [];
+  const H: number[] = [];
+  const L: number[] = [];
+  const C: number[] = [];
+  const V: number[] = [];
+  let last = -1;
+  for (const f of files) {
+    const txt = zlib.gunzipSync(fs.readFileSync(path.join(d, "1m", f))).toString();
+    for (const line of txt.split("\n")) {
+      if (!line) continue;
+      const p = line.split(",");
+      const t = Math.floor(Number(p[0]) / 1000);
+      if (t <= last) continue;
+      last = t;
+      T.push(t);
+      O.push(+p[1]);
+      H.push(+p[2]);
+      L.push(+p[3]);
+      C.push(+p[4]);
+      V.push(+p[5]);
+    }
   }
+  const m1: M1 = {
+    t: Int32Array.from(T),
+    o: Float64Array.from(O),
+    h: Float64Array.from(H),
+    l: Float64Array.from(L),
+    c: Float64Array.from(C),
+    v: Float64Array.from(V),
+    length: T.length,
+  };
+  return { T, m: m1 };
 }
-const m: M1 = {
-  t: Int32Array.from(T),
-  o: Float64Array.from(O),
-  h: Float64Array.from(H),
-  l: Float64Array.from(L),
-  c: Float64Array.from(C),
-  v: Float64Array.from(V),
-  length: T.length,
-};
+const { T, m } = loadM1(dir);
 const readFunding = (name: string): [number, number][] =>
   fs.existsSync(path.join(dir, name))
     ? fs
@@ -81,6 +85,15 @@ const ct = meta.contract;
 const TICK = ct && ct.priceEndStep > 0 ? ct.priceEndStep / 10 ** ct.pricePlace : 0.1;
 const MIN_SIZE = ct && ct.minTradeNum > 0 ? ct.minTradeNum : 0.001;
 const runSym = (p: Partial<Params>) => runBacktest(m, bars, funding, { tick: TICK, ...p });
+// SIGNAL_DIR: another exchange's data (Binance) to read the signals from, traded at this data's
+// prices (Bitget). Variants marked signal "binance" need it; PROBE_CROSS=1 runs the probes that way.
+const SIGNAL_DIR = process.env.SIGNAL_DIR;
+const sig = SIGNAL_DIR ? (() => { const x = loadM1(SIGNAL_DIR); const b = toBars5(x.m); return { m: x.m, bars: b, exec: { m, bars: alignBars(b, bars) } }; })() : null;
+const runCross = (p: Partial<Params>) => {
+  if (!sig) throw new Error("Falta SIGNAL_DIR");
+  return runBacktest(sig.m, sig.bars, funding, { tick: TICK, ...p }, sig.exec);
+};
+const runProbe = process.env.PROBE_CROSS ? runCross : runSym;
 console.log(`${SYMBOL}: tick ${TICK}, orden mínima ${MIN_SIZE}`);
 function report(trades: Trade[]) {
   const start = trades.length ? trades[0].equityAfter - trades[0].pnl : DEFAULT_PARAMS.startEquity;
@@ -90,7 +103,7 @@ function report(trades: Trade[]) {
 // Grouped by setup. Each setup shows its current version and the one it replaced: a new change
 // moves current to previous (give the old key as an alias so saved links keep working).
 // "Combined" is the strategy as traded (reversion + momentum); AMD is measured on its own.
-type VariantDef = { key: string; label: string; setup: "combined" | "reversion" | "momentum" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout"; version: "current" | "previous"; note?: string; aliases?: string[]; params: Partial<Params> };
+type VariantDef = { key: string; label: string; setup: "combined" | "reversion" | "momentum" | "amd" | "pd_reject" | "pd_sweep" | "pd_breakout"; version: "current" | "previous" | "binance_signal"; note?: string; aliases?: string[]; signal?: "binance"; params: Partial<Params> };
 const CUR_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip", bandJumpOpen: true, noAgainstBars: 3, rejectBand1: 2, rejectAction: "close" };
 const PREV_RULES: Partial<Params> = { exitMode: "dynamic", minDepth: 3, minRR: 1.5, beOffsetPct: 0.0013, hlTarget: "days", hlDays: 6, hlPick: "valid", hlNone: "skip" };
 const PREV_NOTE = "A band jump also counted with only the wick under the line, entries right after a strong bar against the trade were taken, and a momentum trade had no exit for being rejected at the next band.";
@@ -104,11 +117,19 @@ const variants: VariantDef[] = [
   { key: "amd-current", label: "Current", setup: "amd", version: "current", note: "AMD (low sweep and reclaim), measured on its own and not part of the strategy. A structure low under the VWAP (the lowest bar of 12 bars on each side, 1 hour) is traded through and a 5-minute bar closes back over it within 6 bars; entry at that close, stop 0.1% past the sweep's low, stopping volume between the structure low and the reclaim. Targets, 1.5R minimum and break even as in the reversion. Shorts are the mirror with a structure high over the VWAP. The reclaim close has to sit at least 0.5 ATR(14) back past the structure level, so a close almost at the level (no clear rejection) does not count.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, amd: true, amdPivot: 12, amdNeedVol: true, reclaimAtr: 0.5 } },
   { key: "amd-previous", label: "Previous", setup: "amd", version: "previous", note: "Any close back over the structure low counted as the reclaim, however close to it.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, amd: true, amdPivot: 12, amdNeedVol: true } },
   { key: "pdrej-current", label: "Current", setup: "pd_reject", version: "current", note: "Range days only (the last 10 daily closes moved on net less than 30% of the path they travelled). Price comes within 1 ATR(14) of the previous UTC day's high without taking it (the high not broken earlier that day) and the 5-minute bar closes down; short at that close, stop 0.1% past the bar's high. Target band 1, then the VWAP if it breaks band 1; no minimum R:R, since band 1 is usually under 1R away. Once per side per day; longs are the mirror at the previous day's low. Measured on its own, not part of the strategy.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "near", pdrNearAtr: 1, pdrMinRR: 0 } },
-  { key: "pdsweep-current", label: "Current", setup: "pd_sweep", version: "current", note: "Range days only. Price takes the previous UTC day's high; bars that close over it are not entered, and the short is the first 5-minute close back under it. Stop 0.1% past the day's high since the break. Target band 1, then the VWAP if it breaks band 1; no minimum R:R. Once per side per day; longs are the mirror at the previous day's low. Measured on its own, not part of the strategy. The close back has to sit at least 0.5 ATR(14) past the level, so a close almost at it (no clear rejection) does not count.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "sweep", pdrMinRR: 0, reclaimAtr: 0.5 } },
-  { key: "pdsweep-previous", label: "Previous", setup: "pd_sweep", version: "previous", note: "Any close back under the previous day's high counted, however close to it.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "sweep", pdrMinRR: 0 } },
-  { key: "pdbreak-current", label: "Current", setup: "pd_breakout", version: "current", note: "Range days only. Long on the first 5-minute close over the previous UTC day's high, coming from a close under it, when that bar accelerates: a body the trade's way of at least 1.5 ATR(14) (short on the first close under the previous day's low, same body). Stop and exits as the momentum entries: stop past the lowest low of the last 8 bars, targets at the bands or day highs at least 1.5R away, break even at +1R, close after 2 rejections at the next band. Once per side per day. Measured on its own, not part of the strategy.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "breakout", pdbBodyAtr: 1.5 } },
-  { key: "pdbreak-previous", label: "Previous", setup: "pd_breakout", version: "previous", note: "Without the acceleration: any first 5-minute close past the previous day's high or low counted, whatever its body.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "breakout" } },
+  { key: "pdsweep-current", label: "Current", setup: "pd_sweep", version: "current", note: "Range days only. Price takes the previous UTC day's high; bars that close over it are not entered, and the short is the first 5-minute close back under it. Stop 0.1% past the day's high since the break. Target band 1, then the VWAP if it breaks band 1; no minimum R:R. Once per side per day; longs are the mirror at the previous day's low. Measured on its own, not part of the strategy. Back to this version on 19 Dec: the clear-rejection rule did not improve BTC on Binance candles.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "sweep", pdrMinRR: 0 } },
+  { key: "pdsweep-previous", label: "Previous", setup: "pd_sweep", version: "previous", note: "Discarded: the close back had to sit at least 0.5 ATR(14) past the level (clear rejection). It improved BTC on Bitget candles but not on Binance's.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "sweep", pdrMinRR: 0, reclaimAtr: 0.5 } },
+  { key: "pdbreak-current", label: "Current", setup: "pd_breakout", version: "current", note: "Range days only. Long on the first 5-minute close over the previous UTC day's high, coming from a close under it (short on the first close under the previous day's low), whatever its body. Stop and exits as the momentum entries: stop past the lowest low of the last 8 bars, targets at the bands or day highs at least 1.5R away, break even at +1R, close after 2 rejections at the next band. Once per side per day. Measured on its own, not part of the strategy. Back to this version on 19 Dec: the acceleration rule did not improve BTC on Binance candles.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "breakout" } },
+  { key: "pdbreak-previous", label: "Previous", setup: "pd_breakout", version: "previous", note: "Discarded: the breaking bar needed a body the trade's way of at least 1.5 ATR(14) (acceleration). It improved BTC on Bitget candles but not on Binance's.", params: { ...CUR_RULES, impulse: "off", reversionOff: true, pdr: true, pdrMode: "breakout", pdbBodyAtr: 1.5 } },
 ];
+// Signal on Binance, trade on Bitget: each main setup's current rules read on the Binance chart and
+// traded at Bitget's prices, shown as a third version beside current and previous.
+const BSIG_NOTE = "Signal on Binance, trade on Bitget: the current rules read on the Binance BTCUSDT.P chart (VWAP, bands, RSI, stochastic, stopping volume, structure, and the stop and target levels), with the trade filled and managed at Bitget BTCUSDT.P prices. Entry at Bitget's close of the signal bar; the stop and targets sit at the Binance chart's levels and fill when Bitget's price reaches them; exits on a close (lost band, rejection) are decided by the Binance close and filled at Bitget's close. Bitget fees and funding.";
+for (const k of ["current", "rev-current", "mom-current", "amd-current"]) {
+  const v = variants.find((x) => x.key === k)!;
+  const at = variants.findIndex((x) => x.setup === v.setup && x.version === "previous");
+  variants.splice(at + 1, 0, { ...v, key: k === "current" ? "current-bsig" : k.replace("-current", "-bsig"), label: "Binance signal", version: "binance_signal", signal: "binance", aliases: undefined, note: BSIG_NOTE });
+}
 // Printed only: other ATR limits, to see whether any of them helps.
 // Printed only. Each change alone against the previous version, then together.
 // Printed only: the day-high/low target against the fixed 2R, by how many past days it looks at.
@@ -178,13 +199,14 @@ function accountLife(trades: Trade[], start: number) {
 
 // ONLY_VARIANTS=a,b runs just those (e.g. the Binance run that merge-variant.mjs adds to the report).
 const only = process.env.ONLY_VARIANTS?.split(",");
-for (const v of process.env.PROBE_ONLY ? [] : variants.filter((x) => !only || only.includes(x.key))) {
-  const res = runSym(v.params);
+for (const v of process.env.PROBE_ONLY ? [] : variants.filter((x) => (!only || only.includes(x.key)) && (!x.signal || sig))) {
+  const run = v.signal ? runCross : runSym;
+  const res = run(v.params);
   const all = res.trades;
   const ins = all.filter((t) => t.entryTime < cut);
   const oos = all.filter((t) => t.entryTime >= cut);
   // The same signals with no risk gates, to see what the rules themselves change.
-  const free = runSym({ ...v.params, riskGates: false });
+  const free = run({ ...v.params, riskGates: false });
   const skips: Record<string, number> = {};
   for (const s of res.skipped) skips[s.why] = (skips[s.why] || 0) + 1;
   const s = report(all);
@@ -200,6 +222,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants.filter((x) => !only || on
     setup: v.setup,
     version: v.version,
     symbol: CHART_SYMBOL,
+    ...(v.signal ? { signal: "BTCUSDT.P" } : {}),
     ...(v.note ? { note: v.note } : {}),
     ...(v.aliases ? { aliases: v.aliases } : {}),
     exitMode: v.params.exitMode,
@@ -228,7 +251,7 @@ for (const v of process.env.PROBE_ONLY ? [] : variants.filter((x) => !only || on
 }
 
 for (const pr of probes) {
-  const all = runSym(pr.params).trades;
+  const all = runProbe(pr.params).trades;
   const inn = all.filter((t) => t.entryTime < cut);
   const s = report(inn);
   const yrs = [2022, 2023, 2024, 2025].map((y) => { const x = inn.filter((t) => new Date(t.entryTime * 1000).getUTCFullYear() === y); return `${y} ${x.length}/${x.reduce((a, t) => a + t.r, 0).toFixed(1)}R`; }).join(" ");

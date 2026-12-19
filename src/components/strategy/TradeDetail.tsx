@@ -39,6 +39,13 @@ export function TradeDetail({
         <span className={cn("ml-auto text-sm font-semibold tabular-nums", rTone(t.r))}>{fmtR(t.r)}</span>
       </div>
 
+      {t.signalClose != null && (
+        <Block title="Signal">
+          <Line k="Read on" v="Binance BTCUSDT.P chart" />
+          <Line k="Binance close" v={`${formatPrice(t.signalClose)}, filled at ${formatPrice(t.entry)} on Bitget`} />
+        </Block>
+      )}
+
       <Block title="Why it entered">
         {t.entryKind === "pdn" || t.entryKind === "pdr" || t.entryKind === "pdb" ? (
           <>

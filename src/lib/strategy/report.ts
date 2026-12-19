@@ -37,9 +37,11 @@ export interface VariantReport {
   group?: "main" | "more";
   /** The setup this rule tests and which of its versions it is. Missing in older reports (all "combined"). */
   setup?: SetupKey;
-  version?: "current" | "previous";
+  version?: "current" | "previous" | "binance_signal";
   /** Chart the trades open on, when it is not the report's own (e.g. a run on Binance data). */
   symbol?: string;
+  /** The chart the signals were read on, when it is not the one the trades open on (signal on Binance, trade on Bitget). */
+  signal?: string;
   /** One line on what the rule does. */
   note?: string;
   /** Older keys that saved links may still use. */

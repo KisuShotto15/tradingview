@@ -387,6 +387,8 @@ export interface Trade {
   structTime?: number;
   /** Reversion: the band the confirming close had to get back past. */
   confirmBand?: number;
+  /** When the signal came from another exchange's chart: that chart's close at the entry bar. */
+  signalClose?: number;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -651,7 +653,32 @@ interface Candidate {
 
 const LEVEL_NAMES = ["-2", "-1", "VWAP"];
 
-export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], params: Partial<Params> = {}): RunResult {
+/**
+ * Prices to trade at when the signal comes from another exchange's chart: that exchange's
+ * 1-minute data and its 5-minute bars, one per signal bar and at the same time.
+ */
+export interface ExecData {
+  m: M1;
+  bars: Bar5[];
+}
+
+/** The execution venue's bars lined up with the signal bars; a missing bar repeats the last close with no minutes. */
+export function alignBars(signal: Bar5[], exec: Bar5[]): Bar5[] {
+  const at = new Map<number, Bar5>();
+  for (const b of exec) at.set(b.t, b);
+  const out: Bar5[] = [];
+  let prev: Bar5 | null = null;
+  for (const s of signal) {
+    const b = at.get(s.t);
+    if (b) prev = b;
+    const c = prev ? prev.c : s.c;
+    const m0 = prev ? prev.m1 : 0;
+    out.push(b ?? { t: s.t, o: c, h: c, l: c, c, v: 0, m0, m1: m0 });
+  }
+  return out;
+}
+
+export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], params: Partial<Params> = {}, exec: ExecData | null = null): RunResult {
   const P: Params = { ...DEFAULT_PARAMS, ...params };
   const n = bars.length;
   const closes = new Float64Array(n);
@@ -780,7 +807,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
       if (dayTrades >= P.maxTradesPerDay) { skip("max_trades"); return; }
       if (entryAt - lastLossExit < P.pauseAfterLossSec) { skip("pause"); return; }
     }
-    const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1, hl);
+    const tr = simulate(c, i, P, m, bars, vwap, sd, rsi, atr, fundT, funding, equity, trades.length + 1, hl, exec);
     if (typeof tr === "string") {
       skip(tr);
       return;
@@ -1129,14 +1156,19 @@ function simulate(
   equity: number,
   id: number,
   hl: DayLevels | null = null,
+  exec: ExecData | null = null,
 ): Trade | string {
+  // Levels (stop, bands, targets) and close-based exits read the signal chart; fills, intrabar
+  // stops and targets, and the closing prices come from the execution venue's own candles.
+  const xb = exec ? exec.bars : bars;
+  const xm = exec ? exec.m : m;
   const long = c.side === "long";
   const dir = long ? 1 : -1;
   // Momentum entries (VWAP break, band jump) have their own stop and exits; AMD exits like the reversion.
   const mom = !!c.kind && c.kind !== "amd" && c.kind !== "pdr" && c.kind !== "pdn";
   const minRR = c.kind === "amd" && P.amdMinRR >= 0 ? P.amdMinRR : (c.kind === "pdr" || c.kind === "pdn" || c.kind === "pdb") && P.pdrMinRR >= 0 ? P.pdrMinRR : P.minRR;
   const eb = bars[ei];
-  const planned = eb.c;
+  const planned = xb[ei].c;
   const entry = planned * (1 + dir * P.slippage);
   let ext = c.ep.extreme;
   if (P.stopSwingBars > 0 && (P.stopSwingFor === "all" || mom)) {
@@ -1279,18 +1311,19 @@ function simulate(
 
   outer: for (let k = ei + 1; k < bars.length; k++) {
     const bk = bars[k];
+    const xk = xb[k];
     // Resting limit: fixed target, or the VWAP once it is the target (priced at the last close).
     const limit = mode === "fixed" ? fixedTp : tIdx === 2 ? vwap[lk(k - 1)] : NaN;
-    for (let q = bk.m0; q < bk.m1; q++) {
-      const hi = m.h[q];
-      const lo = m.l[q];
+    for (let q = xk.m0; q < xk.m1; q++) {
+      const hi = xm.h[q];
+      const lo = xm.l[q];
       const adverse = long ? lo : hi;
       const fav = long ? hi : lo;
       if ((adverse - live) * dir <= 0) {
-        const op = m.o[q];
+        const op = xm.o[q];
         exit = (op - live) * dir < 0 ? op : live;
         exit *= 1 - dir * P.slippage;
-        exitTime = m.t[q] + 60;
+        exitTime = xm.t[q] + 60;
         reason = beTime ? "breakeven" : "stop";
         if (long ? lo < worst : hi > worst) worst = long ? lo : hi;
         break outer;
@@ -1299,7 +1332,7 @@ function simulate(
       if (!Number.isNaN(limit) && (fav - limit) * dir >= 0) {
         if (long ? limit > best : limit < best) best = limit;
         exit = limit;
-        exitTime = m.t[q] + 60;
+        exitTime = xm.t[q] + 60;
         reason = "target";
         maker = true;
         break outer;
@@ -1308,11 +1341,12 @@ function simulate(
       // Reaching the trigger moves the stop from the next minute on: inside one
       // candle there is no telling whether the pullback came before the high.
       if (!beTime && !Number.isNaN(beTrigger) && (fav - beTrigger) * dir >= 0) {
-        beTime = m.t[q] + 60;
+        beTime = xm.t[q] + 60;
         live = beStop;
       }
     }
     const close = bk.c;
+    const fill = xk.c;
     const endOfDay = (bk.t + 300) % 86400 === 0;
     if (mom) {
       let out: ExitReason | null = null;
@@ -1343,7 +1377,7 @@ function simulate(
         } else rejCount = 0;
       }
       if (out) {
-        exit = close * (1 - dir * P.slippage);
+        exit = fill * (1 - dir * P.slippage);
         exitTime = bk.t + 300;
         reason = out;
         break;
@@ -1352,7 +1386,7 @@ function simulate(
     if (!holdDone && bk.t + 300 >= holdAt) {
       holdDone = true;
       if (P.holdAction === "close") {
-        exit = close * (1 - dir * P.slippage);
+        exit = fill * (1 - dir * P.slippage);
         exitTime = bk.t + 300;
         reason = "time_limit";
         break;
@@ -1385,21 +1419,21 @@ function simulate(
         out = "lost_level";
       }
       if (out) {
-        exit = close * (1 - dir * P.slippage);
+        exit = fill * (1 - dir * P.slippage);
         exitTime = bk.t + 300;
         reason = out;
         break;
       }
     }
     if (endOfDay && P.closeAtDayEnd) {
-      exit = close * (1 - dir * P.slippage);
+      exit = fill * (1 - dir * P.slippage);
       exitTime = bk.t + 300;
       reason = "day_end";
       break;
     }
   }
   if (!exitTime) {
-    const last = bars[bars.length - 1];
+    const last = xb[xb.length - 1];
     exit = last.c;
     exitTime = last.t + 300;
   }
@@ -1409,18 +1443,18 @@ function simulate(
   let boxEnd = exitTime;
   let boxHit: "target" | "stop" | "" = "";
   {
-    const lastK = Math.min(bars.length - 1, ei + 48);
+    const lastK = Math.min(xb.length - 1, ei + 48);
     scan: for (let k = ei + 1; k <= lastK; k++) {
-      for (let q = bars[k].m0; q < bars[k].m1; q++) {
-        if (((long ? m.l[q] : m.h[q]) - stop) * dir <= 0) boxHit = "stop";
-        else if (((long ? m.h[q] : m.l[q]) - target0) * dir >= 0) boxHit = "target";
+      for (let q = xb[k].m0; q < xb[k].m1; q++) {
+        if (((long ? xm.l[q] : xm.h[q]) - stop) * dir <= 0) boxHit = "stop";
+        else if (((long ? xm.h[q] : xm.l[q]) - target0) * dir >= 0) boxHit = "target";
         if (boxHit) {
-          boxEnd = Math.max(exitTime, m.t[q] + 60);
+          boxEnd = Math.max(exitTime, xm.t[q] + 60);
           break scan;
         }
       }
     }
-    if (!boxHit) boxEnd = Math.max(exitTime, bars[lastK].t + 300);
+    if (!boxHit) boxEnd = Math.max(exitTime, xb[lastK].t + 300);
   }
 
   const entryAt = eb.t + 300;
@@ -1480,6 +1514,7 @@ function simulate(
     equityAfter: round(equity + pnl, 4),
     nyHour: Math.floor(ny.minutes / 60),
     nyWeekday: ny.weekday,
+    ...(exec ? { signalClose: round(eb.c) } : {}),
   };
 }
 
