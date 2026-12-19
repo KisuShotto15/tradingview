@@ -235,6 +235,8 @@ export interface Params {
   pdrNearStop: "bar" | "level";
   /** Breakout acceleration: the breaking bar's body, the trade's way, at least this many ATR(14) (0 = off). */
   pdbBodyAtr: number;
+  /** Reversion confirmation: the close must be back past this band at most (e.g. 2: a leg to band 3 still needs a close past band 2; 0 = the deepest band reached). */
+  confirmBand: number;
   clippedTargetR: number; // 2
   tick: number;
   takerFee: number;
@@ -328,6 +330,7 @@ export const DEFAULT_PARAMS: Params = {
   pdrNearAtr: 0.25,
   pdrNearStop: "bar",
   pdbBodyAtr: 0,
+  confirmBand: 0,
   clippedTargetR: 2,
   tick: 0.1,
   // Bitget USDT-M futures, base tier.
@@ -379,6 +382,8 @@ export interface Trade {
   /** AMD only: the structure low (high for shorts) that was swept and taken back, and its bar. */
   structPrice?: number;
   structTime?: number;
+  /** Reversion: the band the confirming close had to get back past. */
+  confirmBand?: number;
   /** Price the first target sat at when the trade was opened. */
   target0: number;
   targetLevel0: string;
@@ -780,6 +785,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
     if (volAt >= 0) tr.stopVolTime = bars[volAt].t;
     tr.bandFrac = Math.round(bandFrac * 1000) / 1000;
     tr.entryKind = c.kind ?? "reversion";
+    if (!c.kind) tr.confirmBand = P.confirmBand > 0 ? Math.min(c.ep.depth, P.confirmBand) : c.ep.depth;
     if ((c.kind === "pdr" || c.kind === "pdn" || c.kind === "pdb") && dl) {
       const d = dl.day[i];
       const useHigh = c.kind === "pdb" ? c.side === "long" : c.side === "short";
@@ -903,7 +909,7 @@ export function runBacktest(m: M1, bars: Bar5[], funding: [number, number][], pa
         keep.push(p);
         continue;
       }
-      const k = c.ep.depth;
+      const k = P.confirmBand > 0 ? Math.min(c.ep.depth, P.confirmBand) : c.ep.depth;
       const band = c.side === "long" ? vwap[i] - k * sd[i] : vwap[i] + k * sd[i];
       const ok = c.side === "long" ? b.c > band : b.c < band;
       // Keep the leg's extreme up to date through the confirmation bars.

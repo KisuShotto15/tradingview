@@ -80,7 +80,7 @@ export function TradeDetail({
         <Line k="Stoch RSI cross" v={fmtTime(t.crossTime)} />
         <Line
           k="Confirmation"
-          v={entryRule === "confirm2" ? `2 closes back ${long ? "above" : "below"} ${band}` : `First close back ${long ? "above" : "below"} ${band}`}
+          v={entryRule === "confirm2" ? `2 closes back ${long ? "above" : "below"} ${band}` : `First close back ${long ? "above" : "below"} band ${t.confirmBand ?? t.depth}`}
         />
         <Line k="RSI divergence" v={t.divergence ? "Yes" : "No"} />
         {t.stopVolTime != null && <Line k="Stopping volume" v={`bar at ${fmtTime(t.stopVolTime)}`} />}
