@@ -59,7 +59,8 @@ test("VRVP draws the profile on the right and the POC across the plot", async ()
 
     // Hide: the canvas is cleared.
     await page.getByText("VRVP 150 70").hover();
-    await page.locator('[aria-label="Hide"], [title="Hide"]').last().click();
+    // The legend's buttons show only while its pill is hovered (desktop).
+    await page.locator('[class*="group/pill"]', { hasText: "VRVP 150 70" }).first().getByLabel("Hide").click();
     await page.waitForTimeout(300);
     const c = await scan(page);
     assert.equal(c.right, 0, "hidden profile draws nothing");

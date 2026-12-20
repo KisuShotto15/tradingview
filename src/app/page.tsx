@@ -4,7 +4,6 @@ import { Header } from "@/components/layout/Header";
 import { LeftSidebar } from "@/components/layout/LeftSidebar";
 import { FavoritesBar } from "@/components/layout/FavoritesBar";
 import { RightSidebar } from "@/components/layout/RightSidebar";
-import { BottomPanel } from "@/components/layout/BottomPanel";
 import { PositionsPanel } from "@/components/layout/PositionsPanel";
 import { ChartGrid } from "@/components/chart/ChartGrid";
 import { IndicatorSettingsDialog } from "@/components/chart/IndicatorSettingsDialog";
@@ -49,7 +48,6 @@ export default function HomePage() {
         </main>
         <RightSidebar />
       </div>
-      <BottomPanel />
       <StrategyDeepLink />
       <IndicatorSettingsDialog />
       <ChartSettingsDialog />

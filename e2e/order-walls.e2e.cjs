@@ -139,7 +139,8 @@ test("order walls: heatmap from recorded history and the live book on the right"
     assert.ok(await page.getByText("Walls 50").first().isVisible(), "legend pill");
     await grab(page, "__shown");
     await page.getByText("Walls 50").first().hover();
-    await page.locator('[aria-label="Hide"], [title="Hide"]').last().click();
+    // The legend's buttons show only while its pill is hovered (desktop).
+    await page.locator('[class*="group/pill"]', { hasText: "Walls 50" }).first().getByLabel("Hide").click();
     await page.waitForTimeout(600);
     await grab(page, "__hidden");
     const d = await diff(page, "__shown", "__hidden");
@@ -210,7 +211,8 @@ test("order walls draw the server's history where this device recorded nothing",
     assert.ok(asked[0].includes("symbol=eq.BTCUSDT"), asked[0]);
     await grab(page, "__shown");
     await page.getByText("Walls 50").first().hover();
-    await page.locator('[aria-label="Hide"], [title="Hide"]').last().click();
+    // The legend's buttons show only while its pill is hovered (desktop).
+    await page.locator('[class*="group/pill"]', { hasText: "Walls 50" }).first().getByLabel("Hide").click();
     await page.waitForTimeout(600);
     await grab(page, "__hidden");
     const d = await diff(page, "__shown", "__hidden");

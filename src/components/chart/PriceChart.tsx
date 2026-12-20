@@ -208,8 +208,8 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
    * phone re-applies it.
    */
   const mainPaneStretch = isMobile ? 5 : 3;
-  /** Only surfaced on a phone: desktop has the same thing in `BottomPanel`,
-   *  which the mobile shell does not render at all. */
+  /** Feed status dot beside the venue in the legend (the old bottom status
+   *  bar was removed to give the chart its height). */
   const feed = useFeedStatus(symbol);
   /** Pointer type of the most recent press, so a `contextmenu` raised by a
    *  touch long-press can be told apart from a real right-click. */
@@ -5878,17 +5878,28 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           </span>
             </>
           )}
-          {/* Feed indicator.
-              Desktop shows this in the status bar at the bottom of the
-              window; the mobile shell has no such bar, so on a phone there
-              was no way at all to tell a live chart from a frozen one — the
-              exact question the status work was meant to answer. */}
-          {isMobile && feed.streaming && (
+          {/* Feed indicator: tells a live chart from a frozen one. The only
+              place it is shown (desktop had a bottom status bar for it, removed
+              to give the chart that height). */}
+          {(feed.streaming || !isMobile) && (
             <span
-              title={feed.stale ? "No ticks" : feed.status}
+              title={
+                !feed.streaming
+                  ? "Delayed"
+                  : feed.stale
+                    ? "No ticks"
+                    : feed.status === "live"
+                      ? "Live"
+                      : feed.status === "connecting"
+                        ? "Reconnecting"
+                        : "Offline"
+              }
+              data-testid="feed-status"
               className={cn(
                 "h-1.5 w-1.5 shrink-0 rounded-full",
-                feed.stale
+                !feed.streaming
+                  ? "bg-tv-text-dim"
+                  : feed.stale
                   ? "bg-tv-yellow"
                   : feed.status === "live"
                     ? "animate-pulse bg-tv-green"

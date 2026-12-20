@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Code2, LogOut, Redo2, Rewind, Settings2, Undo2 } from "lucide-react";
+import { Bell, LogOut, Redo2, Rewind, Settings2, Undo2 } from "lucide-react";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 import { TimeframeSelector } from "@/components/chart/TimeframeSelector";
 import { ChartTypeSelector } from "@/components/chart/ChartTypeSelector";
@@ -26,7 +26,7 @@ export function Header() {
   const enterReplayPicking = useReplayStore((s) => s.enterPicking);
 
   return (
-    <header className="flex h-12 items-center justify-between border-b border-tv-border bg-tv-panel px-3">
+    <header className="flex h-10 items-center justify-between border-b border-tv-border bg-tv-panel px-3">
       <div className="flex items-center gap-1">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -51,10 +51,9 @@ export function Header() {
           <TooltipTrigger
             onClick={() => openAlertDialog(currentLivePrice ?? undefined)}
             aria-label="Create alert"
-            className="flex h-7 items-center gap-1.5 rounded px-2 text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text"
+            className="flex h-7 w-7 items-center justify-center rounded text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text"
           >
             <Bell className="h-3.5 w-3.5" />
-            <span className="text-xs">Alert</span>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-xs">
             <div className="font-medium">Create alert</div>
@@ -66,10 +65,9 @@ export function Header() {
             <TooltipTrigger
               onClick={enterReplayPicking}
               aria-label="Bar replay"
-              className="flex h-7 items-center gap-1.5 rounded px-2 text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text"
+              className="flex h-7 w-7 items-center justify-center rounded text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text"
             >
               <Rewind className="h-3.5 w-3.5" />
-              <span className="text-xs">Replay</span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
               <div className="font-medium">Bar replay</div>
@@ -122,15 +120,6 @@ export function Header() {
             Chart settings
           </TooltipContent>
         </Tooltip>
-        <a
-          href="https://github.com/KisuShotto15/tradingview"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-text"
-        >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>Source</span>
-        </a>
 
         {user && (
           <Tooltip>

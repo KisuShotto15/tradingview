@@ -324,19 +324,25 @@ export function SavedLayoutMenu() {
 
   return (
     <>
-      <div className="flex h-8 items-stretch rounded hover:bg-tv-panel-hover">
+      <div className="flex h-7 items-stretch rounded hover:bg-tv-panel-hover">
         <button
           type="button"
           onClick={() => saveLayout()}
           disabled={!dirty}
           aria-label="Save layout"
           title="Save layout (Ctrl+S)"
-          className="flex flex-col items-start justify-center px-2 leading-tight"
+          className="flex items-center gap-1.5 px-2"
         >
           <span className="max-w-[140px] truncate text-xs text-tv-text" data-testid="layout-name">
             {name}
           </span>
-          <span className="text-[10px] text-tv-text-muted" data-testid="layout-status">
+          {/* One line: a dot marks unsaved changes; the word stays for screen
+              readers (and the tests) only. */}
+          <span
+            aria-hidden
+            className={cn("h-1.5 w-1.5 shrink-0 rounded-full bg-tv-yellow", !dirty && "invisible")}
+          />
+          <span className="sr-only" data-testid="layout-status">
             {dirty ? "Save" : "Saved"}
           </span>
         </button>
