@@ -36,7 +36,6 @@ export function Header() {
           height={28}
           className="mr-1 rounded-md"
         />
-        <AppSwitch className="mr-1" />
         <Separator orientation="vertical" className="mx-2 h-6 bg-tv-border" />
         <SymbolSelector />
         <Separator orientation="vertical" className="h-6 bg-tv-border" />
@@ -134,26 +133,22 @@ export function Header() {
         </a>
 
         {user && (
-          <>
-            <Separator orientation="vertical" className="h-6 bg-tv-border" />
-            <div className="flex items-center gap-2">
-              <span className="max-w-[140px] truncate text-xs text-tv-text-muted">
-                {user.email}
-              </span>
-              <Tooltip>
-                <TooltipTrigger
-                  onClick={signOut}
-                  className="flex h-7 w-7 items-center justify-center rounded text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-red"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </TooltipTrigger>
-                <TooltipContent side="bottom" className="text-xs">
-                  Sign out
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </>
+          <Tooltip>
+            <TooltipTrigger
+              onClick={signOut}
+              aria-label="Sign out"
+              className="flex h-7 w-7 items-center justify-center rounded text-tv-text-muted hover:bg-tv-panel-hover hover:text-tv-red"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              <div className="font-medium">Sign out</div>
+              {user.email && <div className="mt-0.5 text-[10px] text-tv-text-muted">{user.email}</div>}
+            </TooltipContent>
+          </Tooltip>
         )}
+        <Separator orientation="vertical" className="h-6 bg-tv-border" />
+        <AppSwitch iconOnly />
       </div>
     </header>
   );
