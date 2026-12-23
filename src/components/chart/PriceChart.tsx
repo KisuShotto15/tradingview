@@ -25,6 +25,7 @@ import {
   type UTCTimestamp,
   type MouseEventParams,
 } from "lightweight-charts";
+import { isDataJump } from "@/lib/chart/data-jump";
 import { TAG_H } from "@/lib/chart/plate-order";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { subscribeFinnhubTrades } from "@/lib/finnhub/client";
@@ -3788,6 +3789,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
           // holds the view when it did not.
           applyCandlesKeepingView(klines);
         } else {
+          releaseCrosshairOnJump(klines);
           publishCandles(klines);
           // A new market is fitted at once, not eased from the old one.
           snapSmoothAutoscale(chartRef.current);
@@ -4483,6 +4485,7 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
   }, [symbol, timeframe]);
 
   function applyReplayCandles(arr: Candle[]) {
+    releaseCrosshairOnJump(arr);
     publishCandles(arr);
     if (candleSeriesRef.current) {
       candleSeriesRef.current.setData(
@@ -4517,6 +4520,20 @@ export function PriceChart({ symbol, timeframe, active = true }: Props) {
       setLastPrice({ value: last.close, pct: prev.close === 0 ? 0 : ((last.close - prev.close) / prev.close) * 100 });
       setCurrentLivePrice(last.close);
     }
+  }
+
+  /**
+   * Drop the crosshair before the series move to bars of another date.
+   *
+   * Each `setData` makes the library hit-test the crosshair against every
+   * series, and the ones not replaced yet still hold the old bars. When those
+   * are all left of the new view, a histogram (MACD, Squeeze) throws "Value is
+   * null" there, the rest of the series never get their data and the chart
+   * stays black. It comes back on the next pointer move.
+   */
+  function releaseCrosshairOnJump(arr: Candle[]) {
+    const step = timeframeToSeconds(timeframeRef.current);
+    if (isDataJump(candlesRef.current, arr, step)) chartRef.current?.clearCrosshairPosition();
   }
 
   /** Whitespace for `FUTURE_AXIS_BARS` bars after the last of `arr` (none when empty). */

@@ -16,7 +16,7 @@ test("a day session runs to the UTC close", async () => {
   });
   try {
     const { page } = app;
-    await page.click('button:has-text("Replay")');
+    await page.click('button[aria-label="Bar replay"]');
     await page.waitForTimeout(600);
     await page.click("text=pick a day");
     await page.waitForTimeout(2500);
